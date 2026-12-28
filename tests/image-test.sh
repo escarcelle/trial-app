@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# The container of docs/hardening.md from start to stop: radvd is its own process, a
+# reload keeps it running, and a file it could not use never reaches it.
+# Usage: tests/image-test.sh [IMAGE] (default: docker-radvd:smoke)
+# No container here has a network, so no advertisement leaves it. What reaches the
+# wire is tests/image-smoke.conf's part.
+set -euo pipefail
+
+IMAGE="${1:-docker-radvd:smoke}"
+ID="smoke-radvd-$$"
+conf=$(mktemp -d)
+chmod 755 "$conf"
+
+cleanup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    docker logs "$ID" 2>&1 | tail -40 >&2 || true
+  fi
+  docker rm -f "$ID" >/dev/null 2>&1 || true
+  rm -rf "$conf"
+}
+trap 'exit 143' TERM HUP
+trap cleanup EXIT
+
+fail() {
+  printf 'FAIL: %s\n' "$*" >&2
+  exit 1
+}
+
+# config INTERFACE MODE -- a good radvd.conf. The interface is never there, so radvd
+# names it in its log, which shows which file it has read.
+config() {
+  printf 'interface %s {\n  AdvSendAdvert on;\n  prefix 2001:db8::/64 { };\n};\n' "$1" >"$conf/radvd.conf"
+  chmod "$2" "$conf/radvd.conf"
+}
+
+# logged COUNT TEXT -- waits up to 10s until the log holds TEXT COUNT times.
+logged() {
+  local n
+  for _ in $(seq 1 20); do
+    n=$(docker logs "$ID" 2>&1 | grep -cF -- "$2") || true
+    [ "$n" -eq "$1" ] && return 0
+    sleep 0.5
+  done
+  fail "the log holds \"$2\" $n times, want $1"
+}
+
+# start DOCKER_ARG... IMAGE [RADVD_ARG...]
+start() {
+  docker rm -f "$ID" >/dev/null 2>&1 || true
+  docker run -d --name "$ID" --network none -v "$conf:/etc/radvd:ro" "$@" >/dev/null
+  logged 1 'eth0 not found'
+}
+
+# refused WHAT -- the command says no.
+refused() {
+  if docker exec "$ID" radvd-reload; then
+    fail "radvd-reload takes $1"
+  fi
+  printf 'refused: %s\n' "$1"
+}
+
+config eth0 644
+start --read-only --tmpfs /run:size=1m,mode=0700 --cap-drop ALL --cap-add NET_RAW --cap-add SETUID --cap-add SETGID \
+  --security-opt no-new-privileges:true "$IMAGE"
+grep -Eq '^ *1 +radvd +radvd$' <<<"$(docker exec "$ID" ps -o pid,user,comm)" \
+  || fail 'process 1 is not radvd as the user radvd'
+
+config eth1 644
+docker exec "$ID" radvd-reload || fail 'radvd-reload refuses a good file'
+logged 1 'eth1 not found'
+
+config eth2 600
+refused 'a file the user radvd may not read'
+config eth2 666
+refused 'a file everyone may write to'
+config eth2 644
+printf 'interface eth3 {\n' >>"$conf/radvd.conf"
+refused 'a broken file'
+config eth4 644
+docker exec "$ID" radvd-reload || fail 'radvd is gone after the refused files'
+logged 1 'eth4 not found'
+logged 0 'eth2 not found'
+
+docker stop -t 8 "$ID" >/dev/null
+rc=$(docker inspect -f '{{.State.ExitCode}}' "$ID")
+[ "$rc" = 0 ] || fail "docker stop ends radvd with $rc, want 0"
+# One for the stop and none for the two reloads: a reload takes no route away.
+logged 1 'sending stop adverts'
+
+# With Docker's init, radvd is not process 1. Its own options follow the image.
+config eth0 644
+start --init "$IMAGE" --debug=3
+logged 1 'initializing privsep'
+config eth1 644
+docker exec "$ID" radvd-reload || fail 'radvd-reload fails under init: true'
+logged 1 'eth1 not found'
+
+printf 'radvd image test: ok\n'
