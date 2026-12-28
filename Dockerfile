@@ -12,7 +12,7 @@ ARG PKG_REFRESH=static
 RUN echo "package refresh: $PKG_REFRESH" \
     && apk upgrade --no-cache \
     && install -d /usr/share/licenses \
-    && apk info | sort >/usr/share/licenses/APK-MANIFEST
+    && apk info >/usr/share/licenses/APK-MANIFEST
 COPY --from=build /out/trial-app /usr/local/bin/trial-app
 COPY --from=build /out/licenses/ /usr/share/licenses/
 USER 65532:65532
