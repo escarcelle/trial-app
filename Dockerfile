@@ -55,9 +55,9 @@ RUN url="https://github.com/radvd-project/radvd/releases/download/${RADVD_VERSIO
 EOF
 
 # No --chmod: BuildKit applies it to the destination DIRECTORY it creates as well as to
-# the files, so --chmod=644 shipped /usr/share/licenses/docker-radvd/ as drw-r--r-- and
+# the files, so --chmod=644 shipped /usr/share/licenses/trial-app/ as drw-r--r-- and
 # only root could traverse it. Both files are already 0644 in git.
-COPY LICENSE NOTICE /out/usr/share/licenses/docker-radvd/
+COPY LICENSE NOTICE /out/usr/share/licenses/trial-app/
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base
 

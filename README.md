@@ -1,10 +1,11 @@
 # docker-radvd
 
-[![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/docker-radvd/badges/size.json)](https://github.com/escarcelle/docker-radvd/pkgs/container/docker-radvd) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/escarcelle/docker-radvd/pkgs/container/docker-radvd) [![base: Alpine](https://img.shields.io/badge/base-Alpine-0D597F?logo=alpinelinux)](https://github.com/escarcelle/docker-radvd/blob/main/Dockerfile) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/escarcelle/docker-radvd/releases)
+[![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/escarcelle/docker-radvd/pkgs/container/docker-radvd) [![base: Alpine](https://img.shields.io/badge/base-Alpine-0D597F?logo=alpinelinux)](https://github.com/escarcelle/docker-radvd/blob/main/Dockerfile)
+
+**This image has moved.** It was `ghcr.io/cplieger/docker-radvd` and `cplieger/docker-radvd` on Docker Hub, and is now `ghcr.io/escarcelle/docker-radvd` only. Its versions start again at `v1.0.0`. Change the `image:` line, the rest of your setup stays as it is.
 
 This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/escarcelle/docker-radvd/blob/main/README.md).
 
-<!-- hub-overview BEGIN -->
 docker-radvd runs [radvd](https://radvd.litech.org/), the Linux IPv6 router advertisement daemon, in a container, so the hosts on your LAN configure their IPv6 addresses with SLAAC. You write the `radvd.conf`. The image does not generate one from settings.
 
 ## What it does
@@ -30,16 +31,14 @@ Three other options suit other setups:
 - Consider [CoreRAD](https://github.com/mdlayher/corerad) if you want an advertisement daemon with Prometheus metrics and a sample Grafana dashboard.
 
 docker-radvd is free software under the Apache-2.0 license. radvd is under a BSD-style license.
-<!-- hub-overview END -->
-
 ## Quick start
 
-The image is on GitHub Container Registry and on Docker Hub as `cplieger/docker-radvd`, for `amd64` and `arm64`. This is the [`compose.yaml`](compose.yaml) in this repository. Each release is tagged with its full, minor and major version, such as `v4.0.0`, `v4.0` and `v4`, and the newest one is `latest` too. These are the image's own version numbers, separate from the radvd version inside it. Each image's [software bill of materials](https://github.com/cplieger/docs/blob/main/docs/images.md#reading-the-software-bill-of-materials) names the radvd version it contains.
+The image is on GitHub Container Registry, for `amd64` and `arm64`. This is the [`compose.yaml`](compose.yaml) in this repository. Each release is tagged with its full, minor and major version, such as `v1.0.0`, `v1.0` and `v1`, and the newest one is `latest` too. These are the image's own version numbers, separate from the radvd version inside it. Each image's [software bill of materials](https://github.com/cplieger/docs/blob/main/docs/images.md#reading-the-software-bill-of-materials) names the radvd version it contains.
 
 ```yaml
 services:
   radvd:
-    image: ghcr.io/escarcelle/docker-radvd:v4
+    image: ghcr.io/escarcelle/docker-radvd:v1
     container_name: radvd
     restart: unless-stopped
 
@@ -118,7 +117,7 @@ radvd reads every setting from `radvd.conf`, and the image has no environment va
 
 ## Security
 
-radvd opens its raw ICMPv6 socket as root, then runs as the unprivileged `radvd` user. A small helper of radvd's own stays root. The config mount is read-only. The container needs host networking, so it reaches every interface on the host. It listens on no port. [Security](docs/hardening.md) covers a read-only hardened profile, how to verify the image signature, what the image contains and how it is kept up to date.
+radvd opens its raw ICMPv6 socket as root, then runs as the unprivileged `radvd` user. A small helper of radvd's own stays root. The config mount is read-only. The container needs host networking, so it reaches every interface on the host. It listens on no port. [Security](docs/hardening.md) covers a read-only hardened profile, how to check where the image comes from, what the image contains and how it is kept up to date.
 
 ## Troubleshooting
 
@@ -140,7 +139,7 @@ radvd logs to `docker logs` and has no metrics endpoint. Two Loki alert rules sh
 - [High availability](docs/high-availability.md) covers the keepalived pairing and how to check it.
 - [How docker-radvd works](docs/how-it-works.md) covers the design, reloads and the healthcheck.
 - [Monitoring and alerts](docs/monitoring.md) lists the alert rules, how to check the wire, and how to watch advertisements continuously.
-- [Security](docs/hardening.md) covers the privilege model, the hardened profile, signatures and what the image contains.
+- [Security](docs/hardening.md) covers the privilege model, the hardened profile, how to check the image and what it contains.
 
 ## Credits
 

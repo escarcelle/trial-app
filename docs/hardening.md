@@ -31,9 +31,21 @@ Under `read_only: true`, `/run` must be a writable `tmpfs`, because radvd writes
 
 ## Verifying the image
 
-The image is signed with cosign and carries a signed software bill of materials. [Checking a signature](https://github.com/cplieger/docs/blob/main/docs/images.md#checking-a-signature) and [Reading the software bill of materials](https://github.com/cplieger/docs/blob/main/docs/images.md#reading-the-software-bill-of-materials) show how to check both, with `docker-radvd` as the app name.
+GitHub signs where each image comes from: the repository, the commit and the workflow that built it. Check it with the [GitHub CLI](https://cli.github.com/):
 
-CI lints the reload command with [shellcheck](https://www.shellcheck.net/) and the Dockerfile with [hadolint](https://github.com/hadolint/hadolint), scans for leaked secrets with [gitleaks](https://github.com/gitleaks/gitleaks), and scans the image with [trivy](https://trivy.dev/). Current scan results are in the repository's Security tab.
+```sh
+gh attestation verify oci://ghcr.io/escarcelle/docker-radvd:v1 \
+  --repo escarcelle/docker-radvd \
+  --signer-workflow escarcelle/ci/.github/workflows/publish.yaml
+```
+
+The image also carries a software bill of materials, the list of everything in it:
+
+```sh
+docker buildx imagetools inspect ghcr.io/escarcelle/docker-radvd:v1 --format '{{ json .SBOM }}'
+```
+
+CI lints the reload command with [shellcheck](https://www.shellcheck.net/) and the Dockerfile with [hadolint](https://github.com/hadolint/hadolint), and refuses a change that holds a key or a password ([gitleaks](https://github.com/gitleaks/gitleaks)). Once a day it scans the published image with [trivy](https://trivy.dev/). When a new build closes a serious hole, that build is made, tested and published by itself.
 
 ## What the image contains
 
@@ -43,8 +55,8 @@ CI lints the reload command with [shellcheck](https://www.shellcheck.net/) and t
 | radvd | [GitHub](https://github.com/radvd-project/radvd) (pinned source build) |
 
 - radvd is compiled from the pinned upstream release tarball, the `RADVD_VERSION` build argument, and checked against a pinned SHA256 before extraction. The build applies no patches. The shipped daemon version is explicit and changes by pull request rather than floating with the Alpine package index.
-- The Alpine base image is pinned by digest. The base userland around the radvd binary, musl and BusyBox among it, is upgraded at each image build, and scheduled rebuilds bound how stale a published image can get.
+- The Alpine base image is pinned by digest. The base userland around the radvd binary, musl and BusyBox among it, is upgraded at each image build.
 - `radvdump`, radvd's advertisement decoder, ships beside the daemon.
-- radvd's own `COPYRIGHT` file is at `/usr/share/licenses/radvd/COPYRIGHT`. The build collects the Alpine packages' license texts into `/usr/share/licenses/`. Each package gets the license files from its source archives on Alpine's distfiles mirror and the SPDX text of each license it declares. [`licenses/APK-MANIFEST`](../licenses/APK-MANIFEST) names every Alpine package in the image. The build fails when a package is installed but not listed, listed but not installed, or has no license text.
+- radvd's own `COPYRIGHT` file is at `/usr/share/licenses/radvd/COPYRIGHT`. The build collects the Alpine packages' license texts into `/usr/share/licenses/`. Each package gets the license files from its source archives on Alpine's distfiles mirror and the SPDX text of each license it declares. `APK-MANIFEST` in that folder names every Alpine package in the image, with its version and where its source is. The build fails when a package has no license text.
 
 [Renovate](https://github.com/renovatebot/renovate) updates the pinned radvd release and the Alpine base image. Before upgrading, read the [radvd changelog](https://github.com/radvd-project/radvd/blob/master/CHANGES) for `radvd.conf` syntax changes, because the mounted config is the only part that can break.
