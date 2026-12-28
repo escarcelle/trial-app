@@ -1,0 +1,35 @@
+name: Two bad nights and a good one
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  first:
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      packages: read
+    uses: escarcelle/ci/.github/workflows/look.yaml@b10ff87a8c7cc5bca491e90535d8ce8e9b0a4f72 # v1.0.0-dev.4
+    with:
+      checks: failure
+  second:
+    needs: first
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      packages: read
+    uses: escarcelle/ci/.github/workflows/look.yaml@b10ff87a8c7cc5bca491e90535d8ce8e9b0a4f72 # v1.0.0-dev.4
+    with:
+      checks: failure
+  third:
+    needs: second
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      packages: read
+    uses: escarcelle/ci/.github/workflows/look.yaml@b10ff87a8c7cc5bca491e90535d8ce8e9b0a4f72 # v1.0.0-dev.4
+    with:
+      checks: success
