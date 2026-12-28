@@ -23,7 +23,7 @@ jobs:
       contents: write
       id-token: write
       packages: write
-    uses: escarcelle/ci/.github/workflows/publish.yaml@4ba8c3588db41383793dfb7b4a82383c61260f50 # feat/licenses
+    uses: escarcelle/ci/.github/workflows/publish.yaml@502b7b1b6d794c790e0b2204b7e2066a6215dc38 # feat/licenses
     with:
       start: ${{ inputs.start }}
       rebuild: ${{ inputs.rebuild || false }}
