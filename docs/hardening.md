@@ -1,6 +1,6 @@
 # Security
 
-This page covers the privilege model, a read-only hardened profile, how to check the image signature and what the image contains. It is for operators who harden their deployment.
+This page covers the privilege model, a read-only hardened profile, how to check where the image comes from, and what it contains. It is for operators who harden their deployment.
 
 ## Privilege model
 

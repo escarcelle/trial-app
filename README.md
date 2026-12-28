@@ -31,6 +31,7 @@ Three other options suit other setups:
 - Consider [CoreRAD](https://github.com/mdlayher/corerad) if you want an advertisement daemon with Prometheus metrics and a sample Grafana dashboard.
 
 docker-radvd is free software under the Apache-2.0 license. radvd is under a BSD-style license.
+
 ## Quick start
 
 The image is on GitHub Container Registry, for `amd64` and `arm64`. This is the [`compose.yaml`](compose.yaml) in this repository. Each release is tagged with its full, minor and major version, such as `v1.0.0`, `v1.0` and `v1`, and the newest one is `latest` too. These are the image's own version numbers, separate from the radvd version inside it. Each image's [software bill of materials](https://github.com/cplieger/docs/blob/main/docs/images.md#reading-the-software-bill-of-materials) names the radvd version it contains.
