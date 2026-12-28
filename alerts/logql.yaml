@@ -1,0 +1,12 @@
+# For Loki's ruler. The threshold is a starting point.
+groups:
+  - name: trial-app
+    rules:
+      - alert: TrialAppFailed
+        expr: sum by (container) (count_over_time({container="trial-app"} |= "level=ERROR" [5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: trial-app reported an error
+          description: "{{ $labels.container }} wrote an ERROR line in the last five minutes."
