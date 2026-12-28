@@ -1,21 +1,33 @@
 # check=error=true
+FROM scratch AS ci
+# feat/licenses
+ADD https://github.com/escarcelle/ci.git#502b7b1b6d794c790e0b2204b7e2066a6215dc38:licenses /
+
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS TARGETARCH
 ENV GOTOOLCHAIN=auto
+COPY --from=ci / /ci/
 WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/trial-app . \
-    && install -D -m 644 -t /out/licenses/trial-app LICENSE NOTICE \
-    && install -D -m 644 "$(go env GOROOT)/LICENSE" /out/licenses/go/LICENSE
+    && sh /ci/collect-licenses.sh --name trial-app
 
-FROM alpine:3.25
+FROM alpine:3.25 AS base
 ARG PKG_REFRESH=static
-RUN echo "package refresh: $PKG_REFRESH" \
-    && apk upgrade --no-cache \
-    && install -d /usr/share/licenses \
-    && apk info >/usr/share/licenses/APK-MANIFEST
+RUN echo "package refresh: $PKG_REFRESH" && apk upgrade --no-cache
+
+FROM alpine:3.25 AS licenses
+RUN apk add --no-cache bzip2 curl lzip spdx-licenses-text tar xz zstd
+COPY --from=ci / /ci/
+COPY --from=base /lib/apk/db/installed /image/lib/apk/db/installed
+COPY --from=base /etc/alpine-release /image/etc/alpine-release
+COPY --from=base /etc/apk/arch /image/etc/apk/arch
+RUN sh /ci/collect-licenses.sh --apk /image
+
+FROM base
 COPY --from=build /out/trial-app /usr/local/bin/trial-app
-COPY --from=build /out/licenses/ /usr/share/licenses/
+COPY --from=build /out/usr/share/licenses/ /usr/share/licenses/
+COPY --from=licenses /out/usr/share/licenses/ /usr/share/licenses/
 USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=2s --timeout=3s --retries=3 --start-period=5s CMD ["trial-app", "health"]
