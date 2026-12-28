@@ -30,7 +30,7 @@ func main() {
 func greet(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "Hello, %s!\n", name)
+	_, _ = fmt.Fprintf(w, "Hello, %s!\n", name) //nolint:gosec // plain text, no page
 }
 
 func health(url string) error {
