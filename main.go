@@ -8,5 +8,5 @@ import (
 )
 
 func main() {
-	fmt.Println("Hello, " + strings.Join(os.Args[1:], " ") + "!")
+	fmt.Println("Hello, dear " + strings.Join(os.Args[1:], " ") + "!")
 }
