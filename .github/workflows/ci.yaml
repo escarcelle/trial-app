@@ -11,11 +11,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: escarcelle/ci/.github/workflows/validate.yaml@e64178f420574a974010dbe9380c7888f6660a3e # feat/licenses
+    uses: escarcelle/ci/.github/workflows/validate.yaml@4ba8c3588db41383793dfb7b4a82383c61260f50 # feat/licenses
   look:
     if: github.event_name == 'schedule'
     permissions:
       actions: write
       contents: read
       packages: read
-    uses: escarcelle/ci/.github/workflows/look.yaml@e64178f420574a974010dbe9380c7888f6660a3e # feat/licenses
+    uses: escarcelle/ci/.github/workflows/look.yaml@4ba8c3588db41383793dfb7b4a82383c61260f50 # feat/licenses
