@@ -1,3 +1,3 @@
 # trial-app
 
-Throwaway: it tries the [CI of escarcelle](https://github.com/escarcelle/ci) with a small container image. Nothing here is meant for use.
+Greets whoever opens `http://localhost:8080/<name>`. It only tries out the CI of this organisation.
