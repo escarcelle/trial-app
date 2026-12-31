@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<!-- Stamped at startup from PERSIST_SCROLLBACK (static_persist.go applyPersistFlag),
+     which matches this exact byte string and fails startup if it is missing. -->
+<meta name="wt-persist-scrollback" content="on">
+<title>Web Terminal</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
+<!-- createTerminal awaits document.fonts.load for this face before its first
+     resize and nothing else requests the file. crossorigin is mandatory even
+     same-origin, or the font downloads twice into a separate cache partition. -->
+<link rel="preload" href="/vendor/fonts/MonaspaceNeonNF-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/vendor/cplieger-ui/css/system.css">
+<link rel="stylesheet" href="/style.css">
+<!-- [html-validate-disable-next no-style-tag -- brand token for the loading overlay] -->
+<style>
+/* Keep exactly ONE inline <style> in this file: buildCSPPolicy (main.go) hashes it
+   for style-src and fails startup on any other count. */
+#loading {
+  --wt-loading-accent: #6ea8ff;
+}
+</style>
+</head>
+<body>
+<!-- The loading overlay is a sibling of the root so createTerminal never clears it. -->
+<div id="terminal"></div>
+<!-- role="status" is load-bearing: the kernel writes its progressive startup
+     line in here, and the library's banner paints UNDER this overlay. -->
+<div id="loading" class="wt-loading" role="status" aria-label="Loading">
+  <div class="wt-loading-bar" aria-hidden="true"></div>
+</div>
+<!-- The engine specifier is resolved transitively from the UI package's emitted imports.
+     This stays inline and the page's only inline script: main.go cspTemplate owns why. -->
+<script type="importmap">
+{
+  "imports": {
+    "@cplieger/web-terminal-engine": "/vendor/cplieger-web-terminal-engine/index.js",
+    "@cplieger/web-terminal-ui": "/vendor/cplieger-web-terminal-ui/index.js",
+    "@cplieger/web-terminal-ui/presets": "/vendor/cplieger-web-terminal-ui/presets.js",
+    "@cplieger/web-terminal-ui/features/settings-menu": "/vendor/cplieger-web-terminal-ui/features/settings-menu.js",
+    "@cplieger/ui/announce": "/vendor/cplieger-ui/feedback/announce/announce.js",
+    "@cplieger/ui/link": "/vendor/cplieger-ui/content/link/link.js",
+    "@cplieger/ui/splitter": "/vendor/cplieger-ui/layout/splitter/splitter.js",
+    "@cplieger/ui/toast": "/vendor/cplieger-ui/feedback/toast/toast.js",
+    "@cplieger/ui/settings": "/vendor/cplieger-ui/layout/settings/settings.js",
+    "@cplieger/reactive/dom": "/vendor/cplieger-reactive/dom/index.js"
+  }
+}
+</script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
