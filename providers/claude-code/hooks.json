@@ -1,0 +1,65 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grelot",
+            "args": ["hook", "claude-code", "session_start", "--hooks=1"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grelot",
+            "args": ["hook", "claude-code", "prompt", "--hooks=1"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grelot",
+            "args": ["hook", "claude-code", "guard", "--hooks=1"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grelot",
+            "args": ["hook", "claude-code", "stop", "--hooks=1"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "grelot",
+            "args": ["hook", "claude-code", "session_end", "--hooks=1"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

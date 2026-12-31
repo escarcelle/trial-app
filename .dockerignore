@@ -1,5 +1,9 @@
+# The Dockerfile needs only these build inputs: deny everything, then allow
+# them back in.
 *
-!*.go
 !go.mod
+!go.sum
+!cmd/grelotd/
+!internal/
 !LICENSE
 !NOTICE
