@@ -19,7 +19,7 @@ func TestGreet(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
-	if err != nil || string(b) != "Hello, Ada!\n" {
+	if err != nil || string(b) != "Hello, Ada! This is dev.\n" {
 		t.Errorf("got %q, %v", b, err)
 	}
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"net/http"
@@ -13,13 +14,16 @@ import (
 
 const address = "127.0.0.1:8080"
 
+// version is written into the image when it is published.
+var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
+
 func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "health" {
 		err = health("http://" + address + "/health")
 	} else {
 		s := &http.Server{Addr: ":8080", Handler: http.HandlerFunc(greet), ReadHeaderTimeout: 5 * time.Second}
-		log.Print("listening on ", s.Addr)
+		log.Print("version ", version, ", listening on ", s.Addr)
 		err = s.ListenAndServe()
 	}
 	if err != nil {
@@ -30,7 +34,7 @@ func main() {
 func greet(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "Hello, %s!\n", name) //nolint:gosec // plain text, no page
+	_, _ = fmt.Fprintf(w, "Hello, %s! This is %s.\n", name, version) //nolint:gosec // plain text, no page
 }
 
 func health(url string) error {
