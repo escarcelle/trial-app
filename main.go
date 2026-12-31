@@ -19,11 +19,18 @@ var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
 
 func main() {
 	var err error
-	if len(os.Args) > 1 && os.Args[1] == "health" {
+	word := ""
+	if len(os.Args) > 1 {
+		word = os.Args[1]
+	}
+	switch word {
+	case "version":
+		_, err = fmt.Println(version)
+	case "health":
 		err = health("http://" + address + "/health")
-	} else {
+	default:
 		s := &http.Server{Addr: ":8080", Handler: http.HandlerFunc(greet), ReadHeaderTimeout: 5 * time.Second}
-		log.Print("listening on ", s.Addr)
+		log.Print("version ", version, ", listening on ", s.Addr)
 		err = s.ListenAndServe()
 	}
 	if err != nil {
