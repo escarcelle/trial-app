@@ -1,0 +1,1259 @@
+/* ==========================================================================
+   Legacy page-content shim (kept for the run, subagent and files pages; the
+   four list pages carry `.page-shell`, 11-page-lists.css)
+   ========================================================================== */
+
+/* Basis 0 + min-height 0 sizes the box to exactly one viewport, which is what an
+   INNER scroller wants: the files view dual-classes .fb-list-wrap.page-content
+   and pins it as one. A page-scrolling view takes `.page-shell` instead, whose
+   `flex: 1 0 auto` lets the wrapper grow with its content. */
+.page-content {
+  max-width: var(--content-max-w);
+  margin: 0 auto;
+  width: 100%;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.page-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.page-section:last-child {
+  min-height: 0;
+}
+
+.section-title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-primary);
+  margin: 0;
+}
+
+/* A status row pads above its title instead (17-settings.css). */
+.section-title:where(:not(.section-title-status-row > *)) {
+  padding-block-start: var(--sp-4);
+}
+
+.section-hint {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  margin: 0;
+}
+
+/* When a section-hint sits directly above a list-container (the knowledge list,
+ * the tools inventory) give the table a breathing gap so the intro text doesn't
+ * butt up against the first row. */
+.section-hint + .list-container,
+.section-hint + .list-container-header {
+  margin-block-start: var(--sp-3);
+}
+
+.page-textarea {
+  background: var(--c-bg-secondary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+  font-family: var(--font-sans);
+  resize: vertical;
+  min-height: 5rem;
+  max-height: 12.5rem;
+  width: 100%;
+}
+
+.textarea-wrap {
+  position: relative;
+}
+
+.section-divider {
+  height: 1px;
+  background: var(--c-border);
+}
+
+.section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.section-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  margin-block: var(--sp-2);
+
+  /* The hint beside a button wraps, never the button's label. */
+  & > :is(.btn, .btn-small) {
+    flex-shrink: 0;
+  }
+}
+
+/* A setting that is deliberately NOT switchable (the permission-ask floor) still
+   belongs in the list with its switchable siblings, so it reserves the toggle's
+   slot instead of sitting flush-left and reading as a different kind of row.
+   Width matches .toggle below; keep the two in step. */
+.section-option-fixed {
+  padding-inline-start: calc(2.25rem + var(--sp-3));
+}
+
+.section-field {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  min-width: 0;
+
+  & > .section-hint {
+    flex-basis: 100%;
+  }
+
+  & > :where(select, input) {
+    max-inline-size: 100%;
+  }
+}
+
+/* 10rem: at 12rem the slider wraps under its label on a 390px phone. */
+[id="auto-compact-pct"] {
+  flex: 1 1 10rem;
+  max-inline-size: 20rem;
+  accent-color: var(--c-accent);
+}
+
+/* A glob list grows with the row, so a few patterns stay readable without scrolling the box. */
+.section-field > .rf-glob-list {
+  flex: 1 1 12rem;
+  max-inline-size: 28rem;
+}
+
+[id="auto-compact-pct-value"] {
+  font-size: var(--fs-form-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-primary);
+}
+
+[id="notify-sub-options"] {
+  margin-block-start: calc(-1 * var(--sp-2));
+}
+
+/* Collapsed chrome (uip-disclosure-region): the negative pull-up margin sits
+ * outside the animated height, so neutralize it while collapsed. */
+[id="notify-sub-options"][aria-hidden="true"] {
+  margin-block-start: 0;
+}
+
+[id="notify-sub-options"] .section-option {
+  margin-block: 0;
+}
+
+.section-option-label {
+  font-size: var(--fs-form-label);
+  color: var(--c-text-secondary);
+  font-weight: var(--fw-medium);
+}
+
+.perm-mode {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0 var(--sp-3);
+  cursor: pointer;
+  padding: var(--sp-2);
+  border-radius: var(--r);
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    background: var(--c-bg-secondary);
+  }
+
+  & input {
+    margin-block-start: 0.2rem;
+    accent-color: var(--c-accent);
+  }
+
+  & > span {
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--c-text-primary);
+  }
+
+  & > .section-hint {
+    grid-column: 2;
+  }
+}
+
+/* The security-profile picker: a radio ladder above the Active policy table.
+   One row per profile, its own description beneath the label, because the
+   difference between two of them is a sentence rather than a word. */
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-block: var(--sp-2);
+}
+
+.profile-actions {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.profile-desc {
+  grid-column: 2;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+/* The loosest rung is the one a reader should not select by accident, so its
+   description carries the warning colour. Colour is not the only channel: the
+   text says what it grants, and the confirm names it again. */
+.profile-row-loosest > .profile-desc {
+  color: var(--c-danger);
+}
+
+/* Outside Custom the table is a read-out, not an editor. Dimming it is the
+   honest signal that its controls are inert; the controls are also genuinely
+   disabled, so this is decoration over a real state rather than instead of one. */
+.native-policy-locked {
+  opacity: 0.55;
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  /* ASYMMETRIC INLINE PADDING, and the trailing value is the × 's own well — `.tab`'s
+     rule (10-shell-app.css), which states the reasoning for the whole family: `--sp-2`
+     is the rung for TEXT at both ends, and this row's trailing child is a button that
+     paints a box on press, so its distance from the border is a visible relationship
+     and it wants the well it already has above and below. The leading rung stays
+     `--sp-2` because the first child IS text.
+
+     Measured at 1440 before it: the border sat 9px from the label's ink and 15px from
+     the ×'s on a mouse, and 25px on a finger, because the hit floor was sizing the
+     PAINTED box (see `.chip-remove`). The trailing rung is therefore `0.25rem`, this
+     chip's own `padding-block`, so the box is inset equally on all four sides. */
+  padding-block: 0.25rem;
+  padding-inline: var(--sp-2) 0.25rem;
+  background: var(--c-bg-tertiary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-primary);
+}
+
+.chip-label {
+  line-height: 1;
+}
+
+/* A chip with nothing to remove, so it takes the SYMMETRIC inline padding the
+   base rule's asymmetry exists to avoid: `.chip`'s trailing rung is the ×'s own
+   well, and with no × the last child is text at both ends — the leading rung's
+   own reasoning, applied to the other side. */
+.chip-fixed {
+  padding-inline: var(--sp-2);
+}
+
+/* Says WHY the row cannot be removed. Non-mono deliberately: the chip's mono
+   face is for the FILENAME, and prose in it reads as another entry. */
+.chip-note {
+  font-family: var(--font-sans);
+  color: var(--c-text-aside);
+  line-height: 1;
+}
+
+.chip-remove {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--c-text-tertiary);
+  padding: 0;
+  line-height: 0;
+  display: inline-flex;
+  align-items: center;
+
+  /* THE CROSS AXIS WAS CENTRED AND THE MAIN AXIS WAS NOT, which is the obligation
+   * 61-mcp-tools.css states at the hit-target floor: that floor widens a box past its
+   * content, so a floor-widened icon button must centre its glyph or it renders
+   * visibly off-centre. Measured in Chromium 153 with a 12px `ICON_CLOSE`: the box is
+   * 24px (the floor, since `padding: 0` leaves nothing else to size it) and the glyph
+   * sat at flex-start, 12px left of centre — half the box. `.icon-btn`, `.tab-close`
+   * and `.list-row-btn` all carry this declaration for the same reason; this rule
+   * predates the floor becoming universal, so it never gained one. */
+  justify-content: center;
+
+  /* A DECLARED 24px SQUARE at both tiers, WCAG 2.5.8's minimum on the inline axis,
+   * which its expander below does not grow. The chip declares no height, so this box
+   * plus the chip's `padding-block` sets it and the well is 4px on all four sides. */
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  position: relative;
+
+  &:hover {
+    color: var(--c-red);
+  }
+}
+
+/* THE TARGET, on the BLOCK axis only: a 10px inline reach on a coarse pointer would
+   cross `.chip-row`'s 4px gap into the next chip's × by 6px. */
+.chip-remove::after {
+  inset-block: var(--hit-inset);
+  inset-inline: 0;
+}
+
+.chip-menu {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 0.25rem);
+  z-index: 100;
+  min-width: 11rem;
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+
+  /* The menu corner: inner = outer - 1px border - the list inset (12 - 1 - 4 = 7px). */
+  --menu-inset: var(--sp-1);
+  --menu-radius: calc(var(--r-lg) - 1px - var(--menu-inset));
+
+  box-shadow:
+    var(--shadow-ambient),
+    0 0.25rem 0.75rem oklch(0% 0 none / 40%);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--sp-1);
+  max-height: 16rem;
+  overflow-y: auto;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity var(--dur-enter) var(--ease-enter),
+    transform var(--dur-enter) var(--ease-enter),
+    display var(--dur-enter) allow-discrete;
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+.chip-menu.hidden {
+  opacity: 0;
+  transform: scale(0.95);
+  display: none;
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit),
+    display var(--dur-exit) allow-discrete;
+}
+
+.chip-menu-item {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: var(--sp-2);
+  text-align: start;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-primary);
+  border-radius: var(--menu-radius);
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+  }
+}
+
+.chip-menu-custom {
+  font-family: var(--font-sans);
+  font-style: italic;
+  color: var(--c-text-secondary);
+  border-block-start: 1px dashed var(--c-border);
+  margin-block-start: var(--sp-1);
+  padding-block-start: var(--sp-2);
+}
+
+.chip-menu-form {
+  padding: var(--sp-1);
+
+  & input {
+    width: 100%;
+    padding: var(--sp-1) var(--sp-2);
+    background: var(--c-bg-primary);
+    border: 1px solid var(--c-border);
+    border-radius: var(--menu-radius);
+    color: var(--c-text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    outline: none;
+
+    &:focus {
+      border-color: var(--c-accent);
+    }
+  }
+}
+
+/* Toggle switch. The three sizes are declared once here and every rule below
+   derives from them, because the track and the knob only read as a switch while
+   they agree — and a knob placed by a fixed top offset agrees at exactly one
+   track height and at no other. */
+.toggle {
+  --toggle-w: 2.25rem;
+  --toggle-h: 1.25rem;
+  --toggle-knob: 1rem;
+
+  /* Half the track's spare height, so the knob's inset is equal on all four
+     sides and the circle sits concentric inside the stadium's end cap. */
+  --toggle-inset: calc((var(--toggle-h) - var(--toggle-knob)) / 2);
+
+  position: relative;
+  display: inline-block;
+  inline-size: var(--toggle-w);
+  block-size: var(--toggle-h);
+  flex-shrink: 0;
+
+  & input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    accent-color: var(--c-accent);
+  }
+
+  /* The label is the switch's target (61-mcp-tools.css); the type selector outranks
+     that file's checkbox expander. */
+  & > input[type="checkbox"]::after {
+    content: none;
+  }
+}
+
+/* The track paints at --toggle-w by --toggle-h, centred in the label box, not at the
+   label's size: the label's `::after` is the target. */
+.toggle-slider {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: var(--toggle-w);
+  block-size: var(--toggle-h);
+  cursor: pointer;
+  background: var(--c-bg-tertiary);
+
+  /* A switch track keeps the stadium: its knob is a circle, and the shape IS
+     the affordance. The rounded-rectangle rule is about buttons. */
+  border-radius: var(--r-pill);
+  transition: background var(--dur-standard);
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: var(--toggle-inset);
+
+    /* Centred by the same over-constrained auto margin as the track above, so
+       the knob follows the track's height instead of one hard-coded value.
+       `transform` stays free for the travel. */
+    inset-block: 0;
+    margin-block: auto;
+    inline-size: var(--toggle-knob);
+    block-size: var(--toggle-knob);
+    border-radius: 50%;
+    background: var(--c-text-tertiary);
+    transition:
+      transform var(--dur-spring) var(--ease-spring),
+      background var(--dur-standard);
+  }
+}
+
+.toggle :where(input:checked) + .toggle-slider {
+  background: var(--c-accent);
+}
+
+.toggle :where(input:checked) + .toggle-slider::before {
+  /* Travel is track width minus knob minus both insets, and both insets are the
+     track's spare height, so it reduces to width minus height: 36 − 20 = 16px. */
+  transform: translateX(calc(var(--toggle-w) - var(--toggle-h)));
+  background: var(--c-on-accent);
+}
+
+/* The universal ring (40-a11y.css) lands on the INPUT, which is at opacity 0, so
+   a keyboard user tabbing onto a switch saw nothing. The track paints it. */
+.toggle :where(input:focus-visible) + .toggle-slider {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.toggle-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-inline-start: var(--sp-2);
+  cursor: pointer;
+}
+
+/* A switch whose label wraps it on a line of its own: the label row is the target. */
+label.toggle-inline:has(> .toggle) {
+  min-block-size: var(--row-tap-line);
+}
+
+.list-container-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.list-container-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.tool-update-output {
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  white-space: pre-wrap;
+  max-height: 12.5rem;
+  overflow-y: auto;
+}
+
+.list-container {
+  display: flex;
+  flex-direction: column;
+
+  /* The seam between two rows: this container paints `--c-border` and the gap is
+     what lets it through, so the gap IS the hairline. */
+  gap: var(--hairline);
+  overflow-y: auto;
+  background: var(--c-border);
+  border-radius: var(--r);
+  border: 1px solid var(--c-border);
+}
+
+.list-group-label {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.0313rem;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--c-bg-secondary);
+}
+
+.list-row {
+  /* A `min-block-size` REPLACES a flex item's automatic minimum size, so inside a
+     capped `.list-container` (the Add modal's 17rem scroller) the row shrank to
+     its floor and, with no `overflow` here, painted the surplus over the rows
+     below: measured a 24px box holding 39px of content. */
+  flex-shrink: 0;
+  min-block-size: var(--ctl-h-sm);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--c-bg-secondary);
+  font-size: var(--fs-sm);
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+  }
+
+  /* A row holding a control is tall enough for that control's 44px target; a row
+     with nothing to press keeps its content height. */
+  &:has(button, a[href], label.toggle, [role="button"]) {
+    min-block-size: var(--row-tap-sm);
+
+    /* The inline end leaves a 24px action's expander inside the scroller's clip. */
+    padding-inline-end: max(var(--sp-2), calc(var(--tap-gap-sm) / 2));
+  }
+}
+
+.list-row-name {
+  font-family: var(--font-mono);
+  color: var(--c-text-primary);
+  flex: 1;
+  min-width: 0;
+
+  /* Native ellipsis only fires when the name actually overflows the
+   * available column width — i.e. on narrow viewports or with very
+   * long titles. On desktop with plenty of horizontal room the full
+   * title stays visible. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-row-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* Row actions sit at the TRAILING edge, always. Without the auto margin they
+ * packed against whatever the row's label happened to measure, so the switches
+ * in Settings → Tools landed at a different x on every row and read as floating
+ * mid-row rather than belonging to a column. `align-items: center` keeps a
+ * 20px switch centred against a `--btn-h` icon button beside it. */
+.list-row-actions,
+.fb-actions,
+.editor-actions {
+  display: flex;
+  align-items: center;
+  /* Each `--btn-h` button is its own target, so the gap is the row's own. */
+  gap: 0.125rem;
+}
+
+.list-row-actions {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  gap: 0.125rem;
+  padding-inline-start: var(--sp-2);
+
+  /* Tap spacing is for two targets side by side; a chip beside a version has nothing to reach.
+     The ghost bin (`.list-row-btn-ghost`) counts, so the switch column does not step. */
+  &:has(:is(button, label.toggle, .list-row-btn) ~ :is(button, label.toggle, .list-row-btn)) {
+    gap: max(0.125rem, var(--tap-gap-sm));
+  }
+}
+
+.fb-actions,
+.editor-actions {
+  flex-shrink: 0;
+  margin-inline-start: var(--sp-2);
+}
+
+.list-row-btn {
+  background: none;
+  border: none;
+
+  /* A control's label, not a hint: --c-text-tertiary measured 3.36:1 here,
+     under WCAG 1.4.3's 4.5:1 for text. */
+  color: var(--c-text-control);
+  cursor: pointer;
+
+  /* A row action's square; touch-action prevents double-tap zoom on touch. */
+  min-inline-size: var(--ctl-h-sm);
+  min-block-size: var(--ctl-h-sm);
+
+  --btn-glyph: var(--icon-ui);
+
+  padding: 0;
+  touch-action: manipulation;
+  border-radius: var(--r-sm);
+  line-height: 0;
+
+  /* Center the glyph when the box is wider than its content, as .icon-btn does. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color var(--dur-micro),
+    background var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    color: var(--c-text-primary);
+    background: var(--c-bg-tertiary);
+  }
+
+  &:disabled:hover {
+    background: none;
+    color: var(--c-text-tertiary);
+  }
+}
+
+/* The ghost bin on a pre-bundled tool row: it reserves the box the real
+ * control occupies so the switch column stays fixed across the two groups.
+ * `visibility: hidden` and not `display: none` — the whole point is the space.
+ * It is a <span> carrying `aria-hidden`, so it is not in the tab order either;
+ * `pointer-events: none` keeps the hover tint of the row's real controls from
+ * being interrupted by an invisible target. */
+.list-row-btn-ghost {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Template rows (disabled: true, never opted into): the name takes the hint
+ * ink so the enabled set reads as the "active" inventory and the rest as a
+ * catalog the user can opt into. Scoped to disabled ONLY — a missing or
+ * failed enabled tool keeps full contrast, because it is the row that
+ * needs acting on. A template row is not an inactive control (it holds
+ * the enable/disable switch), so its text keeps 4.5:1: dim it by ink,
+ * never `opacity`. */
+.list-row-disabled .list-row-name {
+  color: var(--c-text-tertiary);
+}
+
+/* Install/Retry pill on an enabled, not-yet-installed row. */
+.list-row-enable {
+  flex-shrink: 0;
+}
+
+/* Pin (auto_update) toggle. Active = pinned (auto_update off): we
+ * tint it so a glance shows which tools are version-frozen. */
+.list-row-pin.list-row-pin-active {
+  color: var(--c-accent);
+}
+
+/* Inline "enable a runtime" banner used inside the MCP npm panel. A
+ * compact callout with a one-click install button + rolling output area. */
+.inline-install-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-3);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+
+  & > .section-hint {
+    margin: 0;
+  }
+
+  & > button {
+    align-self: flex-start;
+  }
+}
+
+/* Tool form modal */
+.tool-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+[id="tool-modal"] {
+  width: 30rem;
+}
+
+/* `.tool-form-label-aux` carries no rule of its own and inherits this. */
+.tool-form-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  font-size: var(--fs-form-label);
+  color: var(--c-text-tertiary);
+}
+
+.tool-form-input,
+.tool-form-select {
+  min-block-size: var(--field-h);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--c-bg-primary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+  font-family: var(--font-mono);
+}
+
+.tool-form-select {
+  padding-inline-end: var(--sp-5);
+  appearance: none;
+  background-image: var(--img-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 1rem;
+}
+
+.tool-form-hint {
+  font-size: var(--fs-form-label);
+  color: var(--c-text-tertiary);
+  line-height: 1.3;
+  margin-block-start: 1px;
+}
+
+/* A literal a reader has to type, on the transcript's own machine-text surface
+   (13-messages.css `& code`) so it reads alike in both. `.mcp-mode-hint` carries
+   `<code>` too, and a second copy of this block is what drifts. No block padding
+   and no 0.9em: at `--fs-form-label` a hint line box is 15.6px, so a painted box
+   2px taller each way meets the chip on the line above, and 0.9em would land
+   under `--fs-xs`, the app's smallest type. */
+.tool-form-hint code,
+.mcp-mode-hint code {
+  font-family: var(--font-mono);
+  padding-inline: var(--sp-1);
+  background: var(--c-well);
+  border-radius: var(--r-sm);
+}
+
+/* --- Tools v2: state dots, catalog search, manual form --- */
+
+/* Install-state dot at the head of every tools row. Colors ride the
+   status tokens; the busy state pulses to read as in-progress. */
+.tool-state-dot {
+  flex-shrink: 0;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--c-text-tertiary);
+}
+
+.tool-state-ok {
+  background: var(--c-green);
+}
+
+.tool-state-error {
+  background: var(--c-red);
+}
+
+.tool-state-missing {
+  background: var(--c-border);
+}
+
+.tool-state-busy {
+  background: var(--c-accent);
+
+  /* Reads the document beat (03-base.css) like every other status dot, so an
+     installing tool pulses in step with the tab strip instead of on its own
+     1.2s. `tool-dot-pulse` was a seventh bespoke keyframe outside the vk-*
+     family and it is deleted; reduced motion needs no rule here either, because
+     stopping the one clock stops this. */
+  --beat-peak: 0.35;
+
+  animation: vk-dot-beat var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+}
+
+.tool-installing {
+  color: var(--c-accent);
+}
+
+/* Search-result controls: the order picker, the name-match filter, and the
+ * result count. They sit above ONE flat list, which replaced two labelled
+ * blocks (catalog, then Debian packages) — see .tool-search-results. */
+.tool-results-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-block-start: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.tool-results-order,
+.tool-results-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.tool-results-filter {
+  cursor: pointer;
+}
+
+/* Compact variant of the form select: at the form-field size the control
+ * would stand taller than the rows it orders. */
+.tool-sort-select {
+  padding: 0 var(--sp-5) 0 var(--sp-2);
+  block-size: 1.75rem;
+  font-size: var(--fs-xs);
+  font-family: var(--font-sans);
+  background-color: var(--c-bg-secondary);
+  background-position: right var(--sp-2) center;
+}
+
+/* Pushed to the far end: it reports on the list rather than acting on it,
+ * so it reads as a readout instead of a third control. */
+.tool-results-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Catalog search results inside the add modal.
+ *
+ * ONE list, ordered by relevance. It was two labelled blocks — the catalog,
+ * then the host's Debian packages — on the reasoning that the same name can
+ * appear in both at different versions, so a merged list would have to pick
+ * one and hide a real choice. That reasoning was about DEDUPING, not about
+ * merging: no row is dropped, and every row carries its own source and
+ * version chip, so both options are visible and comparable in one list.
+ * Blocking them instead put every catalog hit ahead of every Debian one
+ * whatever it scored, which buried `python3` under sixteen tools that merely
+ * mention Python in their descriptions. */
+.tool-search-results {
+  max-block-size: 17rem;
+  min-block-size: 4rem;
+  overflow-y: auto;
+  margin-block: var(--sp-2);
+}
+
+.tool-hit {
+  justify-content: space-between;
+}
+
+.tool-hit-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+/* The text column owns the row's flex slot, so the name needs no share of its own.
+   Same pairing as `.tool-name-wrap > .list-row-name` (14-tools.css). */
+.tool-hit-text > .list-row-name {
+  flex: initial;
+  max-inline-size: 100%;
+}
+
+/* Alone on its line under the name, it has no baseline to meet, so it keeps its untrimmed
+   line box (15-input.css trims a row's runs) and the hit its height. */
+.tool-hit-desc {
+  min-block-size: auto;
+  padding-block: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-box: normal;
+}
+
+/* Chips sit on their OWN line under the name, so every row's chips start at
+ * the same x. Inline after the name they began wherever that name ended, so
+ * a column of rows put them at as many different offsets as there were name
+ * lengths. */
+.tool-hit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-block: 1px;
+}
+
+.tool-source-chip {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding-inline: var(--sp-1);
+  line-height: 1.4;
+
+  /* Its untrimmed height (15-input.css trims it): its line box and the 1px borders. */
+  min-block-size: calc(1lh + 2px);
+}
+
+/* The modal's FOOTER rather than a row appended to the result set: inside the
+ * capped scroller the note scrolled away from exactly the empty result that
+ * needed it. House `.modal-status` pattern (16-login.css). */
+.tool-shell-note {
+  padding-block-start: var(--sp-3);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--c-text-tertiary);
+  border-block-start: 1px solid var(--c-border);
+  margin-block: var(--sp-2) 0;
+}
+
+/* Search field and its button on one row, the MCP registry bar's shape
+ * (`.mcp-search-row`, 60-mcp.css) so the two popups read alike. */
+.tool-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-2);
+}
+
+:where(.tool-search-row) .tool-form-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* --- History: two panes behind the segmented bar ------------------------- */
+
+/* A pane is NOT the `.list-container`: it holds the pane's card, and a search
+   mode or a section can create its own container inside it. Its rows are the
+   shared `.entry` family (11-page-lists.css) on the two-line tier, and a live
+   run's lead is the workflow mark (`.entry-mark`, 12-tabs.css). */
+.history-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* A read failure stated above rows the list still holds: a plain line outside the list's frame. */
+.history-status {
+  margin: 0;
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+}
+
+/* --- The run and subagent tabs' layout ------------------------------------ */
+
+/* A COLUMN, so the page-content grows and the bottom bar stays pinned. The
+   `flex: 1` that lets the view claim the height lives in 16-login.css beside every
+   other full-page view's. Both tabs are the shared exec view (31-exec-view.css):
+   the page scrolls here, the run dock sits in the bottom bar. */
+[id="run-view"],
+[id="subagent-view"] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* THE SCROLLER SPANS THE VIEW AND THE MEASURE SITS INSIDE IT, the shape
+   `#messages-wrap` / `.transcript-view` has (13-messages.css): capping the scroller
+   put its scrollbar against the cards' edge, a bar floating mid-page. */
+[id="run-view"] .page-content,
+[id="subagent-view"] .page-content {
+  max-width: none;
+  flex: 1 1 0;
+  min-height: 0;
+
+  /* `stable` so the column neither widens nor shifts as content passes the
+     scrollport, and `both-edges` so it stays centred on the SCROLLER: with `stable`
+     alone the column's centre sat 5px left of the bottom bar's, which is centred on
+     the bar's full width (measured at 1440). It costs nothing on a touch device,
+     where the scrollbar is an overlay of zero width. */
+  scrollbar-gutter: stable both-edges;
+
+  /* THE ONE SCROLLER, this element rather than the VIEW because `.run-bottom-bar`
+     is pinned outside it. ONE rule: `run-page-layout.test.ts` counts the
+     occurrences. `hidden` across, `auto` down. */
+  overflow: hidden auto;
+
+  /* No top padding: the band below is the top gap. Chromium sticks a child at the
+     padding edge, so padding above the band showed scrolled content above it. */
+  padding-block-start: 0;
+
+  /* A side inset is spent on its own edge, so the resume control and the body's text clear a notch,
+     as the chat's scroller does: on a narrow screen past the phone's `--sp-3` (50-mobile.css), and
+     on a short one, which wins where both match, past `--sp-4`. */
+  @media (width <= 48rem) {
+    padding-inline: max(var(--sp-3), var(--safe-inline-start))
+      max(var(--sp-3), var(--safe-inline-end));
+  }
+
+  @media (height <= 30rem) {
+    padding-inline: max(var(--sp-4), var(--safe-inline-start))
+      max(var(--sp-4), var(--safe-inline-end));
+  }
+
+  /* While the run tab's resume control floats over the text, a focus scroll stops above it rather
+     than under it (WCAG 2.4.11): its sticky offset, its height and a `--sp-2` gap over the
+     scroller's block-end padding, at most `--sp-4`. */
+  @media (width <= 48rem), (height <= 30rem) {
+    &:has(> [id="run-scroll-bottom"]:not(.hidden)) {
+      scroll-padding-block-end: calc(2 * var(--sp-4) + var(--btn-h) + var(--sp-2));
+    }
+  }
+
+  /* A sticky band of page colour, so scrolled content stops `--sp-2` under the
+     toolbar as it does under a list page's sticky header (11-page-lists.css
+     `.page-header`); with its margin the rest gap is `.page-shell`'s, 8 + 12 = 20px
+     (8 + 4 on a phone, 50-mobile.css). */
+  &::before {
+    content: "";
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    flex: none;
+    block-size: var(--sp-2);
+    margin-block-end: var(--sp-3);
+    background: var(--c-bg-primary);
+  }
+}
+
+/* The body sizes to its content (`flex: 1 0 auto`; `flex-basis: 0` plus
+   `min-height: 0` would pin it to the scrollport). Its measure is
+   `--content-max-w`, the column the transcript ends on, so a run opened from a chat
+   lines up with the turn that launched it. `width: 100%` is load-bearing: an `auto`
+   cross-axis margin suppresses `stretch`, so the cap alone would shrink-wrap it. */
+[id="run-body"],
+[id="subagent-body"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  max-width: var(--content-max-w);
+  width: 100%;
+  margin-inline: auto;
+}
+
+/* --- The run tab's bottom bar --------------------------------------------- */
+
+/* The column shape and the `flex: 1` the scroller above fills come from the shared
+   view group in 16-login.css: a `flex-basis: 0` scroller under a content-sized
+   parent collapses, so the two cannot be separated. */
+/* ONE CEILING FOR THE WHOLE BAR, against the visual viewport (`--dock-viewport-h`,
+   `dock-ask.ts`), so the run dock's open panel, an ask card and the composer together
+   never push the composer off a phone with its keyboard up. With no card up the run dock
+   gives (31-exec-view.css); with one it is never cut through its head (below), and with a
+   question up the dock's one allocation decides between the card and the composer
+   (26-dock.css). The bar's flex, shrinkable in a short view, is the dock's
+   (26-dock.css `.bottom-bar:is(…)`). */
+.run-bottom-bar {
+  display: flex;
+  flex-direction: column;
+  max-block-size: calc(0.75 * var(--dock-viewport-h, 100dvh));
+
+  & > * {
+    flex: none;
+  }
+
+  /* The holding area's own shrink (26-dock.css), at `> *`'s weight so a question's allocation still wins. */
+  & > :where(.holding-area) {
+    flex: 0 1 auto;
+  }
+
+  /* The stack's one gap is each member's own block-end margin, as in the chat's bar. */
+  & > .ev-dock-host {
+    flex: 0 1 auto;
+    margin-block-end: var(--stack-gap);
+  }
+
+  /* WITH A CARD UP THE RUN DOCK IS NEVER A SLICE CUT THROUGH ITS HEAD: closed, it keeps its
+     height and the card gives; open, its panel gives (31-exec-view.css). On a short band
+     (`[data-short-band]`, `dock-ask.ts`) the card and the composer need the bar, so it goes. */
+  &:where(:has(> .decision-dock > .dock-card)) > .ev-dock-host {
+    &:not(:has(> .ev-dock[data-open])) {
+      flex: none;
+    }
+
+    :where(:root[data-short-band]) & {
+      display: none;
+    }
+  }
+}
+
+.run-composer-box {
+  flex-direction: row;
+  align-items: flex-end;
+
+  & > :is([id="run-composer-input"], [id="subagent-composer-input"]) {
+    border-radius: calc(var(--stack-r) - 1px) 0 0 calc(var(--stack-r) - 1px);
+    max-height: 8rem;
+  }
+
+  & > .send-btn {
+    margin: var(--pill-inset);
+  }
+}
+
+[id="run-composer"][data-mode="disabled"] > .prompt-box {
+  background: var(--c-bg-primary);
+}
+
+/* The resume control (`.scroll-resume`, 13-messages.css) at this scroller's inline
+   end, where the chat's sits; the scroller's own padding is its gap. Sticky
+   rather than absolute: this scroller has no positioned box around it. It may not
+   shrink, or the column under 3000px of content crushes it to its borders. */
+[id="run-scroll-bottom"] {
+  position: sticky;
+  bottom: var(--sp-4);
+  flex-shrink: 0;
+  inline-size: fit-content;
+  margin-inline-start: auto;
+}
+
+/* The body's end gives up only what the control reaches of it, so its start stays on the
+   composer's: the control and its `--sp-2` gap, less the gutter the column leaves (`50%` is half
+   of the scroller's content box). A phone-shaped screen reserves nothing, as the chat's column
+   (13-messages.css): the control floats over the text's end corner while it shows. */
+@media (width > 48rem) and (height > 30rem) {
+  [id="run-body"] {
+    padding-inline-end: max(
+      0px,
+      calc(var(--btn-h) + var(--sp-2) - max(0px, 50% - var(--content-max-w) / 2))
+    );
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   History search
+
+   Finds the CONVERSATION; the in-chat Ctrl-F finds the position within one.
+   The note under the box is not decoration: it states how many conversations
+   were read, so an empty result cannot imply the text is nowhere when the scan
+   was simply capped.
+   --------------------------------------------------------------------------- */
+
+/* ==========================================================================
+   Canonical empty state
+
+   One shape for "this list has nothing in it", because there were five and a
+   reader had to learn each: `.list-empty` was a flush tinted strip, `.mcp-empty`
+   the same strip with more padding and centred text, `.repo-picker-empty`
+   centred with no tint, `.git-pr-empty` bare italic prose, and only
+   `.git-multirepo-empty` (the git repo page) had the dashed rounded card. The
+   dashed card wins: the border draws the boundary of the thing that is empty, so
+   it reads as a container awaiting content rather than as a sentence that failed
+   to load.
+
+   Italic is dropped everywhere. It was carrying "this is not real content",
+   which the dashed box now says structurally, and italic body text at --fs-sm is
+   the least legible combination in the app.
+
+   Composed empty states (an icon + headline + CTA, like the git one) keep their
+   own inner layout; they inherit only this shell.
+   ========================================================================== */
+
+.list-empty,
+.git-empty,
+.mcp-empty,
+.repo-picker-empty,
+.git-pr-empty,
+.forge-account-repos-empty,
+.git-multirepo-empty {
+  padding: var(--sp-4);
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-sm);
+  font-style: normal;
+  text-align: center;
+  background: none;
+  border: 1px dashed var(--c-border);
+  border-radius: var(--r);
+}
+
+/* Above the rows a failed read left standing, or alone (read-failed.ts). */
+.read-failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: color-mix(in srgb, var(--c-yellow) 8%, var(--c-bg-primary));
+  color: var(--c-yellow);
+  font-size: var(--fs-sm);
+
+  & > button {
+    flex-shrink: 0;
+  }
+}
+
+/* A list with nothing in it draws ONE boundary, not two.
+
+   `.list-container` paints a solid border plus a border-COLOURED background
+   (that background is how its 1px `gap` renders as row separators), so an
+   empty list nested the dashed card inside a solid ring of the same colour AND
+   filled the card's `background: none` with the separator tint — the flush
+   tinted strip the canonical empty state above exists to replace. The dashed
+   card is the boundary of the thing that is empty, so the container drops its
+   own chrome for as long as it holds nothing.
+
+   `border-color: transparent` rather than `border: none`: the 1px stays
+   reserved, so the list does not shift by 2px when its first row arrives. */
+.list-container:has(> .list-empty:only-child) {
+  background: none;
+  border-color: transparent;
+}

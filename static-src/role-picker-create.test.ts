@@ -1,0 +1,140 @@
+// Picking a mode with NO active chat, which is the one call site in this module that depends on a
+// chat existing.
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const { setModeDispatch, createSessionMock, getActiveMock } = vi.hoisted(() => ({
+  setModeDispatch: vi.fn(),
+  createSessionMock: vi.fn(),
+  getActiveMock: vi.fn(),
+}));
+
+vi.mock("./chat.js", () => ({ createSession: createSessionMock }));
+vi.mock("./actions/chat.js", () => ({ setMode: { dispatch: setModeDispatch } }));
+vi.mock("./api-client.js", () => ({ apiGet: vi.fn(async () => ({ items: [] })) }));
+vi.mock("./store.js", () => ({
+  getActive: getActiveMock,
+  activeSession: { value: undefined },
+  // Present-but-inert so real-ESM linking succeeds: another module in the graph imports these names.
+  get: vi.fn(() => undefined),
+  getSessions: vi.fn(() => []),
+  tabStatusFor: vi.fn(() => ""),
+  apiGetTyped: vi.fn(),
+}));
+// The expandable pill is legacy-ui machinery; what this file needs is the list
+// rendered, which is what onExpand does.
+vi.mock("./pill-expand.js", () => ({
+  makeExpandable: (_pill: HTMLElement, _list: HTMLElement, opts: { onExpand: () => void }) => {
+    expandList = opts.onExpand;
+  },
+  collapseAll: vi.fn(),
+}));
+vi.mock("./legacy-ui/roving-focus.js", () => ({
+  rovingFocus: () => ({ refresh: vi.fn() }),
+}));
+vi.mock("./icon-el.js", () => ({ iconEl: () => document.createElement("span") }));
+
+let expandList: (() => void) | undefined;
+
+function mountPill(): HTMLElement {
+  document.body.innerHTML = `
+    <button id="role-pill"><span id="role-pill-icon"></span><span id="role-pill-label"></span></button>
+    <div id="role-list"></div>
+  `;
+  return document.getElementById("role-list") as HTMLElement;
+}
+
+vi.mock("./dom.js", () => ({
+  $: {
+    get rolePill() {
+      return document.getElementById("role-pill") as HTMLElement;
+    },
+    get roleList() {
+      return document.getElementById("role-list") as HTMLElement;
+    },
+  },
+  byId: (id: string) => document.getElementById(id) as HTMLElement,
+}));
+
+const { initRolePicker } = await import("./role-picker.js");
+
+function pickFirstMode(list: HTMLElement): void {
+  expandList?.();
+  const option = list.querySelector<HTMLButtonElement>(".pill-role-item");
+  if (option === null) {
+    throw new Error("the mode list rendered no options");
+  }
+  option.click();
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  getActiveMock.mockReturnValue(undefined);
+  createSessionMock.mockResolvedValue("c-created");
+});
+
+describe("picking a mode with no active chat", () => {
+  it("addresses set_mode to the chat the create returned", async () => {
+    const list = mountPill();
+    initRolePicker(vi.fn());
+
+    pickFirstMode(list);
+    // The dispatch is in the create's continuation, so it has not happened yet.
+    expect(setModeDispatch).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(setModeDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    const arg = setModeDispatch.mock.calls[0]?.[0] as { chatID: string };
+    expect(arg.chatID).toBe("c-created");
+  });
+
+  // The silent failure a bare `void` plus a synchronous read would produce, made observable:
+  // another chat becomes active while the create is in flight.
+  it("addresses the created chat even when another becomes active meanwhile", async () => {
+    let resolveCreate: (id: string) => void = () => undefined;
+    createSessionMock.mockReturnValue(
+      new Promise<string>((res) => {
+        resolveCreate = res;
+      }),
+    );
+    const list = mountPill();
+    initRolePicker(vi.fn());
+
+    pickFirstMode(list);
+    getActiveMock.mockReturnValue({ id: "c-somewhere-else" });
+    resolveCreate("c-created");
+    await vi.waitFor(() => {
+      expect(setModeDispatch).toHaveBeenCalledTimes(1);
+    });
+
+    const arg = setModeDispatch.mock.calls[0]?.[0] as { chatID: string };
+    expect(arg.chatID).toBe("c-created");
+  });
+
+  it("dispatches nothing when the create is refused", async () => {
+    createSessionMock.mockResolvedValue("");
+    const list = mountPill();
+    initRolePicker(vi.fn());
+
+    pickFirstMode(list);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(setModeDispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("picking a mode on a chat that already exists", () => {
+  it("creates nothing and dispatches straight away", () => {
+    getActiveMock.mockReturnValue({ id: "c-live", current_mode_id: "" });
+    const list = mountPill();
+    initRolePicker(vi.fn());
+
+    pickFirstMode(list);
+
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect(setModeDispatch).toHaveBeenCalledTimes(1);
+    const arg = setModeDispatch.mock.calls[0]?.[0] as { chatID: string };
+    expect(arg.chatID).toBe("c-live");
+  });
+});

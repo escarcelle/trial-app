@@ -1,0 +1,285 @@
+/* Utility: must override all display values unconditionally. */
+.hidden {
+  /* stylelint-disable-next-line declaration-no-important -- the app-wide hide utility must beat every component display rule */
+  display: none !important;
+}
+
+/* ==========================================================================
+   Accessibility
+   ========================================================================== */
+
+/* Screen-reader-only: visually hidden but announced by assistive tech. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+
+  /* A row trim's 1lh floor (15-input.css) would outgrow the 1px. */
+  min-block-size: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* THE FOCUS RING, the floor for every focusable element. `:focus-visible`, never
+ * `:focus`, so a pointer user sees no ring. `:where()` scores zero, so a component
+ * declaring its own ring, offset or colour still wins.
+ *
+ * Three rules only to stay under stylelint's `selector-max-attribute` of 2: edit all
+ * three together. */
+:where(a[href], button, input, select, textarea, summary):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+:where([role="button"]):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+:where([tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* The chat's and the run's scrollers hold focus (tabindex -1) only so a tap, a scroll key or a script
+ * can park it there; neither is a control, so neither rings, whatever focused it. */
+:is([id="messages-wrap"], [id="run-view"] > .page-content):focus {
+  outline: none;
+}
+
+/* A CONTROL ITS CLIPPING CARD DOES NOT CLEAR TAKES THE RING INSIDE ITS OWN EDGE.
+ *
+ * THE CRITERION IS THE RING'S REACH, `--focus-offset` plus the ring's own width — 3px
+ * at the floor above — against the measured distance from the member's border box to
+ * the padding box of the nearest ancestor that clips. A member is here because that
+ * distance is under the reach on an edge the clip applies to, which is a wider
+ * condition than being FLUSH: six members are flush on the edges they lose (0px in,
+ * so the whole band falls outside), and `.forge-account-repos-summary` is flush on the
+ * inline-start edge, on the inline-end one unless a batch button sits beside it, and
+ * on the block-end edge while its list is closed. Without
+ * this rule, measured: 3px lost per flush edge, leaving the bottom band alone where a
+ * region follows the head, two edges of four on the PRs tab's toggle, and NOTHING
+ * where the control is the whole card (a delegate as born, a run step) — 2.4.7 failing
+ * rather than 2.4.11 degrading.
+ *
+ * What keeps a clipper's OTHER controls out is measured against that same reach, and
+ * for all but one of them it is inner padding: an account row's own actions clear by
+ * 8px and its repo rows by 4px, `.git-file-list`'s path button by 14px, `.diff-pane`'s
+ * whitespace checkbox by 4px, `.mcp-row`'s buttons and `.pill-model-list`'s rows and
+ * tiers by 8px. The exception's number moves with something else: `.run-open` clears
+ * the run card's block-end by 4px because it is centred in `.run-foot`'s taller band,
+ * so a band height or a button height changes it. `.tool-call`'s
+ * disclosure is absolutely positioned, so 12px of inline clearance is a
+ * declared `inset-inline-end` and 6px of block clearance is half the card's spare
+ * height, which a `min-height`, a font-size or a second summary row changes without
+ * touching any padding. `focus-ring-clip.test.ts` pins every one of those numbers, so a
+ * clearance that thins to under the reach fails there rather than silently clipping a
+ * ring.
+ *
+ * THE DELEGATE CARD'S FOOT LEDGER is a member: its reused turn footer's control sits
+ * under the reach off the edges its card clips. The card's HEAD is one too
+ * (`a.subagent-header`), so the card's two ends agree. The TURN card's own ledger is
+ * deliberately NOT here: `.turn` is `overflow: visible`, so nothing clips its ring.
+ *
+ * The delegate ledger's inline clearance is 8px, because the gutter MOVED onto that
+ * button for this reason (14-tools.css); with the gutter on the row it was 0px.
+ *
+ * `.git-repo-section` holds TWO members, because its tabs build the header
+ * differently: the Changes tab's `.git-repo-section-header` is itself the button,
+ * while the PRs tab makes that class a `padding: 0` row hosting a nested
+ * `.git-repo-section-header-toggle` beside the + New PR button — so the toggle is
+ * flush on the top and the left, and the row is not focusable at all.
+ *
+ * Dropping the clip is not the remedy: `.subagent-block` and `.run-card` also carry
+ * `content-visibility: auto`, whose paint containment clips to the same edge by itself,
+ * and on the other three the clip is what rounds the card's corners under a flush
+ * child's hover fill (the rule `31-exec-view.css` states for its own group box). Nor
+ * is a `box-shadow`, clipped identically — ancestor overflow clips all descendant
+ * painting.
+ *
+ * Same token and same reasoning as `.turn-file-row` and `.ev-tl-lane`, and the offset
+ * is all this declares — the floor above keeps the ring's width and colour. Because it
+ * EQUALS that width the band lands in [0, 2px] inside the border box, so each member's
+ * own padding is what clears its icon and name (4px at the tightest, the status card
+ * account link's); `focus-ring-clip.test.ts` pins that on all four edges, so a member
+ * with thinner padding fails there rather than painting the ring over its own text.
+ *
+ * RESIDUAL: a square ring inside a ROUNDED clip loses its corner while its card clips to
+ * an arc. The figures below are COMPUTED FROM THAT ARC rather than read off a pixel:
+ * the padding-box corner is a quarter circle of `radius - border` whose centre sits
+ * `radius` in from both edges, so the full 2px of width is back at the distance where the
+ * arc has passed the band's own depth, y = 2. That is 3px along each edge on a `--r` card
+ * (radius 5 centred (6,6)) and 7.42px on `.run-card` (radius 11 centred (12,12)). Left
+ * as is: rounding it means a per-card `border-radius` on every member, several rules
+ * across four stylesheets, to round an outline the cards already clip identically at
+ * rest and on hover. */
+a.subagent-header:focus-visible,
+.subagent-foot > .subagent-footer > .turn-ledger-summary:focus-visible,
+/* The status card's account link, which sits 4px inside its clipper's padding box
+   (15-input.css). `.pill-expand-content` is `overflow: auto`, so it clips at that
+   box and the floor's OUTSIDE ring would be cut. The row's own 4px inline and
+   block padding clear the band's [0, 2px] reach on all four edges. */
+.pill-account:focus-visible,
+/* A code block's bar buttons sit the bar's inset plus the block's border in from the block's
+   edge, 2px with @cplieger/ui's concentric corner, and a block opening a reply meets
+   `.msg-row`'s paint containment there. The buttons' own padding clears the band. */
+.cp-code > [data-part="bar"] > [data-part="actions"] > button:focus-visible,
+.run-head:focus-visible,
+.run-step-head:focus-visible,
+.tool-group-header:focus-visible,
+.tool-group-hooks:focus-visible,
+.git-repo-section-header:focus-visible,
+.git-repo-section-header-toggle:focus-visible,
+.forge-account-repos-summary:focus-visible {
+  outline-offset: var(--focus-offset-inset);
+}
+
+/* THE UNAVAILABLE FACE, over every disabled control rather than per component.
+ *
+ * Nine families each spelled it themselves and no two agreed: opacity came out
+ * as 0.3 (four rules), 0.4 (three), 0.55 and 0.6, and the cursor as `default`
+ * (eight), `not-allowed` (three) or `wait` (two) — while `--opacity-disabled`
+ * sat declared and read by nobody. Every one of those rules held ONLY these two
+ * declarations, so all nine are deletable rather than in conflict.
+ *
+ * `not-allowed` over the majority's `default`, because it is the one value that
+ * says something: the cursor is a hover-only channel, so its whole job is
+ * telling a reader their click will not land. `default` withholds that and
+ * `wait` claims the app is blocked.
+ *
+ * `:where()` scores ZERO, so this is a floor and not a mandate — the two states
+ * that are NOT "unavailable" opt out on their own specificity and say why at
+ * their own rule:
+ *   - a disabled control that is BUSY (`aria-busy`, the next rule) dims
+ *     less and takes `cursor: progress`, because it is coming back;
+ *   - a control disabled because it is a READOUT rather than a refusal
+ *     (`.turn-ledger-summary` with no files to list) declares
+ *     `opacity: 1`, or this rule would dim information nobody is being refused.
+ *
+ * `aria-disabled` is deliberately NOT matched: a control that sets it keeps hover
+ * and focus for a reason or a keyboard path, and styles that face at its own rule.
+ *
+ * A switch's input is invisible, so its slider carries the face (a switch an
+ * organization pins is the one disabled switch). */
+:where(button, input, select, textarea):disabled,
+.toggle :where(input:disabled) + .toggle-slider {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* THE BUSY FACE: a control disabled because its own work is in flight, which is
+ * a different state from unavailable and says so in one place.
+ *
+ * Dimming is what this removes rather than re-numbers. A busy control is
+ * communicating: it grows a spinner and its label becomes "Delivering…" or
+ * "Cancel". Fading the very words that report the work is the
+ * defect the three opacities were arguing about, so the answer is `opacity: 1`
+ * and no second token.
+ *
+ * `progress`, not `wait`: `wait` says the whole application is blocked, and it is
+ * not — every other control on the page stays live. Keyed on `aria-busy`, which
+ * `bindLoadingState` already sets at every site it drives, so the attribute a
+ * screen reader reads is the same one the paint reads. */
+:where(button, input, select, textarea):disabled[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* stylelint-disable declaration-no-important, time-min-milliseconds -- intentionally near-zero for a11y */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* stylelint-enable declaration-no-important, time-min-milliseconds */
+
+  /* `transition-property` starts as `all`, so the sweep's duration alone would give every box a
+     transition on every property: a script's size write would then lay out its old value for the
+     rest of the task, and the scroll owner measures right after writing. In the `reset` layer, any
+     rule or inline style that declares a transition still outranks it. */
+  @layer reset {
+    *,
+    *::before,
+    *::after {
+      transition-property: none;
+    }
+  }
+
+  /* The interaction dock gates on this preference in JS too, and that gate is
+     the one that normally applies: it takes NO phase at all, so there is no
+     outgoing card and no timer. This covers the single case the gate cannot —
+     the preference flipping WHILE a phase is already live, after the gate was
+     evaluated as false.
+
+     Not a duplicate of the sweep above. That sweep ZEROES a duration, and a
+     zeroed animation RUNS to completion rather than being suppressed, so the
+     dock's outgoing card would still paint at full opacity over the incoming
+     one for a frame; and the sweep says nothing about the inline pixel height
+     `pinAndRelease` writes, which would transition on the next release.
+
+     The `[data-dock-phase]` in the selector is load-bearing and is NOT
+     decoration. A live phase is exactly when this rule has to win, and each
+     phase rule in `26-dock.css` is `.decision-dock[data-dock-phase="…"]`
+     (0,2,0). A bare `.decision-dock` here scores (0,1,0) and LOSES to every
+     one of them, so the only case the paragraph above cites was the one case
+     it did not cover. The attribute selector ties at (0,2,0) and wins on
+     source order, because both files are unlayered and `css/MANIFEST` lists
+     40-a11y.css after 26-dock.css. Reordering the MANIFEST breaks this. */
+  .decision-dock[data-dock-phase] {
+    transition: none;
+  }
+
+  .dock-outgoing {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --c-border: oklch(45% 0 none);
+    --c-text-tertiary: oklch(70% 0 none);
+  }
+
+  /* The 70% lift above is dark-mode arithmetic; on the light theme it LOWERS
+     contrast (2.6:1 against the default's 5.7:1). Push the other way there.
+
+     --c-border is deliberately an OPAQUE swatch here where 01-tokens.css makes
+     it a wash: high contrast is exactly when the edge should stop adapting to
+     its backdrop and just be loud (2.64:1 on --c-bg-primary against the wash's
+     1.53:1).
+
+     The `@media (prefers-color-scheme: light)` twin of the rule below was
+     deleted with its counterpart in the token layer: prepaint.js sets
+     `data-theme` before this stylesheet is fetched, on both its try and its
+     catch path, so `:root:not([data-theme])` never matches. */
+  :root[data-theme="light"] {
+    --c-text-tertiary: oklch(40% 0.015 277.1deg);
+  }
+}
+
+@media (forced-colors: active) {
+  .uip-modal-dialog,
+  .tool-call,
+  .subagent-block {
+    border: 1px solid CanvasText;
+  }
+
+  /* The streaming caret is a background (13-messages.css), which forced colors
+   * repaint as Canvas, invisible against the page. */
+  .message.assistant.streaming:empty::after,
+  .message.assistant.streaming [data-vk-caret]::after {
+    background: CanvasText;
+  }
+}
+
+/* ==========================================================================
+   Mobile
+   ========================================================================== */

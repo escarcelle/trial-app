@@ -1,0 +1,642 @@
+/* ==========================================================================
+   Editor
+   ========================================================================== */
+
+.editor-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  opacity: 1;
+  transition: opacity var(--dur-standard);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* The bottom-bar path box, the editor's and the web preview's. RTL clips a long
+   path at its START so the file name stays visible; the inner <bdi> keeps the
+   path's own order, and `left` (not `start`) seats a short path at the left edge.
+   It scrolls inline so a swipe reaches the rest; the scrollbar would paint over
+   the text. No ellipsis: Chromium keeps it painted over the start after a scroll. */
+.editor-filename,
+.web-path {
+  flex: 1 1 0;
+  min-width: 0;
+  min-block-size: var(--ctl-h);
+  padding: 0 var(--sp-3);
+  line-height: calc(var(--ctl-h) - 2px);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-primary);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  direction: rtl;
+  text-align: left;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+/* Renaming, the path box is the field: the folder clips at its start as the path does, and the
+   name takes the rest of the box. */
+.editor-filename.is-renaming {
+  display: flex;
+  align-items: center;
+  direction: ltr;
+  overflow: hidden;
+  border-color: var(--c-accent);
+}
+
+.editor-rename-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  color: var(--c-text-secondary);
+}
+
+.editor-rename-input {
+  flex: 1 1 auto;
+  min-width: 4rem;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.editor-error {
+  padding: var(--sp-3) var(--sp-4);
+  padding-inline-start: max(var(--sp-4), var(--sidebar-reach));
+  color: var(--c-red);
+  font-size: var(--fs-sm);
+}
+
+/* The live toggle is a text button among icon buttons, so on a phone the actions
+   wrap onto a second row rather than push Edit past the screen edge (WCAG 1.4.10). */
+.editor-toolbar .editor-actions {
+  flex-shrink: 1;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.editor-readonly-label {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+/* The pane's ONE scroller in read state, both axes. In edit state the textarea is the
+   scroller and this box only frames it (`.is-editing`). */
+.editor-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  overflow: auto;
+  min-height: 0;
+  position: relative;
+
+  &.is-editing {
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+/* The windowed source view: a spacer as tall as every row, and the seated rows placed on it by
+   viewer-render.ts. Row height is one line box (`1lh`), the unit the renderer's arithmetic
+   reads back. */
+.viewer {
+  --ln-w: calc(var(--ln-digits, 1) * 1ch + var(--sp-2) + var(--sp-3));
+
+  grid-column: 1 / -1;
+  grid-row: 1;
+  position: relative;
+  padding-block: var(--sp-4);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  tab-size: 4;
+  color: var(--c-text-primary);
+  background: var(--c-bg-primary);
+  outline: none;
+}
+
+.viewer-spacer {
+  inline-size: calc(var(--ln-w) + var(--viewer-cols, 0) * 1ch + 2 * var(--sp-4));
+}
+
+.viewer-rows {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  min-inline-size: 100%;
+}
+
+.viewer-row {
+  position: absolute;
+  inset-inline-start: 0;
+  display: flex;
+  block-size: 1lh;
+  min-inline-size: 100%;
+  white-space: pre;
+}
+
+/* Held while the pane pans a long line sideways, over the text sliding under it. */
+.viewer-ln {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  inline-size: var(--ln-w);
+  padding-inline: var(--sp-3) var(--sp-2);
+  text-align: end;
+  color: var(--c-text-secondary);
+  background: var(--c-bg-secondary);
+  border-inline-end: 1px solid var(--c-border);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.viewer-text {
+  padding-inline: var(--sp-4);
+}
+
+/* The viewer's own select-all: every row reads selected while copy writes the whole file. */
+.viewer.is-all-selected .viewer-text {
+  background: color-mix(in srgb, var(--c-accent) 25%, transparent);
+}
+
+/* The edit state's gutter: the visible line numbers only, translated with the textarea. */
+.viewer-edit-gutter {
+  --ln-w: calc(var(--ln-digits, 1) * 1ch + var(--sp-2) + var(--sp-3));
+
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  overflow: clip;
+  inline-size: var(--ln-w);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  background: var(--c-bg-secondary);
+  border-inline-end: 1px solid var(--c-border);
+
+  /* Positioned for the agent mark's dot, as the read state's sticky cell already is. */
+  & .viewer-ln {
+    position: relative;
+    display: block;
+    block-size: 1lh;
+    border-inline-end: 0;
+  }
+}
+
+.viewer-edit-lines {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+}
+
+/* The binary and too-large views, and the loading placeholder. */
+.editor-notice {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding: var(--sp-4);
+  padding-inline-start: max(var(--sp-4), var(--sidebar-reach));
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--c-text-primary);
+  background: var(--c-bg-primary);
+}
+
+.editor-notice-text {
+  margin: 0 0 var(--sp-3);
+  font-family: var(--font-sans, inherit);
+}
+
+.editor-notice-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+
+  & dt {
+    color: var(--c-text-secondary);
+  }
+
+  & dd {
+    margin: 0;
+  }
+}
+
+.editor-error-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-inline-start: var(--sp-3);
+}
+
+/* Go to line: docked in flow like the find bar, for the same reason. */
+.editor-goto {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding-block: var(--sp-1);
+  padding-inline: max(var(--sp-3), var(--sidebar-reach)) var(--sp-1);
+  background: var(--c-bg-secondary);
+  border-block-end: 1px solid var(--c-border);
+
+  &.hidden {
+    display: none;
+  }
+}
+
+/* Equal rank with the field it submits, so it reads that field's rung. */
+.editor-goto .editor-goto-submit {
+  font-size: var(--fs-base);
+}
+
+/* Rendered-markdown read surface. It takes column 2 of `.editor-body`, whose
+   `auto` column 1 only the edit gutter sizes, so with the gutter hidden column 1
+   is zero-wide and the document starts at the pane's edge.
+
+   The PROSE MEASURE is declared here, and it belongs here. The prose container
+   inside carries `.message.assistant` — the app's one rendered-markdown skin,
+   which is right, because a second copy of the skin would drift. But that class
+   no longer caps its own width: it did, at `40.75rem`, and that figure was the
+   old chat bubble's stagger rather than a reading measure, so it was deleted
+   where it did harm (a 122px dead gutter inside every turn card, see
+   13-messages.css). A full-page DOCUMENT read is the one surface with a real
+   claim to a measure, so it states one instead of inheriting a number derived
+   from a layout it never had.
+
+   ONE declaration, read by both children. The front-matter block used to carry
+   its own `40.75rem` literal to line up with the prose, which is how the number
+   came to exist in four places at once; `--doc-measure` is what keeps the two
+   edges together when the value changes.
+
+   `40.75rem` is deliberately the value this view renders today, not the ~35rem a
+   true 75-character measure would be at this font: narrowing the document view
+   is a separate judgement with its own tradeoff (shorter lines, wider gutter)
+   and it is not what the gutter fix was about. Change it here if that tradeoff
+   is wanted; nothing outside this block reads it. */
+.editor-markdown {
+  --doc-measure: 40.75rem;
+
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-4) var(--sp-5) max(var(--sp-4), var(--sidebar-reach));
+  background: var(--c-bg-primary);
+  color: var(--c-text-primary);
+
+  & > .message.assistant,
+  & > .editor-fm {
+    max-width: var(--doc-measure);
+  }
+}
+
+/* The image read surface. Same grid slot as the markdown surface — it is the
+   other non-text read view — and the gutter column is hidden alongside it. */
+.editor-image {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  /* Top-aligned, horizontally centred: a tall screenshot is READ from the top,
+     so centring it vertically would hide its first rows behind a scroll. */
+  place-content: start center;
+  padding: var(--sp-4);
+  background: var(--c-bg-primary);
+  /* No overflow of its own: `.editor-body` is the scroller, and a nested one
+     would compete with it — the same rule the markdown surface follows. */
+}
+
+/* Width-fit only, and never upscaled: a 32px icon stretched to the pane tells
+   the reader less about the file than its real size does, and a tall screenshot
+   should scroll rather than shrink to illegibility. */
+.editor-image-el {
+  max-width: 100%;
+  height: auto;
+}
+
+/* The document's YAML front-matter, rendered rather than stripped: for a
+   steering doc the inclusion mode and fileMatchPattern are the facts a reader
+   came for. Set apart from the prose because it is metadata about the file, not
+   part of it.
+
+   No `max-width` of its own: the document measure is declared once on
+   `.editor-markdown` above and applied to this block and the prose together. */
+.editor-fm {
+  display: block;
+  margin-block-end: var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-bg-secondary);
+  font-size: var(--fs-sm);
+}
+
+.editor-fm-title {
+  display: block;
+  margin-block-end: var(--sp-1);
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Two columns: the key sizes to its content so the values line up, and the
+   value column takes the rest and wraps. */
+.editor-fm-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+}
+
+.editor-fm-key {
+  color: var(--c-text-secondary);
+  font-family: var(--font-mono);
+}
+
+.editor-fm-val {
+  margin: 0;
+  color: var(--c-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.editor-content {
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  resize: none;
+  background: color-mix(in srgb, var(--c-accent) 3%, var(--c-bg-primary));
+  color: var(--c-text-primary);
+  border: none;
+  padding: var(--sp-4);
+
+  /* --edit-tail (viewer-render.ts EditSurface) lets the last line scroll to the top. */
+  padding-block-end: max(var(--sp-4), var(--edit-tail, 0px));
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  tab-size: 4;
+  outline: none;
+
+  /* The edit state's scroller on both axes; its gutter follows its scrollTop. */
+  block-size: 100%;
+  overflow: auto;
+  margin: 0;
+  white-space: pre;
+}
+
+/* Line-jump flash: a brief full-width highlight at the target line after
+   openFile(path, line). Anchored absolute inside the viewer (read state) or
+   .editor-body (edit state), placed via inline `top` + `height`. vk-line-flash fades the highlight IN
+   then back OUT (a genuine flash) across the 1.2s the element lives before
+   editor-scroll.ts removes it. No fill-mode: a reduced-motion user (animation
+   collapsed to ~0ms) keeps a static highlight for that window. */
+.editor-line-flash {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--c-accent) 40%, transparent);
+  animation: vk-line-flash 1.2s var(--ease-standard);
+}
+
+@keyframes vk-line-flash {
+  0% {
+    opacity: 0;
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The in-file find's current hit over SOURCE, the flash's sibling: a box per row
+   the hit spans, placed from the row arithmetic plus a measured inline extent.
+   A seated row is never rebuilt for a mark, and the textarea cannot hold one at
+   all — and Chromium paints no selection in a textarea that does not have focus,
+   which the find box keeps.
+
+   The transcript's current mark (24-find.css) is OPAQUE accent under its own
+   text; this box sits OVER the glyphs, so it takes the resting mark's
+   translucent fill and keeps only the ring to say "current". */
+.editor-find-mark {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--c-accent) 32%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+
+/* The measuring twin: a hidden copy of the textarea's box the edit-state find
+   appends for one layout read and removes, so the span it measures is set in the
+   textarea's own font, padding and tab stops. Out of flow so it never moves the grid. */
+.editor-find-probe {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* --- Unified (single-column) diff --------------------------------------------
+   The shape chat uses. Reading a CHANGE wants one column; comparing two
+   VERSIONS of a file wants the two-pane form, which is why both exist.
+
+   Change rides the row BACKGROUND plus the +/- marker, and the changed WORDS
+   ride a second background layer. It must not ride the text colour: every row
+   is a real code line and gets syntax highlighting, and text colour is the only
+   channel highlighting has. The tints themselves live once, in 60-mcp.css — the
+   12% copies that used to sit here made the inline peek and the tab it opens
+   render the same diff two different ways. */
+.diff-pane-unified .diff-pane-body {
+  display: block;
+}
+
+.diff-pane-unified .diff-col-unified {
+  width: 100%;
+  /* A long code line SCROLLS rather than wraps — a wrapped line in a diff is
+     worse than a clipped one, because the +/- column stops aligning. */
+  overflow-x: auto;
+
+  /* EVERY ROW SPANS THE COLUMN'S WHOLE SCROLL RANGE, because the row background
+     IS the change signal: a `.diff-row` is a block-level flex container, so its
+     used width is its containing block's — the SCROLLPORT — while `white-space:
+     pre` text overflows past it, and the green/red tint therefore stopped
+     wherever the reader happened to be. Measured at 430px on the shipped
+     stylesheet: rows painted 342px against a 1149px range, so 70% of every
+     changed line was untinted at the far end of the scroll (45% at 754px on a
+     desktop). Reported as the highlight not being present on the right side once
+     the diff is scrolled horizontally.
+
+     ONE grid track sized `minmax(max-content, 1fr)` answers it in the cascade,
+     with no measurement and no observer: the base size is the WIDEST row's
+     max-content, `1fr` grows the track to the scrollport when every line fits,
+     and the items stretch to the track — so every row is exactly
+     `max(scrollport, widest row)` and the tint reaches the right edge at every
+     scroll offset in both directions. The two pieces are each load-bearing: a
+     bare `max-content` track leaves a short diff's rows narrower than the column
+     (measured 67px in a 342px box), and `minmax(100%, max-content)` resolves to
+     the 100% base and changes nothing, because grid grows a track to its growth
+     limit only to fill space it does not have here.
+
+     `min-inline-size: max-content` on the ROW is the obvious spelling and is
+     wrong: it sizes each row to its OWN content, so a short line between two long
+     ones still stops short (measured 619px against an 811px offset).
+
+     The two-pane shape keeps its JS measurement (`--diff-hspan`, 60-mcp.css)
+     rather than this: there the range is the WIDER OF TWO columns, and a
+     per-column track would give each its own max-content, so the columns' shared
+     horizontal bar would clamp at the narrower side and snap back. */
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr);
+}
+
+.diff-pane-unified .diff-line-text {
+  white-space: pre;
+}
+
+/* ==========================================================================
+   Find in the open file
+
+   IN-FLOW, docked between the conflict overlay and the scroller, not floating
+   over the text. `.editor-body` is the scroller, so a bar in the flex column
+   shrinks it by exactly its own height and covers no line of the file — where a
+   floating box would sit over the first lines, which on a jump-to-match is
+   precisely where the reader is looking. Same reasoning 19-files.css records for
+   the file browser's bar; the transcript's box floats because ITS content keeps
+   scrolling underneath.
+
+   The buttons reuse .chat-find-btn's pairing (SVG glyph + `line-height: 0` to
+   collapse the strut around a replaced element) and `Aa` reuses the cap-band
+   trim. 24-find.css carries the derivation for both.
+   ========================================================================== */
+
+.editor-find {
+  display: flex;
+  flex-shrink: 0;
+
+  /* A COLUMN for the transcript box's reason (24-find.css `.search-status`): the
+     match counter is a LINE UNDER THE CONTROLS, because its writers put whole
+     sentences in it and a slot between the field and the buttons cannot hold one.
+     No `gap`, so an empty counter costs no height and the resting bar is one row;
+     the row owns its own `align-items`/`gap` and the counter pays for its spacing
+     with the margin that arrives with its text. */
+  flex-direction: column;
+
+  /* Asymmetric inline insets, for the reason 24-find.css derives in full on
+     `.chat-find`: the row's height is a button's, so the close × is flush with
+     the block padding, and its ink is the same `(--btn-h − icon)/2` inside its
+     own box on every side. The end inset therefore has to equal the block
+     padding or the × reads as pushed off the right edge (measured: 23px from the
+     border against 15px above and below).
+
+     The START inset is `--sp-3`, the editor gutter's, so the input's left edge
+     lines up with the code under it, and grows to clear the sidebar's reach
+     where that is wider. That is a stronger claim on this bar than the input's
+     own symmetry, which is what wins on the transcript's floating box. */
+  padding-block: var(--sp-1);
+  padding-inline: max(var(--sp-3), var(--sidebar-reach)) var(--sp-1);
+  background: var(--c-bg-secondary);
+  border-block-end: 1px solid var(--c-border);
+}
+
+.editor-find-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.editor-find-input {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  min-block-size: var(--field-h);
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--c-text-primary);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-size: var(--fs-base);
+  touch-action: manipulation;
+  transition: border-color var(--dur-micro) var(--ease-standard);
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--c-accent);
+  }
+}
+
+/* `.editor-find-count` carries only the no-results tint below; its shape is
+   `.search-status` (24-find.css), shared with the transcript's counter. */
+
+.editor-find-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.editor-find-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  inline-size: var(--btn-h);
+  block-size: var(--btn-h);
+  padding: 0;
+  color: var(--c-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--r);
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    color: var(--c-text-primary);
+    background: var(--c-hover);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+}
+
+/* Fill, edge and ink for the latched state: 70-selection.css. No local selected
+   state here. */
+.editor-find-case {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+}
+
+/* No-results affordance, matching .chat-find-no-results: tint the field and the
+   counter rather than restructuring the bar. */
+.editor-find-no-results .editor-find-input {
+  border-color: var(--c-red);
+}
+
+.editor-find-no-results .editor-find-count {
+  color: var(--c-red);
+}

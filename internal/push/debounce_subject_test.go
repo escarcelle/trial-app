@@ -1,0 +1,180 @@
+package push
+
+// The debounce window belongs to a KIND AND A SUBJECT, asserted on the integrated Raise path, where
+// the defect lived, rather than through the poller's fake notifier.
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+type countingTransport struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+	return &http.Response{
+		StatusCode: http.StatusCreated,
+		Body:       io.NopCloser(bytes.NewReader(nil)),
+		Header:     make(http.Header),
+	}, nil
+}
+
+func (c *countingTransport) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+// newCountingService returns a service with one subscriber whose deliveries are
+// counted, so a Raise that passes preflight is observable as an HTTP attempt.
+//
+// pr_status is switched ON explicitly because these tests are about the
+// per-subject debounce rather than the kind's default, which is OFF: SetPreferences
+// is a maps.Copy merge, so it patches this one kind and leaves the rest.
+func newCountingService(t *testing.T) (*Service, *countingTransport) {
+	t.Helper()
+	s := New(t.Context(), t.TempDir(), "mailto:test@example.com")
+	t.Cleanup(s.Close)
+	rt := &countingTransport{}
+	s.client = &http.Client{Transport: rt, Timeout: 5 * time.Second}
+	s.Subscribe(pushSubscriptionWithValidKeys(t, "https://fcm.googleapis.com/fcm/send/debounce"))
+	s.SetPreferences(map[marotte.PushKind]bool{marotte.PushKindPRStatus: true})
+	return s, rt
+}
+
+// TestSend_TwoSubjectsInOneWindowBothDeliver — two pull requests settling in one poll are two notifications; the second must not be swallowed by
+// the first's window, because the poller will never offer it again.
+func TestSend_TwoSubjectsInOneWindowBothDeliver(t *testing.T) {
+	s, rt := newCountingService(t)
+
+	first := marotte.PRSubject("github:github.com", "cplieger/marotte", 1)
+	second := marotte.PRSubject("github:github.com", "cplieger/marotte", 2)
+
+	send(t, s, &marotte.NotificationPayload{PushSubject: first, Kind: marotte.PushKindPRStatus, Title: "Marotte", Body: "#1 checks passed"})
+	send(t, s, &marotte.NotificationPayload{PushSubject: second, Kind: marotte.PushKindPRStatus, Title: "Marotte", Body: "#2 checks failed"})
+
+	if got := rt.count(); got != 2 {
+		t.Errorf("deliveries = %d, want 2: a second pull request settling inside the "+
+			"five-second window was dropped, and the poller has already advanced past it", got)
+	}
+}
+
+// TestSend_RepeatsOfOneSubjectStillCoalesce is the half worth keeping. Per-subject
+// keying must not turn the debounce off — a subject re-sending inside its own window
+// is exactly what it exists to suppress.
+func TestSend_RepeatsOfOneSubjectStillCoalesce(t *testing.T) {
+	s, rt := newCountingService(t)
+	subject := marotte.PRSubject("github:github.com", "cplieger/marotte", 7)
+
+	for range 3 {
+		send(t, s, &marotte.NotificationPayload{PushSubject: subject, Kind: marotte.PushKindPRStatus, Title: "Marotte", Body: "#7 checks passed"})
+	}
+
+	if got := rt.count(); got != 1 {
+		t.Errorf("deliveries = %d, want 1: repeats of one subject must coalesce", got)
+	}
+}
+
+// TestSend_SubjectWindowsAreKindScoped keeps the two axes independent: the same chat
+// can be the subject of a finished note and an ask, and neither may silence the
+// other.
+func TestSend_SubjectWindowsAreKindScoped(t *testing.T) {
+	s, rt := newCountingService(t)
+	chat := marotte.ChatSubject("c-abc")
+
+	send(t, s, &marotte.NotificationPayload{PushSubject: chat, Kind: marotte.PushKindAgentFinished, Title: "Marotte", Body: "finished"})
+	send(t, s, &marotte.NotificationPayload{PushSubject: chat, Kind: marotte.PushKindPermission, Title: "Marotte", Body: "may I"})
+
+	if got := rt.count(); got != 2 {
+		t.Errorf("deliveries = %d, want 2: one kind's window suppressed another's on the same chat", got)
+	}
+}
+
+// TestDebounceKey_GlobalSubjectIsExplicit pins the workspace-global slot as a stated
+// member of the key space rather than a zero value nothing names, and pins that it
+// cannot be collided with by a real subject.
+func TestDebounceKey_GlobalSubjectIsExplicit(t *testing.T) {
+	global := debounceKey(marotte.PushKindAgentFinished, marotte.PushSubject{})
+	if global.subject != pushSubjectGlobal {
+		t.Errorf("empty subject keyed as %q, want the named global slot %q",
+			global.subject, pushSubjectGlobal)
+	}
+	chat := debounceKey(marotte.PushKindAgentFinished, marotte.ChatSubject("c-abc"))
+	pull := debounceKey(marotte.PushKindPRStatus, marotte.PRSubject("github:github.com", "a/b", 1))
+	for _, k := range []pushDebounceKey{chat, pull} {
+		if k.subject == pushSubjectGlobal {
+			t.Errorf("a real subject (%+v) landed in the workspace-global slot", k)
+		}
+	}
+	if chat == global {
+		t.Error("a chat subject shares the global window")
+	}
+}
+
+// TestPruneDebounce_DropsOnlyExpiredEntries keeps the map bounded without changing a
+// decision: an entry inside its window still suppresses, an expired one is gone.
+func TestPruneDebounce_DropsOnlyExpiredEntries(t *testing.T) {
+	s := New(t.Context(), t.TempDir(), "mailto:test@example.com")
+	defer s.Close()
+
+	live := debounceKey(marotte.PushKindPRStatus, marotte.PRSubject("github:github.com", "a/b", 999))
+	s.mu.Lock()
+	for i := range debounceHighWater + 8 {
+		s.lastPush[debounceKey(marotte.PushKindPRStatus,
+			marotte.PRSubject("github:github.com", "a/b", i))] = time.Now().Add(-2 * pushDebounce)
+	}
+	s.lastPush[live] = time.Now()
+	before := len(s.lastPush)
+	s.pruneDebounceLocked()
+	after := len(s.lastPush)
+	_, liveKept := s.lastPush[live]
+	s.mu.Unlock()
+
+	if after >= before {
+		t.Errorf("prune left %d of %d entries; expired windows are not being reclaimed", after, before)
+	}
+	if !liveKept {
+		t.Error("prune dropped an entry still inside its window, so its next send would not be suppressed")
+	}
+}
+
+// TestPruneDebounce_EngagesAtTheHighWaterMark states where the prune starts
+// working.
+//
+// The map holds one entry per distinct chat and pull request a long-lived process
+// has notified about, and the high-water mark is the whole bound on it: a prune
+// that only engages one entry PAST the mark makes the number the constant names
+// something the map is always allowed to exceed, which is not a bound anyone can
+// reason about in a process that runs for weeks.
+func TestPruneDebounce_EngagesAtTheHighWaterMark(t *testing.T) {
+	s := New(t.Context(), t.TempDir(), "mailto:test@example.com")
+	defer s.Close()
+
+	s.mu.Lock()
+	for i := range debounceHighWater {
+		s.lastPush[debounceKey(marotte.PushKindPRStatus,
+			marotte.PRSubject("github:github.com", "a/b", i))] = time.Now().Add(-2 * pushDebounce)
+	}
+	seeded := len(s.lastPush)
+	s.pruneDebounceLocked()
+	after := len(s.lastPush)
+	s.mu.Unlock()
+
+	if seeded != debounceHighWater {
+		t.Fatalf("seeded %d entries, want %d — the fixture is not at the mark", seeded, debounceHighWater)
+	}
+	if after != 0 {
+		t.Errorf("prune left %d of %d expired entries at the high-water mark, want 0", after, debounceHighWater)
+	}
+}

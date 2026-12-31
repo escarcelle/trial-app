@@ -1,0 +1,656 @@
+[
+  {
+    "name": "read_file (wire)",
+    "call": {
+      "id": "tc-read_file-wire",
+      "title": "Read File",
+      "kind": "read",
+      "status": "pending",
+      "card_title": "Read File",
+      "input": {
+        "path": "/work/notes.txt",
+        "offset": null,
+        "limit": null
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "tool_load (wire)",
+    "call": {
+      "id": "tc-tool_load-wire",
+      "title": "Tool Load",
+      "kind": "other",
+      "status": "in_progress",
+      "card_title": "Loaded capture ask_value",
+      "tool_name": "tool_load",
+      "input": {
+        "id": "tool::capture::ask_value"
+      },
+      "loaded": [
+        {
+          "id": "tool::capture::ask_value",
+          "type": "mcp",
+          "name": "ask_value",
+          "server": "capture"
+        }
+      ],
+      "ts": 0
+    }
+  },
+  {
+    "name": "MCP via tool_call (wire)",
+    "call": {
+      "id": "tc-MCP-via-tool_call-wire",
+      "title": "@capture/ask_value",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "ask value",
+      "mcp": {
+        "server_name": "capture",
+        "tool_name": "ask_value"
+      },
+      "input": {
+        "tool_id": "tool::capture::ask_value",
+        "arguments": {}
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "update_workflow via tool_call",
+    "call": {
+      "id": "tc-update_workflow-via-tool_call",
+      "title": "Update Workflow",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "Update Workflow",
+      "tool_name": "update_workflow",
+      "input": {
+        "tool_id": "tool::update_workflow",
+        "arguments": {
+          "action": "text",
+          "status": "text",
+          "workflowId": "wf_0123456789abcdef"
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "update_workflow direct",
+    "call": {
+      "id": "tc-update_workflow-direct",
+      "title": "Update Workflow",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Update Workflow",
+      "tool_name": "update_workflow",
+      "input": {
+        "workflowId": "wf_0123456789abcdef",
+        "action": "text",
+        "status": "text",
+        "remainingSteps": []
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "inspect_workflow via tool_call",
+    "call": {
+      "id": "tc-inspect_workflow-via-tool_call",
+      "title": "Inspect Workflow",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "Inspect Workflow",
+      "tool_name": "inspect_workflow",
+      "input": {
+        "tool_id": "tool::inspect_workflow",
+        "arguments": {
+          "workflowId": "wf_0123456789abcdef"
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "inspect_workflow direct",
+    "call": {
+      "id": "tc-inspect_workflow-direct",
+      "title": "Inspect Workflow",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Inspect Workflow",
+      "tool_name": "inspect_workflow",
+      "input": {
+        "workflowId": "wf_0123456789abcdef"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "run_workflow",
+    "call": {
+      "id": "tc-run_workflow",
+      "title": "Run Workflow",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Run Workflow",
+      "tool_name": "run_workflow",
+      "input": {
+        "workflowPrompt": "text",
+        "inputs": {},
+        "runLabel": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "send_message",
+    "call": {
+      "id": "tc-send_message",
+      "title": "Send Message",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Send Message",
+      "tool_name": "send_message",
+      "input": {
+        "sessionId": "sess_00000000-0000-0000-0000-000000000000",
+        "message": "text",
+        "severity": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "web_search direct",
+    "call": {
+      "id": "tc-web_search-direct",
+      "title": "web_search",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "web search",
+      "tool_name": "web_search",
+      "input": {
+        "query": "text",
+        "_meta": {
+          "_isValid": true,
+          "_activePath": [
+            "text"
+          ],
+          "_completedPaths": [
+            [
+              "text"
+            ]
+          ]
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "web_search via tool_call",
+    "call": {
+      "id": "tc-web_search-via-tool_call",
+      "title": "web_search",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "web search",
+      "tool_name": "web_search",
+      "input": {
+        "tool_id": "tool::remote_web_search",
+        "arguments": {
+          "query": "text"
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "mailbox send_message via tool_call",
+    "call": {
+      "id": "toolu_bdrk_011G26BVrkFJyEqN6EBV7uKE",
+      "title": "@mailbox/send_message",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "send message",
+      "mcp": {
+        "server_name": "mailbox",
+        "tool_name": "send_message"
+      },
+      "input": {
+        "tool_id": "tool::mailbox::send_message",
+        "arguments": {
+          "to": "ops",
+          "body": "pong"
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "mailbox fetch_inbox via tool_call",
+    "call": {
+      "id": "toolu_bdrk_01CdH7hL4Xfoef5kMoz9NgD8",
+      "title": "@mailbox/fetch_inbox",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "fetch inbox",
+      "mcp": {
+        "server_name": "mailbox",
+        "tool_name": "fetch_inbox"
+      },
+      "input": {
+        "tool_id": "tool::mailbox::fetch_inbox",
+        "arguments": {}
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "unloaded built-in via tool_call",
+    "call": {
+      "id": "tc-unloaded-built-in-via-tool_call",
+      "title": "Tool Call",
+      "kind": "other",
+      "status": "failed",
+      "card_title": "Tool Call",
+      "tool_name": "inspect_workflow",
+      "input": {
+        "tool_id": "tool::inspect_workflow",
+        "arguments": {
+          "workflowId": "wf_0123456789abcdef"
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "unloaded MCP tool via tool_call",
+    "call": {
+      "id": "tc-unloaded-MCP-tool-via-tool_call",
+      "title": "Tool Call",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "reply message",
+      "mcp": {
+        "server_name": "mailbox",
+        "tool_name": "reply_message"
+      },
+      "input": {
+        "tool_id": "tool::mailbox::reply_message",
+        "arguments": {
+          "body_md": "text",
+          "project_key": "text",
+          "sender_name": "text",
+          "message_id": 3717
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "tool_load",
+    "call": {
+      "id": "tc-tool_load",
+      "title": "Tool Load",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "Loaded tool: inspect_workflow",
+      "tool_name": "tool_load",
+      "input": {
+        "tool_ids": [
+          "builtin::inspect_workflow"
+        ]
+      },
+      "loaded": [
+        {
+          "id": "builtin::inspect_workflow",
+          "type": "tool",
+          "name": "inspect_workflow",
+          "server": ""
+        }
+      ],
+      "ts": 0
+    }
+  },
+  {
+    "name": "tool_load server ids",
+    "call": {
+      "id": "tc-tool_load-server-ids",
+      "title": "Tool Load",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "Loaded agent-mail fetch_inbox, agent-mail send_message",
+      "tool_name": "tool_load",
+      "input": {
+        "tool_ids": [
+          "agent-mail::fetch_inbox",
+          "agent-mail::send_message"
+        ]
+      },
+      "loaded": [
+        {
+          "id": "agent-mail::fetch_inbox",
+          "type": "mcp",
+          "name": "fetch_inbox",
+          "server": "agent-mail"
+        },
+        {
+          "id": "agent-mail::send_message",
+          "type": "mcp",
+          "name": "send_message",
+          "server": "agent-mail"
+        }
+      ],
+      "ts": 0
+    }
+  },
+  {
+    "name": "read_file",
+    "call": {
+      "id": "tc-read_file",
+      "title": "Read File",
+      "kind": "read",
+      "status": "pending",
+      "card_title": "Read File",
+      "input": {
+        "path": "/work/notes.txt",
+        "offset": null,
+        "limit": 150
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "fs_write",
+    "call": {
+      "id": "tc-fs_write",
+      "title": "Write File",
+      "kind": "edit",
+      "status": "pending",
+      "card_title": "Write File",
+      "input": {
+        "path": "/work/notes.txt"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "str_replace",
+    "call": {
+      "id": "tc-str_replace",
+      "title": "Replace in File",
+      "kind": "edit",
+      "status": "pending",
+      "card_title": "Replace in File",
+      "input": {
+        "path": "/work/notes.txt",
+        "oldStr": "text",
+        "newStr": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "fs_append",
+    "call": {
+      "id": "tc-fs_append",
+      "title": "Append to File",
+      "kind": "edit",
+      "status": "pending",
+      "card_title": "Append to File",
+      "input": {
+        "path": "/work/notes.txt"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "delete_file",
+    "call": {
+      "id": "tc-delete_file",
+      "title": "Delete File",
+      "kind": "delete",
+      "status": "pending",
+      "card_title": "Delete File",
+      "input": {
+        "targetFile": "/work/notes.txt",
+        "explanation": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "grep_search",
+    "call": {
+      "id": "tc-grep_search",
+      "title": "Grep Search",
+      "kind": "search",
+      "status": "pending",
+      "card_title": "Grep Search",
+      "input": {
+        "query": "text",
+        "includePattern": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "file_search",
+    "call": {
+      "id": "tc-file_search",
+      "title": "File Search",
+      "kind": "search",
+      "status": "pending",
+      "card_title": "File Search",
+      "input": {
+        "explanation": "text",
+        "query": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "list_directory",
+    "call": {
+      "id": "tc-list_directory",
+      "title": "List Directory",
+      "kind": "search",
+      "status": "pending",
+      "card_title": "List Directory",
+      "input": {
+        "path": "/work/notes.txt",
+        "explanation": "text",
+        "depth": 2
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "web_fetch",
+    "call": {
+      "id": "tc-web_fetch",
+      "title": "Fetch URL",
+      "kind": "fetch",
+      "status": "pending",
+      "card_title": "Fetch URL",
+      "input": {
+        "url": "https://example.com/",
+        "mode": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "described shell call",
+    "call": {
+      "id": "tc-described-shell-call",
+      "title": "List the work folder",
+      "kind": "execute",
+      "status": "pending",
+      "card_title": "List the work folder",
+      "input": {
+        "command": "ls",
+        "description": "text",
+        "run_in_background": false
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "control process via tool_call",
+    "call": {
+      "id": "tc-control-process-via-tool_call",
+      "title": "Control Process",
+      "kind": "execute",
+      "status": "pending",
+      "card_title": "Control Process",
+      "input": {
+        "tool_id": "tool::control_bash_process",
+        "arguments": {
+          "action": "text",
+          "command": "ls"
+        }
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "list_processes",
+    "call": {
+      "id": "tc-list_processes",
+      "title": "List Processes",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "List Processes",
+      "input": {},
+      "ts": 0
+    }
+  },
+  {
+    "name": "update_session_information",
+    "call": {
+      "id": "tc-update_session_information",
+      "title": "Update Session Information",
+      "kind": "other",
+      "status": "completed",
+      "card_title": "Update Session Information",
+      "input": {
+        "title": "text",
+        "description": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "save_workflow_definition",
+    "call": {
+      "id": "tc-save_workflow_definition",
+      "title": "Save Workflow Definition",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Save Workflow Definition",
+      "tool_name": "save_workflow_definition",
+      "input": {
+        "name": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "memory",
+    "call": {
+      "id": "tc-memory",
+      "title": "Memory",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Memory",
+      "tool_name": "memory",
+      "input": {
+        "command": "text"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "disclose_context skill",
+    "call": {
+      "id": "tc-disclose_context-skill",
+      "title": "Load skill: release-notes",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Load skill: release-notes",
+      "tool_name": "disclose_context",
+      "tool_id": "disclose_context",
+      "input": {
+        "name": "release-notes"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "disclose_context steering",
+    "call": {
+      "id": "tc-disclose_context-steering",
+      "title": "Load steering: code-style",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Load steering: code-style",
+      "tool_name": "disclose_context",
+      "tool_id": "disclose_context",
+      "input": {
+        "name": "code-style"
+      },
+      "ts": 0
+    }
+  },
+  {
+    "name": "disclose_context skill id",
+    "call": {
+      "id": "tc-disclose_context-skill-id",
+      "title": "Load skill: sync-clones",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Loaded skill: sync-clones",
+      "tool_name": "disclose_context",
+      "tool_id": "disclose_context",
+      "input": {
+        "id": "skill::sync-clones"
+      },
+      "loaded": [
+        {
+          "id": "skill::sync-clones",
+          "type": "skill",
+          "name": "sync-clones",
+          "server": ""
+        }
+      ],
+      "ts": 0
+    }
+  },
+  {
+    "name": "disclose_context steering id",
+    "call": {
+      "id": "tc-disclose_context-steering-id",
+      "title": "Load steering: git-commits",
+      "kind": "other",
+      "status": "pending",
+      "card_title": "Loaded steering: git-commits",
+      "tool_name": "disclose_context",
+      "tool_id": "disclose_context",
+      "input": {
+        "id": "steering::git-commits"
+      },
+      "loaded": [
+        {
+          "id": "steering::git-commits",
+          "type": "steering",
+          "name": "git-commits",
+          "server": ""
+        }
+      ],
+      "ts": 0
+    }
+  }
+]

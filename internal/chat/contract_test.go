@@ -1,0 +1,18 @@
+package chat
+
+import (
+	"testing"
+
+	"github.com/cplieger/marotte/internal/testsupport"
+)
+
+func TestStore_ChatStoreContract(t *testing.T) {
+	testsupport.ChatStoreContractTest(t, func(t *testing.T) testsupport.ChatStoreContract {
+		t.Helper()
+		s, err := openStore(t, t.TempDir())
+		if err != nil {
+			t.Fatalf("NewStore: %v", err)
+		}
+		return s
+	})
+}

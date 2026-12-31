@@ -1,0 +1,195 @@
+// The dashboard's status answer is a SNAPSHOT, not a scan: a scan publishes into a
+// holder and a read answers from what the holder has plus its age. Only the FIRST
+// read of a process, a user-initiated fetch (POST) and a scoped read, which names
+// repositories that just moved, wait for a scan.
+
+package git
+
+import (
+	"maps"
+	"slices"
+	"sync"
+	"time"
+)
+
+// The two snapshot variants are kept apart because a fetch reports ahead/behind
+// against a network-refreshed ref, a different answer from the poll's.
+const (
+	statusKeyPoll  = "status-all"
+	statusKeyFetch = "status-all-fetch"
+)
+
+type statusSnapshot struct {
+	at    time.Time
+	repos []allRepoStatus
+}
+
+// statusCache holds the newest completed scan per variant and admits ONE refresh at
+// a time for each: N scans would be N times the subprocesses for one answer. Reads
+// arrive in BURSTS, several a turn, whenever something writes to the tree.
+type statusCache struct {
+	slots map[string]*statusSlot
+	mu    sync.Mutex
+}
+
+type statusSlot struct {
+	snap *statusSnapshot
+	// done is closed when the refresh in flight publishes, nil when none is. A fresh
+	// channel per refresh, so a waiter holds the one it was handed.
+	done chan struct{}
+	// next is the channel of the pass that will drain pending, handed to the reads
+	// that recorded it: the pass in flight may have read their repository before the
+	// write that triggered them, so its own `done` would release them too early.
+	next chan struct{}
+	// pending and pendingFull are what reads asked for while the refresh in flight
+	// was running, and they stop the one-at-a-time rule LOSING work rather than
+	// merely delaying it. `finish` drains them. One row per join direction:
+	//
+	//	scoped joins scoped	pending
+	//	scoped joins full	pending      coverage is not timing: the scan may be past it
+	//	full   joins scoped	pendingFull  a scoped pass leaves `at` fixed
+	//	full   joins full	(nothing)    claim's own case says why
+	pending     map[string]struct{}
+	pendingFull bool
+	// full says the refresh in flight covers every repository, which decides whether
+	// a joining read needs recording and whether the pass publishes or merges.
+	full bool
+}
+
+// Callers hold c.mu.
+func (c *statusCache) slot(key string) *statusSlot {
+	if c.slots == nil {
+		c.slots = make(map[string]*statusSlot, 2)
+	}
+	s := c.slots[key]
+	if s == nil {
+		s = &statusSlot{}
+		c.slots[key] = s
+	}
+	return s
+}
+
+// read returns the newest snapshot for key, nil when no scan has completed yet,
+// and the channel of the refresh in flight, nil when none is.
+func (c *statusCache) read(key string) (snap *statusSnapshot, running chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	slot := c.slots[key]
+	if slot == nil {
+		return nil, nil
+	}
+	return slot.snap, slot.done
+}
+
+// claim reserves the refresh slot for a scan of `only` (nil = whole tree); started is false when
+// one is already in flight. The channel closes when a pass covering the read has published: the
+// started pass, the running one if it covers the read, else the pass that drains pending.
+func (c *statusCache) claim(key string, only map[string]struct{}) (done chan struct{}, started bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	slot := c.slot(key)
+	if slot.done != nil {
+		switch {
+		case only != nil:
+			// Recorded whatever kind of scan is running: the scan in flight may have
+			// read this repository before the write that triggered this read landed.
+			if slot.pending == nil {
+				slot.pending = make(map[string]struct{}, len(only))
+			}
+			maps.Copy(slot.pending, only)
+		case slot.full:
+			return slot.done, false
+		default:
+			slot.pendingFull = true
+		}
+		if slot.next == nil {
+			slot.next = make(chan struct{})
+		}
+		return slot.next, false
+	}
+	slot.done = make(chan struct{})
+	slot.full = only == nil
+	return slot.done, true
+}
+
+// finish stores a completed scan for key and returns the pass to run next: run false releases the
+// slot, a nil scope with run true is a FULL pass. Callers MUST call it even for an empty scan, or
+// the slot stays claimed. A full pass replaces the snapshot; a scoped one merges.
+func (c *statusCache) finish(key string, rows []allRepoStatus) (next map[string]struct{}, run bool) {
+	c.mu.Lock()
+	slot := c.slot(key)
+	if slot.full {
+		slot.snap = &statusSnapshot{at: time.Now(), repos: rows}
+	} else {
+		slot.mergeRows(rows)
+	}
+	switch {
+	case slot.pendingFull:
+		// Subsumes any recorded scope, which `claim` may not do: this pass has not
+		// STARTED, so it reads every repository after both recorded intents.
+		slot.full, run = true, true
+	case len(slot.pending) > 0:
+		slot.full, next, run = false, slot.pending, true
+	default:
+		slot.full = false
+	}
+	slot.pending, slot.pendingFull = nil, false
+	done := slot.done
+	if run {
+		// Still claimed, under the channel the recording reads hold. Swapping it under
+		// the lock is what stops a read between the two passes starting a second scan.
+		slot.done, slot.next = slot.next, nil
+	} else {
+		slot.done = nil
+	}
+	c.mu.Unlock()
+	if done != nil {
+		close(done)
+	}
+	return next, run
+}
+
+// mergeRows folds a PARTIAL scan into the snapshot: rows replace their namesakes, unknown repos are
+// appended, the rest survive. `at` does not move: it says when the whole tree was last known.
+// Callers hold c.mu.
+func (s *statusSlot) mergeRows(rows []allRepoStatus) {
+	if s.snap == nil {
+		// No snapshot to merge into: the case statusScope refuses to produce, because
+		// publishing a partial scan as a whole one is the harm.
+		s.snap = &statusSnapshot{at: time.Now()}
+	}
+	merged := slices.Clone(s.snap.repos)
+	for r := range rows {
+		row := &rows[r]
+		if i := slices.IndexFunc(merged, func(have allRepoStatus) bool {
+			return have.Repo == row.Repo
+		}); i >= 0 {
+			merged[i] = *row
+			continue
+		}
+		merged = append(merged, *row)
+	}
+	s.snap = &statusSnapshot{at: s.snap.at, repos: merged}
+}
+
+// A missing snapshot is stale by definition.
+func (s *statusSnapshot) stale(maxAge time.Duration) bool {
+	return s == nil || time.Since(s.at) > maxAge
+}
+
+// age is how old the snapshot is, and zero when there is none.
+func (s *statusSnapshot) age() time.Duration {
+	if s == nil {
+		return 0
+	}
+	return time.Since(s.at)
+}
+
+// rows is the snapshot's repositories, never nil: the wire contract is a
+// non-nullable array, and the client's `for (const r of repos)` throws on null.
+func (s *statusSnapshot) rows() []allRepoStatus {
+	if s == nil || s.repos == nil {
+		return []allRepoStatus{}
+	}
+	return s.repos
+}

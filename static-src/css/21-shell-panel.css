@@ -1,0 +1,297 @@
+/* ==========================================================================
+   Shell Panel
+   ========================================================================== */
+
+/* The panel is a singleton that lives for the app's lifetime: it stays
+   display:flex and animates between its open height and a fully collapsed,
+   hidden state. The former `display:none` close relied on the discrete
+   `display … allow-discrete` transition leg, which snapped shut in practice;
+   the visibility variant animates on every engine. Open (class removal)
+   transitions height 0 → var(--shell-h) via the base transition — no
+   @starting-style needed since the element never enters/leaves the layout.
+   A panel stored open paints open from the first frame, with no animation
+   (the pre-open rule below). */
+.shell-panel {
+  /* THE PAINTED BAR'S OWN HEIGHT, declared here because two rules read it: the bar
+     paints it, and the bar's target expander subtracts it from the tier's hit
+     floor to reach the rest of the way down. A hairline is the whole point — the
+     seam is a 3px cue and the TARGET over it is --hit-floor at both tiers.
+
+     IT USED TO BE `--shell-resize-reach`, the OTHER half of that subtraction, and
+     it lived here because `.shell-header` read it too: the header paid for the
+     target's reach out of its own top padding AND its own height, so a 3px seam
+     cost the bar the whole floor. Measured on the shipped stylesheet at the fine
+     tier, and on the deployed app: a 56px header around a 32px content band, title
+     and buttons pushed to the bottom of it, 43% of the bar empty — and 89px around
+     a 44px band on a coarse pointer. The header pays nothing now; the buttons
+     out-stack the expander instead (see .shell-header-btn). */
+  --shell-bar-h: 0.1875rem;
+
+  border-block-start: 1px solid var(--c-border);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bg-secondary);
+  overflow: hidden;
+  height: var(--shell-h, 16rem);
+  position: relative;
+  opacity: 1;
+  transition:
+    height var(--dur-standard) var(--ease-standard),
+    opacity var(--dur-standard) var(--ease-standard),
+    visibility 0s;
+
+  &.shell-closed {
+    height: 0;
+    opacity: 0;
+    visibility: hidden; /* unfocusable, out of the a11y tree */
+    border-block-start-width: 0; /* the 1px top border would stay visible */
+    transition:
+      height var(--dur-exit) var(--ease-exit),
+      opacity var(--dur-exit) var(--ease-exit),
+      visibility 0s var(--dur-exit); /* flip AFTER the collapse finishes */
+  }
+
+  /* Live resize drag: the pointer must track 1:1, not ease 200ms behind. */
+  &.resizing {
+    transition: none;
+  }
+}
+
+/* prepaint.js owns the first frame of a stored-open panel: the root attribute
+   paints the closed panel at its open height until setShellOpen or the boot's
+   settings answer removes it. Values mirror the base rule, so the hand-over
+   starts no transition. */
+:root[data-shell-open] .shell-panel {
+  transition: none;
+
+  &.shell-closed {
+    height: var(--shell-h, 16rem);
+    opacity: 1;
+    visibility: visible;
+    border-block-start-width: 1px;
+  }
+}
+
+.shell-resize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--shell-bar-h);
+  cursor: ns-resize;
+  background: transparent;
+  z-index: 1;
+
+  /* Touch drags must fire pointermove, not pan/scroll the page. */
+  touch-action: none;
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  /* The floor (61-mcp-tools.css) gives this focusable separator a --paint-floor
+     box; the bar is absolute across the header at `z-index: 1`, so a 24px box
+     would cover the header's buttons. Its shared expander is already off; the
+     downward `::before` below is the target. */
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The hit target, grown by an expander so the painted bar stays a hairline. IT
+   REACHES DOWNWARD, and the direction is forced twice over. The bar sits at
+   `top: 0` of a panel that declares `overflow: hidden` (above), so everything the
+   original upward expander reached into was CLIPPED — hit-tested then, 6px of real
+   target against the 24/44 the declaration claimed. And up is the wrong direction
+   even unclipped, which the clip hid: this panel's previous sibling is the
+   COMPOSER, whose pill row ends 9px above the seam and whose Send button ends 13px
+   above it (measured on the deployed app at 1280px), so an upward reach would take
+   the bottom rows of the app's most important control.
+
+   Down is the header, and the header pays NOTHING for it: its buttons are raised
+   above this expander (.shell-header-btn below), so what the expander owns is the
+   header's inert region — the title, and the gaps between the buttons. Reaching
+   over the title is a gain rather than a cost, since the cursor and the grab area
+   then agree across most of the seam's width.
+
+   The term is the tier's floor minus the bar already painted, so the whole target
+   is exactly --hit-floor at both tiers with no per-tier literal anywhere. */
+.shell-resize::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 calc(var(--shell-bar-h) - var(--hit-floor));
+}
+
+.shell-resize:hover,
+.shell-resize.dragging {
+  background: var(--c-accent);
+}
+
+/* The header is its own content band: one row of title plus controls, as tall as a button
+   (its own target), plus the border it declares (`box-sizing: border-box`
+   is global, 02-reset.css), so each button's target stays inside it. */
+.shell-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-inline: var(--sp-3);
+  height: calc(var(--btn-h) + var(--hairline));
+  border-block-end: 1px solid var(--c-border);
+  flex-shrink: 0;
+}
+
+.shell-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-primary);
+  line-height: 1;
+  flex: 1;
+}
+
+.shell-header-btn {
+  /* ABOVE THE RESIZE BAR'S TARGET, and that is what lets the header keep its own
+     height. The expander reaches --hit-floor down from the panel's top edge, so on
+     a coarse pointer it covers this row whole, and the bar carries `z-index: 1` —
+     so every button here has to out-stack it or the seam takes their clicks, which
+     is exactly what the header's old top padding was buying its way out of.
+
+     TWO conditions hold it, and only the pair: this z-index, and `.shell-header`
+     never becoming a STACKING CONTEXT, which would scope this rule inside the header
+     and put the bar back over the whole row. Measured in Chromium against the four
+     ways in reach here — `isolation: isolate`, a `transform`, an `opacity` below 1,
+     and `position` with a non-auto `z-index` — each of which fails the hit tests.
+     A bare `position: relative` does NOT (z-index stays `auto`, so no context is
+     created), which is the trap: it is the one declaration that looks like it would
+     and is harmless. `touch-policy.test.ts` hit-tests each button's three edges at
+     both tiers, so breaking either condition fails there. */
+  position: relative;
+  z-index: 2;
+  background: none;
+  color: var(--c-text-primary);
+  cursor: pointer;
+  padding: 0;
+
+  /* The toolbar's size on every tier; the shared expander (61-mcp-tools.css) holds the target. */
+  width: var(--btn-h);
+  height: var(--btn-h);
+
+  /* The box is as tall as the header's band, so the fill is painted `--hover-inset` inside it (the radius grows by
+     the border so the fill keeps `--r`). 70-selection.css sets `background-clip` for the selected states.
+     The expander is placed against the padding box, so it reaches back out over the border to keep the target
+     whole. */
+  border: var(--hover-inset) solid transparent;
+  background-clip: padding-box;
+  border-radius: calc(var(--r) + var(--hover-inset));
+
+  --hit-inset: min(calc(-1 * var(--hover-inset)), calc((100% - var(--hit-floor)) / 2));
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  /* Forced colours force a border's colour, which would draw the spacing border as a frame; `Canvas` hides it. */
+  @media (forced-colors: active) {
+    border-color: Canvas;
+  }
+}
+
+.shell-header-btn:hover {
+  background-color: var(--c-bg-tertiary);
+}
+
+.shell-terminal {
+  flex: 1;
+  min-height: 0;
+
+  /* Inert for `.term` (see below), but it shrinks the content box web-terminal-ui's
+     ResizeObserver watches, so the columns recount when only the reach changes
+     (the pointer toggle). */
+  padding-inline-start: var(--sidebar-reach);
+  background: var(--c-term-bg);
+  /* createTerminal(root, { layout: "container" }) makes this element the
+     terminal's own styling + positioning boundary: the ui package's
+     .wt-root.wt-container carries position: relative + overflow: clip, and
+     every piece of terminal chrome (banner, scroll-to-bottom, context menu,
+     key toolbar) positions absolute against it. No containment workarounds
+     needed here. The engine's `.term` is the scroll container, not this
+     element. */
+}
+
+/* `.term` is absolute against this root, so its inset, not the root's padding,
+   moves the grid; the engine counts columns from `.term`'s width. */
+.shell-terminal > .term {
+  inset-inline-start: var(--sidebar-reach);
+}
+
+/* Full screen covers the sidebar, handle included. */
+.shell-panel.shell-fullscreen {
+  --sidebar-reach: 0px;
+}
+
+/* "earlier output trimmed" marker (vterm renderer inserts .term-trim-marker
+   as the first row when history older than the buffer holds was evicted —
+   client cap or a server-reported resume gap). */
+.term-trim-marker {
+  /* Hint ink with NO `opacity`. It was secondary under `opacity: 0.7`, which
+     measured 3.926:1 in LIGHT mode against the terminal surface — under AA for
+     11px text, and passing in dark at 5.703:1, so the token-graph tool reported
+     a figure neither theme rendered. The hint ink alone is 6.609 / 5.649 and is
+     quieter than secondary was. */
+  color: var(--c-text-tertiary);
+  font-size: 0.6875rem;
+  text-align: center;
+  padding: 2px 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Terminal link detection. OSC 8 hyperlinks (base .term-link) underline on HOVER
+   only: an app can attach one OSC 8 link to a whole padded/bordered region (e.g.
+   a markdown link whose URL wraps inside a table cell, where the link stays open
+   across the cell padding + borders), so a persistent underline would bleed
+   across the cell/row. Auto-detected bare URLs (.term-autolink, wrapped by
+   term-render.ts's linkifySpans) are tightly scoped and keep a subtle persistent
+   underline for discoverability. */
+.term-link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.term-autolink {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--c-text-tertiary);
+}
+
+.term-link:hover {
+  text-decoration: underline solid;
+  text-decoration-color: currentcolor;
+}
+
+/* Blinking text (SGR attribute 5). Uses CSS animation so it doesn't
+   require JS timers. */
+.term-blink {
+  animation: term-blink-anim 1s step-end infinite;
+}
+
+@keyframes term-blink-anim {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The key grid, driven from the header (shell.ts `keys`). --sp-3 is the
+   header's own inline padding, so the grid's right edge lands on the control
+   column above it. */
+.shell-terminal .key-toolbar.wt-toolbar-external {
+  right: var(--sp-3);
+}
+
+/* Out-stacks the resize bar's target as .shell-header-btn does. */
+.shell-target {
+  position: relative;
+  z-index: 2;
+  max-inline-size: 14rem;
+}

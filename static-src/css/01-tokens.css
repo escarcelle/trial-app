@@ -1,0 +1,759 @@
+@layer tokens {
+  /* THE TOKEN LAYER. `:root` carries the dark theme's SEEDS plus every DERIVED
+     token; `:root[data-theme="light"]` carries only the seeds that differ. A seed
+     is a value no relationship can produce; a relationship is a `color-mix()`
+     over seeds authored ONCE here, which re-resolves per theme because custom
+     properties substitute at computed-value time. Nothing is authored twice. */
+
+  :root {
+    color-scheme: dark;
+    interpolate-size: allow-keywords;
+
+    /* ---- SEEDS: the surface ramp ----------------------------------------- *
+     * Floors: adjacent steps >= 1.25:1, end to end >= 2.3:1, over the FOUR rungs
+     * below; `--c-turn-body` is a half-step between the first two and is exempt.
+     * Re-measure with `python3 scripts/css-contrast.py ramp` before nudging one. */
+    --c-bg-primary: oklch(15% 0.022 283.9deg);
+    --c-bg-secondary: oklch(27.5% 0.03 284.1deg);
+
+    /* The transcript's card rung: page -> card -> box -> band, monotonically away
+     * from the page, so both themes run one ladder in opposite directions. A SEED
+     * in each, at the same fraction of the page->box gap (30.8%); an alias of
+     * another rung collapses the card and every box inside it onto one colour. */
+    --c-turn-body: oklch(19% 0.0245 284deg);
+    --c-bg-tertiary: oklch(35.5% 0.038 283.7deg);
+    --c-bg-elevated: oklch(42.5% 0.044 283.6deg);
+
+    /* ---- SEEDS: ink -------------------------------------------------------- *
+     * EVERY TEXT INK IS AUTHORED AGAINST THE HOVERED BOX, the strongest surface
+     * text sits on: --c-bg-secondary under --c-hover, or under --c-hover-select
+     * where that is the stricter of the two. An ink that clears 4.5:1 there clears
+     * it on the page, the card, the box, the band at rest and every hover wash over
+     * the first three, so no consumer has to know which rung it is on. Three
+     * surfaces are OUTSIDE that set and host --c-text-primary and
+     * --c-text-secondary ONLY: --c-bg-elevated (a press/hover fill),
+     * the HOVERED band (the turn header, the exec group head) and the selected
+     * fill, which carries its own muted ink. `css-contrast.py` prints the whole
+     * ink x surface table under INK RAMP and `ink-ramp.node.test.ts` fails a FAIL.
+     *
+     * The three levels sit at EQUAL contrast steps between the hint floor and
+     * primary (1.43:1 each here, 1.51 / 1.53 in light), which replaced a ramp cut
+     * against the PAGE (66 / 80.5 / 100) whose hint level had 6% of headroom on
+     * the box and none on anything stronger: 3.60:1 on the band and 2.98:1 on any
+     * hovered row, measured on 35 of 35 hint texts inside hoverable rows in the
+     * chat view and 57 of 57 in Settings > Tools. The "valid on rungs 1 and 2 only,
+     * step up to secondary there" contract that used to sit on the hint token was
+     * a per-consumer rule the cascade could not enforce, and it leaked. */
+    --c-text-primary: oklch(100% 0 none);
+
+    /* --c-text-control aliases this, so a control's own label is what fails if it
+     * drops. The contrast midpoint between the hint level and primary. */
+    --c-text-secondary: oklch(88.2% 0.04 273.9deg);
+
+    /* Hint ink — a clickable label takes --c-text-control, subordinate running
+     * text --c-text-aside. An `opacity` above is a third mover no measurement here
+     * can see. */
+    --c-text-tertiary: oklch(77.4% 0.034 277.1deg);
+
+    /* THEME-SPLIT, so the ink ON an accent fill inverts: anything on one uses
+     * --c-on-accent, never a hardcoded #fff. The --img-*-on-accent tokens bake it
+     * into the checkbox SVGs, which as data URIs cannot read custom properties. */
+    --c-accent: oklch(75.8% 0.147 300.4deg);
+    --c-accent-hover: oklch(70% 0.16 300.4deg);
+    --c-on-accent: oklch(22% 0.05 300.4deg);
+    --img-check-on-accent: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231e142e' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+    --img-dash-on-accent: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231e142e' stroke-width='3' stroke-linecap='round'%3E%3Cline x1='5' y1='12' x2='19' y2='12'/%3E%3C/svg%3E");
+
+    /* A select's indicator can only arrive as a background image, which cannot
+     * reach the icon library, so it carries a literal hue and is theme-split. The
+     * literal IS --c-text-tertiary's sRGB (`css-contrast.py` prints it under INK
+     * RAMP), so a hint retune moves it too. Geometry is ICON_CHEVRON_DOWN's. */
+    --img-chevron: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b0b4cc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+
+    /* ---- SEEDS: status hues ----------------------------------------------- *
+     * Text inks, so the hovered-box rule above sizes them: hue held, L moved the
+     * least that clears it, chroma reduced only where the hue's gamut runs out. */
+    --c-green: oklch(85.8% 0.109 142.7deg);
+    --c-red: oklch(79% 0.13 2.8deg);
+    --c-yellow: oklch(91.9% 0.07 86.5deg);
+
+    /* Seeds rather than alpha washes of the status hues: alpha moves LIGHTNESS,
+     * and no alpha from 12% to 26% reaches AA in either theme. These hold the
+     * pane's lightness and spend CHROMA instead. */
+    --c-diff-add-bg: oklch(22% 0.05 142.7deg);
+    --c-diff-del-bg: oklch(22% 0.09 2.8deg);
+    --c-blue: oklch(77.5% 0.111 259.9deg);
+    --c-teal: oklch(84.1% 0.13 168.3deg);
+
+    /* Hue 22.4deg cannot hold 0.16 of chroma at the L the hovered box needs, so
+     * this is the one dark ink whose chroma the gamut clipped (0.16 -> 0.123). */
+    --c-danger: oklch(78.7% 0.123 22.4deg);
+    --c-warning: oklch(82.5% 0.104 83.6deg);
+    --c-link: oklch(81.7% 0.091 277.3deg);
+
+    /* NOT theme-split and never derived: a brand hex is a third party's constant.
+     * GitHub has no entry on purpose — its mark is monochrome, so it renders in
+     * --c-text-primary and inverts with the theme. */
+    --c-forge-gitlab: #fc6d26;
+    --c-forge-codeberg: #2185d0;
+    --c-forge-gitea: #609926;
+
+    /* ---- SEEDS: the theme toggle's swap wash ------------------------------ *
+     * One value serves both themes: an inset wash at L 80-82% lifts the dark
+     * button and warms the light one. --c-glow-system is the accent's hue
+     * glow-tuned, NOT var(--c-accent), which is lightness-flipped per theme
+     * (75.8% / 50%) and would land a heavy violet over the light button. */
+    --c-glow-sun: oklch(82% 0.16 85deg / 50%);
+    --c-glow-moon: oklch(80% 0.05 260deg / 30%);
+    --c-glow-system: oklch(80% 0.11 300deg / 40%);
+
+    /* ---- SEEDS: the live terminal's own surfaces -------------------------- *
+     * These reach the live terminal through shell.ts's SHELL_THEME. The engine
+     * paints each ANSI run inline from server-resolved RGB, so it reads none of
+     * the 16 codes below. */
+    --c-term-bg: oklch(10% 0.015 283deg);
+    --c-term-fg: oklch(88% 0.01 283deg);
+    --c-term-cursor: var(--c-term-fg);
+    --c-term-cursor-accent: var(--c-term-bg);
+    --c-term-selection: oklch(100% 0 none / 20%);
+    --c-term-selection-inactive: oklch(100% 0 none / 10%);
+
+    /* ---- SEEDS: the 16-colour ANSI palette -------------------------------- *
+     * GENERATED by scripts/css-ansi-palette.py, whose `check` fails on any
+     * divergence: do not hand-edit. */
+    --c-term-black: #8e8e8e;
+    --c-term-red: #e16968;
+    --c-term-green: #19cb00;
+    --c-term-yellow: #cecb00;
+    --c-term-blue: #4493d8;
+    --c-term-magenta: #d858dd;
+    --c-term-cyan: #0dcdcd;
+    --c-term-white: #ddd;
+    --c-term-bright-black: #8e8e8e;
+    --c-term-bright-red: #f55756;
+    --c-term-bright-green: #23fd00;
+    --c-term-bright-yellow: #fffd00;
+    --c-term-bright-blue: #1a8fff;
+    --c-term-bright-magenta: #fd28ff;
+    --c-term-bright-cyan: #14ffff;
+    --c-term-bright-white: #fff;
+
+    /* The fills, derived with the roles swapped: the fill moves away from the ink
+     * set until every ink clears 4.5:1 on it. Against the SURFACE they therefore
+     * read 1.001:1 .. 1.413:1, which css-contrast.py reports without gating. */
+    --c-term-black-bg: #000;
+    --c-term-red-bg: #560201;
+    --c-term-green-bg: #062e00;
+    --c-term-yellow-bg: #292800;
+    --c-term-blue-bg: #052848;
+    --c-term-magenta-bg: #470b49;
+    --c-term-cyan-bg: #032c2c;
+    --c-term-white-bg: #272727;
+    --c-term-bright-black-bg: #272727;
+    --c-term-bright-red-bg: #520b0b;
+    --c-term-bright-green-bg: #062e00;
+    --c-term-bright-yellow-bg: #292900;
+    --c-term-bright-blue-bg: #072848;
+    --c-term-bright-magenta-bg: #470b48;
+    --c-term-bright-cyan-bg: #032c2c;
+    --c-term-bright-white-bg: #272727;
+
+    /* DERIVED: a relationship over the seeds above, so authored once and correct
+       in both themes. Nothing here may be repeated in the light block. */
+
+    /* A WASH off the ink, not a swatch: with no position on the ramp, one
+     * declaration reads ~1.4-1.7:1 against EVERY rung. The 37 sites that
+     * `color-mix()` this toward a status hue get a partly-transparent result;
+     * raise the status fraction there rather than making this opaque. */
+    --c-border: color-mix(in oklch, var(--c-text-primary) 16%, transparent);
+
+    /* A placeholder's fill. An ALIAS of the border wash rather than a second
+     * spelling of it: a 16% ink wash reads as "structure, not content" for a
+     * hairline and for a bar alike, so the two answer the same question and two
+     * derivations of one value would be the --c-user-bubble defect over again.
+     * The name exists so a retune is ONE edit rather than twelve selectors, and
+     * so a border decision cannot silently move every placeholder in the app.
+     * Diverge on a MEASUREMENT that a filled area wants a different strength
+     * than a line — never on symmetry. */
+    --c-skeleton: var(--c-border);
+
+    /* ---- THE TAB ACTIVITY DOT -------------------------------------------- *
+     * THE VALUES ARE web-terminal-kiro's: both apps put an activity dot on a tab
+     * strip and one signal must not carry two colours. The HUE is the source's in
+     * both themes and only L and C are sized per theme, because a value tuned for
+     * one backdrop misses WCAG 1.4.11's 3:1 on the other (`css-contrast.py dot`). */
+    --c-dot-working: #c6a0ff;
+    --c-dot-input: oklch(78% 0.15 95deg);
+    --c-dot-done: oklch(78% 0.15 150deg);
+
+    /* Not the source's literal value: #dc2626 reads 1.939:1 on this theme's
+     * hovered sidebar row. The HUE is kept exactly and L raised to 3.329:1. */
+    --c-dot-failed: oklch(70% 0.125 27.3deg);
+
+    /* The IDLE ring, a wash off the ink so one declaration covers the resting and
+     * the hovered row. A SELECTED row uses this exact value: selection belongs to
+     * the row, never to the status ink. */
+    --c-dot-idle: color-mix(in oklch, var(--c-text-primary) 51%, transparent);
+
+    /* ---- Elevation ------------------------------------------------------- *
+     * A FIRST layer under every floating surface's shadow, not a replacement: a
+     * black shadow can only darken, and against the near-black base every authored
+     * layer measures 1.007-1.033:1. */
+    --shadow-ambient: 0 0 0 1px var(--c-border);
+
+    /* ---- The interaction ladder ------------------------------------------ *
+     * Hover and press are two DEPTHS OF ONE WASH. Apply them as
+     * `background-image: var(--layer-hover)`, never as `background`, where a wash
+     * REPLACES a filled control's own colour with a translucent film over its
+     * parent — which is what lets one pair serve a transparent icon button and a
+     * solid accent one. */
+    --c-hover: color-mix(in oklch, var(--c-text-primary) 15%, transparent);
+    --c-press: color-mix(in oklch, var(--c-text-primary) 25%, transparent);
+    --layer-hover: linear-gradient(var(--c-hover) 0 100%);
+
+    /* --c-hover flattened over --c-bg-tertiary into ONE colour. A control that already
+     * hovers to that rung and sits in a washed row cannot also take --layer-hover: the
+     * image lands in the first frame while the rung fades in over --dur-micro, and the
+     * reader sees two hover states in a row. */
+    --c-hover-raised: color-mix(in srgb, var(--c-text-primary) 15%, var(--c-bg-tertiary));
+    --layer-press: linear-gradient(var(--c-press) 0 100%);
+    --opacity-disabled: 0.4;
+
+    /* ---- Selection: ONE treatment, TWO channels -------------------------- *
+     * Fill is accent over the surface, ink is the ink, and both travel together
+     * ALWAYS — css-tokens.node.test.ts fails a rule that sets one without the
+     * other. There is no selected EDGE: `--c-selected-border` was measured
+     * painting on 16 of the treatment's 25 selectors and paints on none of them
+     * now (70-selection.css records the census). */
+    --c-selected-bg: color-mix(in oklch, var(--c-accent) 30%, var(--c-bg-secondary));
+
+    /* The text colour and NOT the accent, which is illegible on an accent fill. */
+    --c-selected-fg: var(--c-text-primary);
+
+    /* Mixed IN rather than layered over, so a hovered selected row is one flat
+     * colour. Gate a selected row's hover `@media (any-hover: hover)`: tapping a
+     * SELECTED row changes nothing, so a touchscreen's sticky :hover latches. */
+    --c-selected-bg-hover: color-mix(in oklch, var(--c-selected-bg), var(--c-selected-fg) 12%);
+    --c-selected-bg-press: color-mix(in oklch, var(--c-selected-bg), var(--c-selected-fg) 22%);
+
+    /* ---- The ladder, TINTED, for a TAB-shaped control --------------------- *
+     * The interaction ladder above mixes toward `--c-text-primary`, whose
+     * chroma is 0 in BOTH themes, so its wash contributes no hue at all. On a
+     * tab strip that reads as a grey film: measured over `--c-bg-secondary` in
+     * dark, hovering DROPS the row's chroma below the surface it sits on
+     * (0.0294 resting to 0.0217 hovered) while rest, selected and dragging are
+     * all tinted at hue ~284-289, so the hovered row is the one untinted fill
+     * in the strip. Reported as a grey that fits nothing else in the interface.
+     *
+     * So the ink is tinted and the ALPHA pays for it. The accent is darker than
+     * white in dark and lighter than the ink in light, so a tinted ink at 15%
+     * lands short of the ladder's step in both themes; 18% and 30% (the ladder's
+     * 15% and 25% times 1.2) restore it. Measured composites over the strip,
+     * against the ladder's own values:
+     *
+     *   dark   hover 1.589:1 (ladder 1.626)   press 2.200:1 (ladder 2.255)
+     *   light  hover 1.371:1 (ladder 1.358)   press 1.749:1 (ladder 1.688)
+     *
+     * and the chroma this exists for goes 0.0217 to 0.0385 in dark (the ramp's
+     * own third rung is 0.0380) and 0.0084 to 0.0267 in light. Separation from
+     * the SELECTED fill is unchanged, 1.084:1 against the old 1.059:1 in dark,
+     * so a hovered row is no closer to reading as selected than it was.
+     *
+     * A wash, like the ladder's, so it stays relative to whatever surface the
+     * bar sits on. Read by the two tab-shaped controls (`.tab`, `.seg`) and
+     * deliberately by nothing else: a row whose selected state is not this accent
+     * fill has no hue of its own to echo, so it takes `--c-hover`.
+     *
+     * REJECTED, measured rather than reasoned: a diluted step of
+     * `--c-selected-bg` itself, which is the obvious way to make hover preview
+     * selection. It cannot hold both ends — at 55% it reads 1.330:1 in dark,
+     * quieter than the rung jump this app migrated away from, and the 85% that
+     * restores the step lands at chroma 0.0618 against the selected fill's
+     * 0.0643 and hue 289.5 against 289.2, so a hovered row and a selected one
+     * differ only in lightness. */
+    --c-select-tint: color-mix(in oklch, var(--c-text-primary) 50%, var(--c-accent));
+    --c-hover-select: color-mix(in oklch, var(--c-select-tint) 18%, transparent);
+    --c-press-select: color-mix(in oklch, var(--c-select-tint) 30%, transparent);
+
+    /* ---- The inks that sit ON a selected fill ----------------------------- *
+     * --c-selected-fg only reaches descendants that INHERIT it, and a row's quiet
+     * metadata declares its own ink. THIS ONLY WORKS BECAUSE THE INK'S HUE IS
+     * `none` RATHER THAN `0deg`: a hue is powerless only when MISSING, and an
+     * authored `0deg` gets interpolated (green rendered at 63deg while
+     * css-contrast.py reported no drift). Sized against the HOVERED fill. */
+    --c-selected-muted-fg: color-mix(in oklch, var(--c-selected-fg) 82%, var(--c-selected-bg));
+    --c-selected-green-fg: color-mix(in oklch, var(--c-selected-fg) 56%, var(--c-green));
+    --c-selected-red-fg: color-mix(in oklch, var(--c-selected-fg) 56%, var(--c-red));
+    --c-selected-yellow-fg: color-mix(in oklch, var(--c-selected-fg) 56%, var(--c-yellow));
+    --c-selected-warning-fg: color-mix(in oklch, var(--c-selected-fg) 40%, var(--c-warning));
+    --c-selected-blue-fg: color-mix(in oklch, var(--c-selected-fg) 56%, var(--c-blue));
+
+    /* The label of something clickable is text, so WCAG 1.4.3 wants 4.5:1, which
+     * is the control level's own floor rather than the hint level's. */
+    --c-text-control: var(--c-text-secondary);
+
+    /* Subordinate running TEXT — a reasoning trace, a system-trigger line — which
+     * is still text, so still 4.5:1. Subordination is carried by italic, --fs-sm,
+     * a collapsed disclosure and the block's accent bar. */
+    --c-text-aside: var(--c-text-secondary);
+
+    /* The well: machine text sinks toward SHADOW in both themes, the one surface
+     * that steps against the ramp. A wash so it is relative to its container; a
+     * shade per theme because no single alpha darkens a near-white and a
+     * near-black card alike. Floored in oklch-L, not WCAG (`css-contrast.py all`):
+     * below the L19 body no shadow can reach 1.15:1. */
+    --c-well: color-mix(in oklch, oklch(0% 0 none) 55%, transparent);
+
+    /* The canvas under content written against a browser's white default (a
+     * previewed page, an agent's SVG): white in BOTH themes, because such content
+     * is unreadable on a dark surface. Hence a seed outside the theme ramp. */
+    --c-foreign-canvas: oklch(100% 0 none);
+
+    /* ---- The band, TINTED by an outcome --------------------------------- *
+     * A stopped or broken turn's footer says so in hue. It used to be a
+     * `color-mix()` of the status ink at 12% into the band, and a mix moves
+     * LIGHTNESS as well as hue: 12% of a pastel lifts dark's band from L 35.5 to
+     * L 42 (the elevated fill's depth), 12% of light's deep hue sinks its band
+     * the same way, and hint ink landed under AA on both (3.97:1 / 4.36:1 — the
+     * turn info panel sits inside that footer). The diff backgrounds recorded the
+     * same trap and answered it with per-theme seeds; relative colour syntax
+     * answers it ONCE: take the band's own lightness, replace its hue with the
+     * outcome's and spend a fixed chroma. So this tint is a hue change at the
+     * band's exact depth, hint ink reads 5.4 / 5.1 on it, and it re-resolves per
+     * theme through the one `--c-bg-tertiary` it is derived from. The hues are
+     * --c-yellow's and --c-red's, which are theme-invariant (only L and C move
+     * between the blocks). `css-contrast.py` resolves `oklch(from …)`. */
+    --c-band-stopped: oklch(from var(--c-bg-tertiary) l 0.04 86.5deg);
+    --c-band-broken: oklch(from var(--c-bg-tertiary) l 0.04 2.8deg);
+
+    /* The `new` file badge's fill, on the same principle: it was an 18% wash of
+     * --c-green over the band, so its own green text read 3.98:1 on it in light —
+     * a wash of the INK under the ink can only cost that ink contrast. Chroma at
+     * the band's lightness instead; the badge is a hue, not a step. */
+    --c-band-added: oklch(from var(--c-bg-tertiary) l 0.05 142.7deg);
+
+    /* ---- Type, space, size ----------------------------------------------- */
+    --font-sans: system-ui, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", "Fira Code", monospace;
+    --fs-xs: 0.6875rem;
+    --fs-sm: 0.75rem;
+    --fs-base: 0.8125rem;
+    --fs-md: 0.875rem;
+    --fs-lg: 1rem;
+    --fs-xl: 1.125rem;
+    --fw-normal: 400;
+    --fw-medium: 500;
+    --fw-semibold: 600;
+    --fw-bold: 700;
+
+    /* The line height of a SINGLE-LINE UI text run — a row title, a row's
+     * subtitle, a segment's label — so a row's block budget is arithmetic rather
+     * than a per-slice literal. Untiered: it is a ratio, so it follows whichever
+     * --fs-* the element reads. Prose keeps its own taller measure. */
+    --lh-ui: 1.3;
+    --sp-05: 0.125rem;
+    --hairline: 1px;
+    --sp-1: 0.25rem;
+    --sp-2: 0.5rem;
+    --sp-3: 0.75rem;
+    --sp-4: 1rem;
+    --sp-5: 1.25rem;
+    --sidebar-w-min: 16.25rem;
+
+    /* `- 1px`: a fractional `100vw` snaps the chat area a fraction under
+       --main-min-w, which moves the rail off its gutter at the width chosen to
+       keep it there. */
+    --sidebar-w-max: min(32rem, 100vw - var(--main-min-w) - 1px);
+    --sidebar-w: clamp(
+      var(--sidebar-w-min),
+      var(--sidebar-w-pref, var(--sidebar-w-min)),
+      var(--sidebar-w-max)
+    );
+    /* THE measure, for every full-page surface. The transcript, the composer, the
+       dock, the run page and a delegate's page all end on this column, so a reader
+       crossing between them learns one pair of edges. */
+    --content-max-w: 50rem;
+
+    /* The chat area's floor under a widened sidebar. Query conditions cannot read
+       `var()`, so the literals restating it are pinned by sidebar-width-css.test.ts. */
+    --main-min-w: 57.5rem;
+    /* ---- Control heights ------------------------------------------------- *
+     * --ctl-h stands alone in its row or beside a full-size button, --ctl-h-dense
+     * is a labelled field or an action in a dense row; every action in one row
+     * takes one height. A control PAINTS at these sizes on every tier: the
+     * pointer tier moves --hit-floor, the invisible target the shared expander
+     * (61-mcp-tools.css) grows to, and the tokens below that derive from it,
+     * --btn-h among them. THE TIER IS THE POINTER, NOT THE WIDTH. */
+    --ctl-h: 2.25rem;
+    --ctl-h-dense: 2rem;
+    --ctl-h-sm: 1.5rem;
+    --hit-floor: 1.5rem;
+    /* The coarse tier's --hit-floor, tier-independent so an inset sized to contain a
+     * touch expander can read it: 44px is Apple's HIG figure and WCAG 2.5.5 (AAA),
+     * against WCAG 2.5.8's 24px (AA) on the fine tier. */
+    --hit-floor-touch: 2.75rem;
+    /* THE BUTTON BOX, every button family's (`button-size.test.ts`): the chat toolbar's
+     * icon button, 36px on a mouse and the 44px floor on touch, where the box is its own
+     * target. --icon-btn is its glyph (16px, 20px): --icon-grow, half what the box grows,
+     * over --icon-ui; a glyph of another size in the box grows by the same step. */
+    --btn-h: max(var(--ctl-h), var(--hit-floor));
+    --icon-grow: calc((var(--btn-h) - var(--ctl-h)) / 2);
+    --icon-btn: calc(var(--icon-ui) + var(--icon-grow));
+    /* The turn footer's and a code block's action box: 24px on a mouse, --btn-h's 44px on touch.
+     * The band that holds it, --action-band-h, leaves 4px of air above and below: 32px on a mouse,
+     * 52px on touch. */
+    --btn-h-sm: max(var(--ctl-h-sm), var(--hit-floor));
+    --action-band-h: calc(var(--btn-h-sm) + 2 * var(--sp-1));
+    /* The smallest painted box of an interactive element, WCAG 2.5.8's 24px. */
+    --paint-floor: 1.5rem;
+    /* The expander's `inset`: `%` resolves on the pseudo-element against its host,
+     * so the target is --hit-floor on each axis the host is smaller than it, and
+     * the host's own box on an axis that already clears it. */
+    --hit-inset: min(0px, calc((100% - var(--hit-floor)) / 2));
+    /* How far a button's hover, selected or press fill sits inside its box where the box meets its
+     * container's edge. */
+    --hover-inset: var(--sp-1);
+    /* A row that IS the target (a list entry, a menu item, a disclosure head) grows
+     * to the floor, because its fill is what shows the finger its target. One per
+     * control height the row stands at on a mouse. */
+    --row-tap: max(var(--ctl-h), var(--hit-floor));
+    --row-tap-dense: max(var(--ctl-h-dense), var(--hit-floor));
+    --row-tap-sm: max(var(--ctl-h-sm), var(--hit-floor));
+    /* A popup menu's row, every menu's (`button-size.test.ts`): 32px on a mouse, the floor on
+     * touch, at one padding, its glyph `--icon-ui`. A row of two text lines grows from it. */
+    --menu-row-h: var(--row-tap-dense);
+    --menu-row-pad: var(--sp-1) var(--sp-2);
+    /* A sidebar tab's mouse height (its ×, its block padding, its reserved 1px border) and its row
+     * at the tier, which New chat and History match. Here, not on the sidebar: the drag ghost
+     * (tabs-drag.ts) clones a tab into `body`. */
+    --tab-h: calc(var(--ctl-h-sm) + 2 * var(--sp-2) + 2px);
+    --tab-row-h: max(var(--tab-h), var(--row-tap));
+    /* A checkbox or switch label on a line of its own: its text height on a mouse, where
+     * the box's own expander is the target, and the floor on touch. */
+    --row-tap-line: auto;
+    /* A text field or select keeps its typing height at the floor: it has no
+     * pseudo-element to carry an expander. */
+    --field-h: max(var(--ctl-h), var(--hit-floor));
+    --field-h-dense: max(var(--ctl-h-dense), var(--hit-floor));
+    /* The gap at which two neighbours painted at a dense height have targets that meet
+     * without overlapping. Negative on a mouse, so a site writes
+     * `gap: max(<its own gap>, var(--tap-gap-*))` and keeps its fine-tier gap. A `--btn-h`
+     * box is its own target on both tiers, so a row of them takes its own gap. */
+    --tap-gap-dense: calc(var(--hit-floor) - var(--ctl-h-dense));
+    --tap-gap-sm: calc(var(--hit-floor) - var(--ctl-h-sm));
+    /* How far the coarse tier lifts the target: 0 on a mouse. A spacing that a 44px
+     * row makes redundant subtracts it. */
+    --hit-grow: calc(var(--hit-floor) - var(--paint-floor));
+    /* The gap in a row of `--btn-h` buttons: 4px on a mouse, the chat toolbar's 2px on touch,
+     * where each box is its own target. */
+    --btn-gap: max(var(--sp-05), calc(var(--sp-1) - var(--hit-grow)));
+
+    /* How far the sidebar's resize target reaches over the main area, 0px while
+     * 10-shell-app.css hides the handle. A surface flush to the sidebar starts its
+     * first glyph past it. */
+    --sidebar-reach: var(--hit-floor);
+
+    /* The page switcher (`.page-header > .seg-bar`): a rung over a control. */
+    --bar-h: max(2.5rem, var(--ctl-h));
+
+    /* A segmented bar's inset, its segment's corner and its own outer corner. A nested corner is
+     * inner = outer - border - inset, derived the OTHER way round here: from a 6px bar the segment
+     * would be 1px, square, on the one element whose job is to read as a pressable pill, so the
+     * SEGMENT keeps its shape and the bar takes 4 + 1 + 4 = 9px, a calc rather than a rung because
+     * no rung of the 12/8/6/4 ladder is 5px apart from another. A control standing beside a bar
+     * takes `--seg-bar-r` to match it. */
+    --seg-inset: 0.25rem;
+    --seg-radius: var(--r-sm);
+    --seg-bar-r: calc(var(--seg-radius) + 1px + var(--seg-inset));
+  }
+
+  /* A finger or a pen. */
+  :root[data-pointer="coarse"] {
+    --hit-floor: var(--hit-floor-touch);
+    --row-tap-line: var(--hit-floor);
+  }
+
+  /* NO-JS FALLBACK. A capability query cannot decide this tier: Chromium reports
+   * `pointer: coarse` with `any-pointer: fine` FALSE on a Windows touch laptop
+   * with a mouse attached (crbug 398065927), and iPadOS reports coarse with a
+   * trackpad. */
+  @media (width <= 48rem) {
+    :root:not([data-pointer="fine"]) {
+      --hit-floor: var(--hit-floor-touch);
+      --row-tap-line: var(--hit-floor);
+    }
+  }
+
+  :root {
+    /* The stroke is a token per tier rather than arithmetic over the size,
+     * because `vector-effect: non-scaling-stroke` decouples them: stroke-width 1
+     * is 1 CSS px at every size, so a per-site size override cannot silently
+     * render a fractional stroke. Verified in Chromium 151 it does NOT inherit
+     * from the <svg>, so 03-base.css sets it on the SHAPES. */
+    /* ONE height for the two bars that meet at the top of the app, or their bottom
+     * hairlines do not line up. The safe-area inset is NOT folded in: `.banner`
+     * takes this value alone as a `min-block-size` while the bar adds
+     * `env(safe-area-inset-top)` as padding. */
+    --titlebar-h: 3.25rem;
+    --icon-inline: 0.75rem;
+    --icon-ui: 1rem;
+    --icon-lg: 1.5rem;
+    --icon-hero: 3rem;
+    /* ---- Status dots ------------------------------------------------------ *
+     * ONE size, ONE period and ONE square radius, so up to 48 dots on one strip
+     * beat in phase and the two marks that report a workflow run cannot drift
+     * apart in silhouette.
+     *
+     * THE PERIOD IS SHARED WITH web-terminal-kiro, which is the same reason the
+     * --c-dot-* family is: a reader moving between the two apps should learn one
+     * signal, and a beat is as much a part of that signal as a hue. It matches
+     * `--dot-beat-dur` in @cplieger/web-terminal-ui's 00-tokens.css, where the
+     * tab dot's own glow, its ripple and the workflow mark's breath all read it.
+     * Do not retune one side alone.
+     *
+     * Slower than --spin-dur below, which is the relation that carries the
+     * meaning: a dot is ambient, a spinner is the thing the reader waits on. */
+    --dot-size: 0.5rem;
+    --dot-size-sm: 0.375rem;
+    --dot-radius-square: calc(var(--dot-size) / 4);
+    --dot-beat-dur: 1.6s;
+    /* ---- Spinners -------------------------------------------------------- *
+     * ONE period for every rotating ring — a literal here let two rings of one
+     * size sit side by side visibly drifting. Faster than a dot's ambient period:
+     * a spinner marks the one control the reader is waiting on. */
+    --spin-dur: 0.6s;
+    /* ---- Skeletons ------------------------------------------------------- *
+     * The placeholder pulse. Slower than --dot-beat-dur above, which is slower
+     * than --spin-dur: the three sit on one ambient-to-urgent ladder. A skeleton
+     * reports work on a surface the reader has not got yet, which is the least
+     * urgent thing in the app, so it is the slowest.
+     *
+     * A token rather than a literal, for --spin-dur's own reason: a second
+     * consumer written with a literal drifts silently, and
+     * `skeleton-period.test.ts` sweeps every stylesheet for one. */
+    --skeleton-dur: 2s;
+    /* INLINE FIELD's width; a host with another width sets it on itself. */
+    --skel-field-w: 10em;
+    --icon-stroke-inline: 1;
+    --icon-stroke-ui: 1;
+    --icon-stroke-lg: 2;
+    --icon-stroke-hero: 2;
+  }
+
+  :root {
+    /* ---- The ITEM type scale --------------------------------------------- *
+     * An ITEM's own text and the metadata beside it: a list row's title and its
+     * subtitle, a popup row and its caption, one tier for both because they are
+     * the same object at two sizes of container. The --fs-popup-* names are
+     * ALIASES of the pair. One value on every tier: touch grows targets, never
+     * text. A caption stays one rung under its row (popup-parity.test.ts). */
+    --fs-item: var(--fs-base);
+    --fs-item-meta: var(--fs-sm);
+    --fs-popup: var(--fs-item);
+    --fs-popup-meta: var(--fs-item-meta);
+
+    /* ---- The FORM type scale --------------------------------------------- *
+     * A form field's LABEL or hint, and a control sharing a ROW with a field. Two
+     * names because rank differs (a label names the field, a peer matches it);
+     * one value on every tier, the field's own. iOS's focus zoom is stopped by the
+     * viewport clause focus-zoom.ts writes, not by a larger field. */
+    --fs-form-label: var(--fs-sm);
+    --fs-form-peer: var(--fs-sm);
+  }
+
+  :root {
+    /* ---- Tooltip size ----------------------------------------------------- *
+     * ONE SIZE CLASS for every hover in the app; only the VIEW may differ. Read
+     * by the single `.uip-tooltip` rule in 04-uip-skin.css, with no second writer.
+     * TWO LINES hold ~114 characters, above the p99 of real file-path tooltips
+     * (85). The viewport term is load-bearing: the library's `placeAnchored`
+     * clamps position, not width, so a flat 22rem box overflows a 320px phone. */
+    --tooltip-max-w: min(22rem, calc(100vw - 2 * var(--sp-4)));
+    --tooltip-lines: 2;
+  }
+
+  :root {
+    /* ---- The radius ladder ----------------------------------------------- *
+     * lg 12px containers · md 8px a control inside one, away from its corners ·
+     * base 6px a standalone control or chip · sm 4px a tiny box. THE LADDER DOES
+     * NOT ANSWER A CORNER: that value is `container - border - inset`, derived at
+     * the container (--pill-radius in 15-input.css). */
+    --r-lg: 0.75rem;
+    --r-md: 0.5rem;
+    --r: 0.375rem;
+    --r-sm: 0.25rem;
+
+    /* ---- The bottom bar's stack ------------------------------------------ *
+     * Every box above and including the composer (decision cards, the run
+     * bar, steer rows, the run dock, the slash menu, the prompt box) is a card
+     * of the composer's radius, with one 1px `--c-border` edge, `--stack-gap`
+     * from its neighbours. A surface inside one sits `--stack-in` from its edge
+     * at the concentric corner, 12 - 1 - 4 = 7px, which keeps the composer's
+     * controls visibly rounded. */
+    --stack-r: var(--r-lg);
+    --stack-gap: var(--sp-2);
+    --stack-in: var(--sp-1);
+    --stack-in-r: calc(var(--stack-r) - 1px - var(--stack-in));
+
+    /* RESERVED FOR NON-INTERACTIVE STATUS BADGES. A stadium button reads as a tag
+     * rather than as something you press, so a control takes a rung above. */
+    --r-pill: 999px;
+
+    /* ---- The focus ring -------------------------------------------------- *
+     * Three offsets, chosen by whether the ring has room to sit OUTSIDE:
+     * --focus-offset outside the edge (1px, not 2px, because `.chat-find-nav`
+     * packs buttons at `gap: 2px` where two 2px rings would touch) · -field
+     * overlays a field's own border, which an outside ring would double · -inset
+     * for a full-bleed row whose container would clip an outside ring. */
+    --focus-ring: 2px solid var(--c-accent);
+    --focus-offset: 1px;
+    --focus-offset-field: -1px;
+    --focus-offset-inset: -2px;
+
+    /* ---- Motion ---------------------------------------------------------- *
+     * One curve for the two general durations; --ease-enter / --ease-exit are
+     * genuinely different curves. */
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --dur-micro: 0.1s;
+    --dur-standard: 0.2s;
+    --ease-enter: cubic-bezier(0, 0, 0, 1);
+    --dur-enter: 0.25s;
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --dur-exit: 0.15s;
+    --ease-spring: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.968 41.8%,
+      0.991 45.7%,
+      1.006 50.1%,
+      1.015 55%,
+      1.017 63.9%,
+      1.001 85.6%,
+      1
+    );
+    --dur-spring: 0.5s;
+  }
+
+  /* THE SIDE SAFE-AREA INSETS BY INLINE EDGE, and the visible viewport's (`--viewport-inset-*`,
+     viewport-frame.ts). Both are reported by physical side, and a box laid out by `padding-inline` or
+     `inset-inline` spends its start and end, which a right-to-left page swaps. */
+  :root {
+    --safe-inline-start: env(safe-area-inset-left, 0px);
+    --safe-inline-end: env(safe-area-inset-right, 0px);
+    --viewport-inset-inline-start: var(--viewport-inset-left, 0px);
+    --viewport-inset-inline-end: var(--viewport-inset-right, 0px);
+  }
+
+  :root:dir(rtl) {
+    --safe-inline-start: env(safe-area-inset-right, 0px);
+    --safe-inline-end: env(safe-area-inset-left, 0px);
+    --viewport-inset-inline-start: var(--viewport-inset-right, 0px);
+    --viewport-inset-inline-end: var(--viewport-inset-left, 0px);
+  }
+
+  /* LIGHT: SEEDS ONLY. Every interaction and selection state is absent by
+     construction — they are mixes over these seeds declared once in `:root`, so a
+     hover, press, selected fill or border added here is a token in the wrong
+     place. Not a derivation of light FROM dark and should not become one: the ink
+     ON an accent fill inverts, and the status hues move the other way. */
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+
+    /* The ramp does NOT reach dark's 1.25 / 2.3 floors, and that is measured:
+     * (Y + 0.05) compresses near white, so equal perceptual steps report smaller
+     * ratios up here. */
+    --c-bg-primary: oklch(98.5% 0.005 283.9deg);
+    --c-bg-secondary: oklch(92% 0.01 284.1deg);
+    --c-turn-body: oklch(96.5% 0.0065 284deg);
+    --c-bg-tertiary: oklch(86% 0.014 283.7deg);
+    --c-bg-elevated: oklch(80% 0.018 283.6deg);
+    --c-text-primary: oklch(20% 0 none);
+
+    /* The dark block's rule, mirrored: every text ink clears 4.5:1 on light's
+     * hovered box, and the three levels sit at equal contrast steps (20 / 33.7 /
+     * 43.8). Light keeps more hierarchy than dark for the same floor because
+     * (Y + 0.05) favours a dark ink: 1.51 / 1.53 against 1.43 / 1.43. */
+    --c-text-secondary: oklch(33.7% 0.02 273.9deg);
+    --c-text-tertiary: oklch(43.8% 0.015 277.1deg);
+    --c-well: color-mix(in oklch, oklch(0% 0 none) 12%, transparent);
+    --c-accent: oklch(50% 0.254 295.8deg);
+    --c-accent-hover: oklch(45% 0.247 293deg);
+    --c-on-accent: oklch(100% 0 none);
+    --img-check-on-accent: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+    --img-dash-on-accent: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cline x1='5' y1='12' x2='19' y2='12'/%3E%3C/svg%3E");
+    --img-chevron: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2350515a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    --c-green: oklch(42.6% 0.12 142.7deg);
+    --c-red: oklch(45.7% 0.15 2.8deg);
+
+    /* Dark's reasoning inverted: step AWAY from the ink, so lighter than the pane.
+     * Red is capped by GAMUT rather than contrast — hue 2.8deg wants R past 1.0
+     * above L 94%, where a lighter pink is silently gamut-mapped. */
+    --c-diff-add-bg: oklch(98% 0.035 142.7deg);
+    --c-diff-del-bg: oklch(94% 0.03 2.8deg);
+    --c-yellow: oklch(43.7% 0.09 86.5deg);
+
+    /* At the dark block's hues exactly — only L and C move, because dark's four
+     * inks read 1.099-1.678:1 here. Chroma is a gamut fact: yellow cannot hold
+     * 0.11 below L 52% at all. */
+    --c-dot-working: oklch(54% 0.22 301.7deg);
+    --c-dot-input: oklch(52% 0.105 95deg);
+    --c-dot-done: oklch(50% 0.12 150deg);
+    --c-dot-failed: oklch(55% 0.215 27.3deg);
+    --c-blue: oklch(44% 0.13 259.9deg);
+
+    /* Teal and warning are the two light inks whose chroma the gamut clipped on
+     * the way down (0.09 -> 0.086, 0.1 -> 0.091). */
+    --c-teal: oklch(42.6% 0.086 168.3deg);
+    --c-danger: oklch(45.4% 0.14 25deg);
+    --c-warning: oklch(43.9% 0.091 80deg);
+    --c-link: oklch(44.5% 0.12 277.3deg);
+    --c-term-bg: oklch(98% 0.005 283deg);
+    --c-term-fg: oklch(25% 0.01 283deg);
+    --c-term-selection: oklch(0% 0 none / 15%);
+    --c-term-selection-inactive: oklch(0% 0 none / 8%);
+
+    /* The 12 CHROMATIC entries are the same deferral to kitty plus the engine's
+     * lift. The four ACHROMATIC ones are AUTHORED here, the only values in either
+     * theme that are neither: kitty defines them by LIGHTNESS alone, which a light
+     * card cannot use, and the lift drove three of them onto ONE grey. */
+    --c-term-black: #000;
+    --c-term-red: #cc0403;
+    --c-term-green: #0f7700;
+    --c-term-yellow: #6b6900;
+    --c-term-blue: #0c67b7;
+    --c-term-magenta: #b01ab5;
+    --c-term-cyan: #077272;
+    --c-term-white: #444;
+    --c-term-bright-black: #222;
+    --c-term-bright-red: #c91b1a;
+    --c-term-bright-green: #107700;
+    --c-term-bright-yellow: #6a6900;
+    --c-term-bright-blue: #1367b8;
+    --c-term-bright-magenta: #b11cb2;
+    --c-term-bright-cyan: #097272;
+    --c-term-bright-white: #666;
+    --c-term-black-bg: #e5e5e5;
+    --c-term-red-bg: #f8dfdf;
+    --c-term-green-bg: #c1f1ba;
+    --c-term-yellow-bg: #eae991;
+    --c-term-blue-bg: #d5e7f6;
+    --c-term-magenta-bg: #f7ddf8;
+    --c-term-cyan-bg: #b4f0f0;
+    --c-term-white-bg: #e5e5e5;
+    --c-term-bright-black-bg: #e5e5e5;
+    --c-term-bright-red-bg: #fddddd;
+    --c-term-bright-green-bg: #8cfe7a;
+    --c-term-bright-yellow-bg: #fffd00;
+    --c-term-bright-blue-bg: #d0e8ff;
+    --c-term-bright-magenta-bg: #ffd9ff;
+    --c-term-bright-cyan-bg: #14ffff;
+    --c-term-bright-white-bg: #fff;
+  }
+} /* @layer tokens */

@@ -1,0 +1,80 @@
+package composition
+
+import (
+	"context"
+	"time"
+
+	"github.com/cplieger/marotte/internal/agent"
+	"github.com/cplieger/marotte/internal/chat"
+	"github.com/cplieger/marotte/internal/chat/archive"
+	"github.com/cplieger/marotte/internal/kirosession"
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+// retentionStores is what the deletion by age reads beside the chat store and the runtime.
+type retentionStores struct {
+	reaper *kirosession.Reaper
+	clock  *ageClock
+	// removes is removesIn's answer: without it no run goes by age.
+	removes bool
+}
+
+// byAge reports whether a workflow may go by its age now.
+func (s *retentionStores) byAge(ctx context.Context) bool {
+	return s.removes && !s.clock.waits(ctx, time.Now())
+}
+
+// wireRetention builds the retention scheduler with every hook it runs with.
+func wireRetention(appCtx context.Context, cfg *Config, chatStore *chat.Store, h *agent.Runtime, stores *retentionStores) *archive.PurgeScheduler {
+	runs := func(ctx context.Context) agent.RunRetention {
+		if !stores.byAge(ctx) {
+			return agent.RunRetention{}
+		}
+		return runRetention(ctx, cfg.ConfigDir)
+	}
+	sched := archive.NewPurgeScheduler(&archive.Config{
+		Chats: chatStore,
+		Retention: func() time.Duration {
+			if stores.clock.waits(appCtx, time.Now()) {
+				return 0
+			}
+			return chatRetention(appCtx, cfg.ConfigDir)
+		},
+		Unfinished: stores.reaper.UnfinishedParents,
+		Delete:     unlessDraining(h.HoldUnlessDraining, h.Membership().DeleteByAge),
+		SidePasses: []func(context.Context) archive.PurgeResult{
+			func(pctx context.Context) archive.PurgeResult {
+				return purgeResult(h.PurgeFinishedRuns(pctx, runs(pctx)))
+			},
+			func(pctx context.Context) archive.PurgeResult {
+				return purgeResult(h.SweepOrphanRunLogs(pctx, runs(pctx)))
+			},
+			func(pctx context.Context) archive.PurgeResult {
+				h.NameLeases(pctx)
+				return archive.PurgeResult{}
+			},
+		},
+	})
+	h.Membership().SetRetentionWake(sched.Trigger)
+	return sched
+}
+
+// deleteByAge is archive.Config.Delete's shape.
+type deleteByAge = func(ctx context.Context, chatID marotte.ChatID, record marotte.RecordID, cutoff time.Time) (bool, error)
+
+// unlessDraining runs each deletion held on the runtime's in-flight wait (hold), since the purge scheduler outlives the
+// runtime's Shutdown, and deletes nothing once Shutdown began.
+func unlessDraining(hold func() (release func(), ok bool), del deleteByAge) deleteByAge {
+	return func(ctx context.Context, chatID marotte.ChatID, record marotte.RecordID, cutoff time.Time) (bool, error) {
+		release, ok := hold()
+		if !ok {
+			return false, nil
+		}
+		defer release()
+		return del(ctx, chatID, record, cutoff)
+	}
+}
+
+func purgeResult(r agent.RunPurgeResult) archive.PurgeResult {
+	return archive.PurgeResult{NextDeadline: r.NextDeadline, Purged: r.Purged, Kept: r.Kept, Errors: r.Errors}
+}

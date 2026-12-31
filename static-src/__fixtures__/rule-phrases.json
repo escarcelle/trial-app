@@ -1,0 +1,1674 @@
+{
+  "catalog": {
+    "words": {
+      "minute": "min",
+      "hour": "h",
+      "day": "d",
+      "weekdays": "weekdays",
+      "every_day": "every day",
+      "last_day": "the last day",
+      "workflow": "a workflow",
+      "pipeline": "a pipeline",
+      "results": {
+        "cancelled": "is cancelled",
+        "failure": "fails",
+        "skipped": "is skipped",
+        "success": "passes"
+      },
+      "days": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ],
+      "days_plural": [
+        "Sundays",
+        "Mondays",
+        "Tuesdays",
+        "Wednesdays",
+        "Thursdays",
+        "Fridays",
+        "Saturdays"
+      ]
+    },
+    "kinds": [
+      {
+        "phrases": {
+          "idle": "{minutes} after the Bot's last turn",
+          "last": "every {minutes}"
+        },
+        "kind": "every",
+        "group": "Time",
+        "label": "Every few minutes or hours",
+        "sample": {
+          "anchor": "last",
+          "at": "2026-11-16T09:00:00+01:00",
+          "due_at": "2026-11-16T09:00:00+01:00",
+          "event_id": "every:sample",
+          "late_by": 0,
+          "rule": "Sample",
+          "trigger": "every",
+          "trigger_name": "every 1 h"
+        },
+        "fields": [
+          "due_at",
+          "anchor"
+        ],
+        "params": [
+          {
+            "name": "minutes",
+            "min": 5,
+            "max": 10080
+          },
+          {
+            "name": "anchor",
+            "choices": [
+              "last",
+              "idle"
+            ]
+          }
+        ],
+        "time": true
+      },
+      {
+        "phrases": {
+          "daily": "every day at {time}",
+          "monthly": "on {month_day} of the month at {time}",
+          "weekdays": "{weekdays} at {time}"
+        },
+        "kind": "at",
+        "group": "Time",
+        "label": "At a time of day",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "due_at": "2026-11-16T09:00:00+01:00",
+          "event_id": "at:sample",
+          "late_by": 0,
+          "rule": "Sample",
+          "trigger": "at",
+          "trigger_name": "every day at 09:00"
+        },
+        "fields": [
+          "due_at"
+        ],
+        "params": [
+          {
+            "name": "days",
+            "choices": [
+              "daily",
+              "weekdays",
+              "monthly"
+            ]
+          },
+          {
+            "name": "time"
+          },
+          {
+            "name": "weekdays",
+            "max": 6
+          },
+          {
+            "named": {
+              "last": -1
+            },
+            "name": "month_day",
+            "min": 1,
+            "max": 31
+          }
+        ],
+        "time": true
+      },
+      {
+        "phrases": {
+          "any": "{workflow} {results} in {repo}",
+          "branch": "{workflow} {results} on {branch} in {repo}"
+        },
+        "kind": "run_concluded",
+        "group": "Git",
+        "label": "A workflow or pipeline finishes",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "branch": "main",
+          "connection": "github:github.com",
+          "event_id": "run_concluded:sample",
+          "forge": "github",
+          "head_sha": "0123456789abcdef0123456789abcdef01234567",
+          "late_by": 0,
+          "repo": "octocat/hello",
+          "result": "failure",
+          "rule": "Sample",
+          "run_id": "1",
+          "run_trigger": "schedule",
+          "title": "Weekly",
+          "trigger": "run_concluded",
+          "trigger_name": "weekly.yaml fails on main in octocat/hello",
+          "url": "https://github.com/octocat/hello/actions/runs/1",
+          "workflow": ".github/workflows/weekly.yaml",
+          "workflow_name": "Weekly"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "repo",
+          "url",
+          "title",
+          "branch",
+          "result",
+          "workflow",
+          "workflow_name",
+          "run_trigger",
+          "run_id",
+          "head_sha"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "results",
+            "choices": [
+              "failure",
+              "success",
+              "cancelled",
+              "skipped"
+            ]
+          },
+          {
+            "name": "workflow"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "outsiders"
+          },
+          {
+            "name": "minutes",
+            "min": 2,
+            "max": 60
+          }
+        ],
+        "time": false
+      },
+      {
+        "phrases": {
+          "owner": "a pull request opens in a repository of {owner}",
+          "repo": "a pull request opens in {repo}"
+        },
+        "kind": "pr_opened",
+        "group": "Git",
+        "label": "A pull request opens",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "author": "octocat",
+          "author_kind": "user",
+          "connection": "github:github.com",
+          "draft": false,
+          "event_id": "pr_opened:sample",
+          "forge": "github",
+          "labels": [
+            "docs"
+          ],
+          "late_by": 0,
+          "pr_number": 7,
+          "repo": "octocat/hello",
+          "rule": "Sample",
+          "source_branch": "docs",
+          "target_branch": "main",
+          "title": "Update the docs",
+          "trigger": "pr_opened",
+          "trigger_name": "a pull request opens in octocat/hello",
+          "url": "https://github.com/octocat/hello/pull/7"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "repo",
+          "url",
+          "pr_number",
+          "title",
+          "author",
+          "author_kind",
+          "source_branch",
+          "target_branch",
+          "draft",
+          "labels"
+        ],
+        "lists": [
+          "labels"
+        ],
+        "numbers": [
+          "pr_number"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "owner"
+          },
+          {
+            "name": "authors",
+            "max": 50
+          },
+          {
+            "name": "minutes",
+            "min": 2,
+            "max": 60
+          }
+        ],
+        "time": false
+      },
+      {
+        "phrases": {
+          "owner": "a pull request gets the label {label} in a repository of {owner}",
+          "repo": "a pull request gets the label {label} in {repo}"
+        },
+        "kind": "pr_labeled",
+        "group": "Git",
+        "label": "A pull request gets a label",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "author": "octocat",
+          "author_kind": "user",
+          "connection": "github:github.com",
+          "draft": false,
+          "event_id": "pr_labeled:sample",
+          "forge": "github",
+          "label": "docs",
+          "labels": [
+            "docs"
+          ],
+          "late_by": 0,
+          "pr_number": 7,
+          "repo": "octocat/hello",
+          "rule": "Sample",
+          "source_branch": "docs",
+          "target_branch": "main",
+          "title": "Update the docs",
+          "trigger": "pr_labeled",
+          "trigger_name": "a pull request gets the label docs in octocat/hello",
+          "url": "https://github.com/octocat/hello/pull/7"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "repo",
+          "url",
+          "pr_number",
+          "title",
+          "author",
+          "author_kind",
+          "label",
+          "source_branch",
+          "target_branch",
+          "draft",
+          "labels"
+        ],
+        "lists": [
+          "labels"
+        ],
+        "numbers": [
+          "pr_number"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "owner"
+          },
+          {
+            "name": "label"
+          },
+          {
+            "name": "minutes",
+            "min": 2,
+            "max": 60
+          }
+        ],
+        "time": false
+      },
+      {
+        "phrases": {
+          "owner": "an issue opens in a repository of {owner}",
+          "repo": "an issue opens in {repo}"
+        },
+        "kind": "issue_opened",
+        "group": "Git",
+        "label": "An issue opens",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "author": "octocat",
+          "author_kind": "user",
+          "connection": "github:github.com",
+          "event_id": "issue_opened:sample",
+          "forge": "github",
+          "issue_number": 8,
+          "labels": [
+            "docs"
+          ],
+          "late_by": 0,
+          "repo": "octocat/hello",
+          "rule": "Sample",
+          "title": "The docs are out of date",
+          "trigger": "issue_opened",
+          "trigger_name": "an issue opens in octocat/hello",
+          "url": "https://github.com/octocat/hello/issues/8"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "repo",
+          "url",
+          "issue_number",
+          "title",
+          "author",
+          "author_kind",
+          "labels"
+        ],
+        "lists": [
+          "labels"
+        ],
+        "numbers": [
+          "issue_number"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "owner"
+          },
+          {
+            "name": "authors",
+            "max": 50
+          },
+          {
+            "name": "minutes",
+            "min": 2,
+            "max": 60
+          }
+        ],
+        "time": false
+      },
+      {
+        "phrases": {
+          "owner": "an issue gets the label {label} in a repository of {owner}",
+          "repo": "an issue gets the label {label} in {repo}"
+        },
+        "kind": "issue_labeled",
+        "group": "Git",
+        "label": "An issue gets a label",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "author": "octocat",
+          "author_kind": "user",
+          "connection": "github:github.com",
+          "event_id": "issue_labeled:sample",
+          "forge": "github",
+          "issue_number": 8,
+          "label": "docs",
+          "labels": [
+            "docs"
+          ],
+          "late_by": 0,
+          "repo": "octocat/hello",
+          "rule": "Sample",
+          "title": "The docs are out of date",
+          "trigger": "issue_labeled",
+          "trigger_name": "an issue gets the label docs in octocat/hello",
+          "url": "https://github.com/octocat/hello/issues/8"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "repo",
+          "url",
+          "issue_number",
+          "title",
+          "author",
+          "author_kind",
+          "label",
+          "labels"
+        ],
+        "lists": [
+          "labels"
+        ],
+        "numbers": [
+          "issue_number"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "owner"
+          },
+          {
+            "name": "label"
+          },
+          {
+            "name": "minutes",
+            "min": 2,
+            "max": 60
+          }
+        ],
+        "time": false
+      },
+      {
+        "phrases": {
+          "repo": "a release comes out in {repo}"
+        },
+        "kind": "release_published",
+        "group": "Git",
+        "label": "A release comes out",
+        "sample": {
+          "at": "2026-11-16T09:00:00+01:00",
+          "connection": "github:github.com",
+          "event_id": "release_published:sample",
+          "forge": "github",
+          "late_by": 0,
+          "name": "Version 1.2",
+          "prerelease": false,
+          "repo": "octocat/hello",
+          "rule": "Sample",
+          "tag": "v1.2.0",
+          "trigger": "release_published",
+          "trigger_name": "a release comes out in octocat/hello",
+          "url": "https://github.com/octocat/hello/releases/tag/v1.2.0"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "repo",
+          "url",
+          "tag",
+          "name",
+          "prerelease"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "prereleases"
+          },
+          {
+            "name": "minutes",
+            "min": 2,
+            "max": 60
+          }
+        ],
+        "time": false
+      },
+      {
+        "phrases": {
+          "any": "a git account has to sign in again",
+          "one": "the account at {site} has to sign in again"
+        },
+        "kind": "forge_reconnect",
+        "group": "Git",
+        "label": "An account has to sign in again",
+        "sample": {
+          "account": "octocat",
+          "at": "2026-11-16T09:00:00+01:00",
+          "connection": "github:github.com",
+          "event_id": "forge_reconnect:sample",
+          "forge": "github",
+          "late_by": 0,
+          "rule": "Sample",
+          "trigger": "forge_reconnect",
+          "trigger_name": "a git account has to sign in again"
+        },
+        "fields": [
+          "forge",
+          "connection",
+          "account"
+        ],
+        "params": [
+          {
+            "name": "connection"
+          }
+        ],
+        "time": false
+      }
+    ],
+    "leaves": [
+      {
+        "phrases": {
+          "is": "this Bot is working",
+          "not": "this Bot is not working"
+        },
+        "kind": "bot_busy",
+        "group": "This Bot",
+        "params": null
+      },
+      {
+        "phrases": {
+          "is": "this Bot is waiting on you",
+          "not": "this Bot is not waiting on you"
+        },
+        "kind": "bot_waiting",
+        "group": "This Bot",
+        "params": null
+      },
+      {
+        "phrases": {
+          "is": "the time is between {from} and {to} {days}",
+          "not": "the time is not between {from} and {to} {days}"
+        },
+        "kind": "time_window",
+        "group": "Time",
+        "params": [
+          {
+            "name": "from"
+          },
+          {
+            "name": "to"
+          },
+          {
+            "name": "weekdays",
+            "max": 6
+          }
+        ]
+      },
+      {
+        "phrases": {
+          "is": "the event's {field} {op}",
+          "not": "the event's {field} {op}",
+          "unknown": "the event's {field} could not be read"
+        },
+        "kind": "event_field",
+        "group": "What happened",
+        "params": [
+          {
+            "name": "field"
+          },
+          {
+            "name": "op",
+            "choices": [
+              "is",
+              "one_of",
+              "contains",
+              "starts_with",
+              "matches",
+              "above",
+              "below",
+              "is_set"
+            ]
+          },
+          {
+            "name": "value",
+            "max": 256
+          },
+          {
+            "name": "values",
+            "max": 50
+          }
+        ]
+      },
+      {
+        "phrases": {
+          "is": "this rule last ran more than {minutes} ago",
+          "never": "this rule has never run",
+          "not": "this rule ran in the last {minutes}"
+        },
+        "kind": "rule_last_ran",
+        "group": "This rule",
+        "params": [
+          {
+            "name": "minutes",
+            "min": 5,
+            "max": 44640
+          }
+        ]
+      }
+    ],
+    "ops": [
+      {
+        "op": "is",
+        "phrase": "is {value}",
+        "negative": "is not {value}",
+        "types": [
+          "text",
+          "number",
+          "list"
+        ],
+        "value": true
+      },
+      {
+        "op": "one_of",
+        "phrase": "is one of {values}",
+        "negative": "is not one of {values}",
+        "types": [
+          "text",
+          "number",
+          "list"
+        ],
+        "value": false
+      },
+      {
+        "op": "contains",
+        "phrase": "contains {value}",
+        "negative": "does not contain {value}",
+        "types": [
+          "text",
+          "list"
+        ],
+        "value": true
+      },
+      {
+        "op": "starts_with",
+        "phrase": "starts with {value}",
+        "negative": "does not start with {value}",
+        "types": [
+          "text",
+          "list"
+        ],
+        "value": true
+      },
+      {
+        "op": "matches",
+        "phrase": "matches {value}",
+        "negative": "does not match {value}",
+        "types": [
+          "text",
+          "list"
+        ],
+        "value": true
+      },
+      {
+        "op": "above",
+        "phrase": "is above {value}",
+        "negative": "is at most {value}",
+        "types": [
+          "number"
+        ],
+        "value": true
+      },
+      {
+        "op": "below",
+        "phrase": "is below {value}",
+        "negative": "is at least {value}",
+        "types": [
+          "number"
+        ],
+        "value": true
+      },
+      {
+        "op": "is_set",
+        "phrase": "is set",
+        "negative": "is not set",
+        "types": [
+          "text",
+          "number",
+          "list"
+        ],
+        "value": false
+      }
+    ],
+    "common_fields": [
+      "event_id",
+      "trigger",
+      "trigger_name",
+      "rule",
+      "at",
+      "late_by"
+    ],
+    "common_numbers": [
+      "late_by"
+    ],
+    "limits": {
+      "holds": [
+        "fifo",
+        "newest"
+      ],
+      "min_per_hour": 1,
+      "max_per_hour": 60,
+      "default_per_hour": 12,
+      "max_per_day": 1440,
+      "min_hold_cap": 1,
+      "max_hold_cap": 25,
+      "default_hold_cap": 10,
+      "gap_minutes": 1,
+      "bot_max_per_hour": 60
+    },
+    "rule": {
+      "max_rules": 20,
+      "max_triggers": 8,
+      "max_name_runes": 80,
+      "max_prompt_bytes": 8192,
+      "max_leaves": 24,
+      "max_group_depth": 4,
+      "max_group_children": 12,
+      "max_one_of_values": 50,
+      "max_value_bytes": 256
+    }
+  },
+  "triggers": [
+    {
+      "trigger": {
+        "every": {
+          "anchor": "last",
+          "minutes": 180
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, hours",
+      "phrase": "every 3 h"
+    },
+    {
+      "trigger": {
+        "every": {
+          "minutes": 180
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, no anchor",
+      "phrase": "every 3 h"
+    },
+    {
+      "trigger": {
+        "every": {
+          "anchor": "idle",
+          "minutes": 120
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, idle",
+      "phrase": "2 h after the Bot's last turn"
+    },
+    {
+      "trigger": {
+        "every": {
+          "anchor": "last",
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, minutes",
+      "phrase": "every 5 min"
+    },
+    {
+      "trigger": {
+        "every": {
+          "anchor": "last",
+          "minutes": 90
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, hours and minutes",
+      "phrase": "every 1 h 30 min"
+    },
+    {
+      "trigger": {
+        "every": {
+          "anchor": "last",
+          "minutes": 2160
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, days and hours",
+      "phrase": "every 1 d 12 h"
+    },
+    {
+      "trigger": {
+        "every": {
+          "anchor": "idle",
+          "minutes": 10080
+        },
+        "id": "t",
+        "kind": "every"
+      },
+      "name": "every, a week",
+      "phrase": "7 d after the Bot's last turn"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "daily",
+          "time": "09:00"
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "daily",
+      "phrase": "every day at 09:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "weekdays",
+          "time": "09:00",
+          "weekdays": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "Monday to Friday",
+      "phrase": "weekdays at 09:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "weekdays",
+          "time": "14:00",
+          "weekdays": [
+            1
+          ]
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "one weekday",
+      "phrase": "Mondays at 14:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "weekdays",
+          "time": "09:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "all seven days",
+      "phrase": "every day at 09:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "weekdays",
+          "time": "09:00",
+          "weekdays": [
+            5,
+            6,
+            0
+          ]
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "a run across Sunday",
+      "phrase": "on Fri to Sun at 09:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "weekdays",
+          "time": "10:00",
+          "weekdays": [
+            6,
+            0
+          ]
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the weekend",
+      "phrase": "on Sat, Sun at 10:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "weekdays",
+          "time": "08:00",
+          "weekdays": [
+            5,
+            1,
+            3
+          ]
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "scattered days",
+      "phrase": "on Mon, Wed, Fri at 08:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "monthly",
+          "time": "18:00",
+          "month_day": -1
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the last day",
+      "phrase": "on the last day of the month at 18:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "monthly",
+          "time": "18:00",
+          "month_day": 1
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the 1st",
+      "phrase": "on the 1st of the month at 18:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "monthly",
+          "time": "18:00",
+          "month_day": 2
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the 2nd",
+      "phrase": "on the 2nd of the month at 18:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "monthly",
+          "time": "18:00",
+          "month_day": 3
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the 3rd",
+      "phrase": "on the 3rd of the month at 18:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "monthly",
+          "time": "18:00",
+          "month_day": 11
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the 11th",
+      "phrase": "on the 11th of the month at 18:00"
+    },
+    {
+      "trigger": {
+        "at": {
+          "days": "monthly",
+          "time": "18:00",
+          "month_day": 22
+        },
+        "id": "t",
+        "kind": "at"
+      },
+      "name": "the 22nd",
+      "phrase": "on the 22nd of the month at 18:00"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "fifo",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {},
+        "id": "t",
+        "kind": "forge_reconnect"
+      },
+      "name": "any git account",
+      "phrase": "a git account has to sign in again"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "fifo",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "gitea:git.example.com:3000"
+        },
+        "id": "t",
+        "kind": "forge_reconnect"
+      },
+      "name": "one git account",
+      "phrase": "the account at git.example.com:3000 has to sign in again"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "authors": [
+            "octocat"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "pr_opened"
+      },
+      "name": "a pull request in a repository",
+      "phrase": "a pull request opens in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "owner": "octocat",
+          "authors": [
+            "octocat"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "pr_opened"
+      },
+      "name": "a pull request at an owner",
+      "phrase": "a pull request opens in a repository of octocat"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "authors": [
+            "octocat"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "issue_opened"
+      },
+      "name": "an issue in a repository",
+      "phrase": "an issue opens in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "label": "docs",
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "pr_labeled"
+      },
+      "name": "a label on a pull request in a repository",
+      "phrase": "a pull request gets the label docs in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "owner": "octocat",
+          "label": "docs",
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "issue_labeled"
+      },
+      "name": "a label on an issue at an owner",
+      "phrase": "an issue gets the label docs in a repository of octocat"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "release_published"
+      },
+      "name": "a release",
+      "phrase": "a release comes out in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "results": [
+            "failure"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "run_concluded"
+      },
+      "name": "any run",
+      "phrase": "a workflow fails in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "gitlab:gitlab.com",
+          "repo": "octocat/hello",
+          "results": [
+            "failure"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "run_concluded"
+      },
+      "name": "any run at GitLab",
+      "phrase": "a pipeline fails in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "workflow": "weekly.yaml",
+          "branch": "main",
+          "results": [
+            "success",
+            "failure"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "run_concluded"
+      },
+      "name": "a run of one file on one branch, two results",
+      "phrase": "weekly.yaml fails or passes on main in octocat/hello"
+    },
+    {
+      "trigger": {
+        "limits": {
+          "hold": "",
+          "max_per_hour": 12,
+          "hold_cap": 10
+        },
+        "git": {
+          "connection": "github:github.com",
+          "repo": "octocat/hello",
+          "results": [
+            "cancelled",
+            "skipped"
+          ],
+          "minutes": 5
+        },
+        "id": "t",
+        "kind": "run_concluded"
+      },
+      "name": "a cancelled or skipped run",
+      "phrase": "a workflow is cancelled or is skipped in octocat/hello"
+    }
+  ],
+  "leaves": [
+    {
+      "leaf": {
+        "kind": "bot_busy"
+      },
+      "name": "working",
+      "phrase": "this Bot is working"
+    },
+    {
+      "leaf": {
+        "kind": "bot_busy",
+        "not": true
+      },
+      "name": "working, negative",
+      "phrase": "this Bot is not working"
+    },
+    {
+      "leaf": {
+        "kind": "bot_waiting"
+      },
+      "name": "waiting on you",
+      "phrase": "this Bot is waiting on you"
+    },
+    {
+      "leaf": {
+        "kind": "bot_waiting",
+        "not": true
+      },
+      "name": "waiting on you, negative",
+      "phrase": "this Bot is not waiting on you"
+    },
+    {
+      "leaf": {
+        "time": {
+          "from": "08:00",
+          "to": "20:00",
+          "weekdays": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "kind": "time_window"
+      },
+      "name": "a time window",
+      "phrase": "the time is between 08:00 and 20:00 on Mon to Fri"
+    },
+    {
+      "leaf": {
+        "time": {
+          "from": "08:00",
+          "to": "20:00",
+          "weekdays": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "kind": "time_window",
+        "not": true
+      },
+      "name": "a time window, negative",
+      "phrase": "the time is not between 08:00 and 20:00 on Mon to Fri"
+    },
+    {
+      "leaf": {
+        "time": {
+          "from": "22:00",
+          "to": "06:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "kind": "time_window"
+      },
+      "name": "a time window every day",
+      "phrase": "the time is between 22:00 and 06:00 every day"
+    },
+    {
+      "leaf": {
+        "time": {
+          "from": "22:00",
+          "to": "06:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "kind": "time_window",
+        "not": true
+      },
+      "name": "a time window every day, negative",
+      "phrase": "the time is not between 22:00 and 06:00 every day"
+    },
+    {
+      "leaf": {
+        "time": {
+          "from": "09:00",
+          "to": "12:00",
+          "weekdays": [
+            6,
+            0
+          ]
+        },
+        "kind": "time_window"
+      },
+      "name": "a time window on two days",
+      "phrase": "the time is between 09:00 and 12:00 on Sat, Sun"
+    },
+    {
+      "leaf": {
+        "time": {
+          "from": "09:00",
+          "to": "12:00",
+          "weekdays": [
+            6,
+            0
+          ]
+        },
+        "kind": "time_window",
+        "not": true
+      },
+      "name": "a time window on two days, negative",
+      "phrase": "the time is not between 09:00 and 12:00 on Sat, Sun"
+    },
+    {
+      "leaf": {
+        "rule": {
+          "minutes": 360
+        },
+        "kind": "rule_last_ran"
+      },
+      "name": "last ran",
+      "phrase": "this rule last ran more than 6 h ago"
+    },
+    {
+      "leaf": {
+        "rule": {
+          "minutes": 360
+        },
+        "kind": "rule_last_ran",
+        "not": true
+      },
+      "name": "last ran, negative",
+      "phrase": "this rule ran in the last 6 h"
+    },
+    {
+      "leaf": {
+        "rule": {
+          "minutes": 2880
+        },
+        "kind": "rule_last_ran"
+      },
+      "name": "last ran, days",
+      "phrase": "this rule last ran more than 2 d ago"
+    },
+    {
+      "leaf": {
+        "rule": {
+          "minutes": 2880
+        },
+        "kind": "rule_last_ran",
+        "not": true
+      },
+      "name": "last ran, days, negative",
+      "phrase": "this rule ran in the last 2 d"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "is",
+          "value": "every 2 h"
+        },
+        "kind": "event_field"
+      },
+      "name": "field is",
+      "phrase": "the event's trigger_name is every 2 h"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "is",
+          "value": "every 2 h"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field is, negative",
+      "phrase": "the event's trigger_name is not every 2 h"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "one_of",
+          "values": [
+            "every 2 h",
+            "every 6 h"
+          ]
+        },
+        "kind": "event_field"
+      },
+      "name": "field one of",
+      "phrase": "the event's trigger_name is one of every 2 h, every 6 h"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "one_of",
+          "values": [
+            "every 2 h",
+            "every 6 h"
+          ]
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field one of, negative",
+      "phrase": "the event's trigger_name is not one of every 2 h, every 6 h"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "contains",
+          "value": "2 h"
+        },
+        "kind": "event_field"
+      },
+      "name": "field contains",
+      "phrase": "the event's trigger_name contains 2 h"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "contains",
+          "value": "2 h"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field contains, negative",
+      "phrase": "the event's trigger_name does not contain 2 h"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "starts_with",
+          "value": "every"
+        },
+        "kind": "event_field"
+      },
+      "name": "field starts with",
+      "phrase": "the event's trigger_name starts with every"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "starts_with",
+          "value": "every"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field starts with, negative",
+      "phrase": "the event's trigger_name does not start with every"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "matches",
+          "value": "every *"
+        },
+        "kind": "event_field"
+      },
+      "name": "field matches",
+      "phrase": "the event's trigger_name matches every *"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "matches",
+          "value": "every *"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field matches, negative",
+      "phrase": "the event's trigger_name does not match every *"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "above",
+          "value": "3"
+        },
+        "kind": "event_field"
+      },
+      "name": "field above",
+      "phrase": "the event's trigger_name is above 3"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "above",
+          "value": "3"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field above, negative",
+      "phrase": "the event's trigger_name is at most 3"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "below",
+          "value": "3"
+        },
+        "kind": "event_field"
+      },
+      "name": "field below",
+      "phrase": "the event's trigger_name is below 3"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "below",
+          "value": "3"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field below, negative",
+      "phrase": "the event's trigger_name is at least 3"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "is_set"
+        },
+        "kind": "event_field"
+      },
+      "name": "field is set",
+      "phrase": "the event's trigger_name is set"
+    },
+    {
+      "leaf": {
+        "event": {
+          "field": "trigger_name",
+          "op": "is_set"
+        },
+        "kind": "event_field",
+        "not": true
+      },
+      "name": "field is set, negative",
+      "phrase": "the event's trigger_name is not set"
+    }
+  ]
+}

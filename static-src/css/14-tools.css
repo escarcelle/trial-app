@@ -1,0 +1,2200 @@
+/* ==========================================================================
+   Tool Calls, Plans, Permissions
+   ========================================================================== */
+
+/* EVIDENCE IS UNCAPPED AND UNINDENTED: a diff or a command's output gains nothing from a
+ * prose measure, and evidence shares the prose's left edge. The one copy; .tool-group,
+ * .subagent-block and .plan-message point here. */
+/* CONTAINMENT BELONGS ON THE CARDS, NOT ONLY ON `.msg-row`: tool cards are the bulk of a
+ * transcript. The one copy; `.subagent-block`, `.plan-message` and `.run-card` point here.
+ * `auto` keys the skip on viewport relevancy, so an off-screen card is invisible to
+ * find-in-chat's walker (hit navigation re-walks once its scroll renders the card) and
+ * `scrollHeight` moves as first renders replace estimates. The fallback is the CONTENT box
+ * of the collapsed claim line, `.tool-header`'s floor without the borders, which the box
+ * model adds. */
+.tool-call {
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-size: var(--fs-base);
+  overflow: hidden;
+  flex-shrink: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--row-tap);
+}
+
+.tool-subtitle {
+  padding: 0 0.75rem var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+/* The reveal control for a windowed output's elided middle; `.tool-output`'s padding is
+   its inline inset. Shaped by `.btn-small`: a local `--c-bg-primary` fill would be a
+   black box in a dark-mode card. */
+.tool-output-reveal {
+  margin-block-start: var(--sp-1);
+}
+
+/* How the call's approval or question was answered, on the claim row so it reads
+   without opening the card. Clamped, because a typed answer is free text. */
+.tool-fact {
+  display: -webkit-box;
+  padding: 0 0.75rem var(--sp-2);
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A code index search's folders, one line each with that folder's index state. */
+.tool-code-index {
+  margin: 0;
+  padding: 0 0.75rem var(--sp-2);
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The full file behind an offloaded output; the region above holds KAS's preview. */
+.tool-offload-link {
+  display: inline-block;
+  margin: var(--sp-1) 0.75rem var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-accent);
+}
+
+/* An MCP App view below the card header; the frame's height comes from the view's size report, capped at 60vh. */
+.tool-mcp-app {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0 0.75rem var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.tool-mcp-app-status {
+  margin: 0;
+}
+
+.tool-mcp-app-frame:empty {
+  display: none;
+}
+
+.tool-mcp-app-frame iframe {
+  display: block;
+  width: 100%;
+  height: 0;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-bg-primary);
+}
+
+.tool-mcp-app-link:empty,
+.tool-mcp-app-message:empty {
+  display: none;
+}
+
+.tool-mcp-app-link,
+.tool-mcp-app-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+/* Allow once before it arms and Insert over a draft: a button that must stay focusable is not `:disabled`. */
+.tool-mcp-app .btn-small[aria-disabled="true"],
+.tool-mcp-app-ask .uip-ask-ok[aria-disabled="true"] {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.tool-mcp-app-link a {
+  overflow-wrap: anywhere;
+}
+
+/* The whole call the reader approves: scrolled, never cut. */
+.tool-mcp-app-args {
+  max-height: 40vh;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-mcp-app-link a {
+  color: var(--c-accent);
+}
+
+.tool-mcp-app-message blockquote {
+  flex-basis: 100%;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  color: var(--c-text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-app-calls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool-app-call {
+  display: flex;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.tool-app-call > code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* `from -> to`, the two facts a move's claim line cannot carry. */
+.tool-move-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 0.75rem var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  min-width: 0;
+}
+
+.tool-move-from,
+.tool-move-to {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-move-arrow {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+}
+
+/* Uncapped and unindented — see .tool-call. The GROUP is the box (border, fill, radius);
+ * its members are separator-ruled rows inside it. A run of workflow updates
+ * (`.steer-group`, workflow-delivery.ts) is the same box. */
+.tool-group,
+.steer-group {
+  display: flex;
+  flex-direction: column;
+  /* A row of the turn body's flex column, as every card is: `overflow: hidden` drops its automatic minimum, so a
+   * body whose height animates would squash it, and a drop would record the squashed height. */
+  flex-shrink: 0;
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  overflow: hidden;
+
+  /* The `display` above beats the UA's `[hidden]`; a group whose every member is hidden is. */
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* A group, a lone card, or a delegate's or run's card carrying the hooks badge (hook-badge.ts). The badge's box: its
+   glyph, gap and count digits (`--hooks-digits`) in the badge's own mono font, floored at the row's tap size. The
+   header reserves it as padding, so it reads in the header's font too. */
+.tool-group-has-hooks {
+  --hooks-w: max(
+    var(--row-tap),
+    calc(2 * var(--sp-2) + var(--icon-btn) + var(--sp-1) + var(--hooks-digits, 1) * 1ch)
+  );
+
+  position: relative;
+  isolation: isolate;
+
+  & > .tool-group-header,
+  & > .tool-summary > .tool-header,
+  & > .subagent-header,
+  & > .run-head {
+    padding-inline-end: calc(var(--hooks-w) + 2 * var(--sp-2));
+  }
+}
+
+/* Cards live in the body region (a uip-disclosure-region: the primitive
+ * animates its height and marks it aria-hidden + inert when collapsed). */
+.tool-group-body,
+.steer-group-body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Members flatten: the group owns the chrome. The hairline separates rows from
+ * each other and the first row from the header. */
+.tool-group-body > .tool-call {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid color-mix(in srgb, var(--c-border) 55%, transparent);
+  animation: none;
+}
+
+/* A MEMBER ROW DECLARES NO FLOOR and inherits `.tool-header`'s `--btn-h`, so the group
+ * header and its rows share one token. The header keeps that floor: it is
+ * `role="button"`, and a dense-tier height would put it under the touch hit floor.
+ * The `--sp-1` block padding is the real density difference, scoped OFF the bare state
+ * so a lone call renders identical to a standalone `.tool-call`. The negation is in
+ * `:where()` because the chain is already at this file's `selector-max-specificity` cap. */
+.tool-group:not(:where(.tool-group-bare)) > .tool-group-body > .tool-call .tool-header {
+  --tool-header-pad: var(--sp-1);
+}
+
+.tool-group-header,
+.steer-group-header {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  padding: var(--sp-2) 0.75rem;
+  min-height: var(--row-tap);
+  display: flex;
+
+  /* THIS ROW'S LABEL WRAPS (`.tool-group-count` is a plain flex item), so its leading
+     controls align to the FIRST line box rather than the block's middle, which a long
+     summary would put far from the row they act on. */
+  align-items: flex-start;
+
+  /* The row's ONE-LINE content box (`min-height` less `padding-block` twice). The
+     chevron, the mark and the label each centre their first line in it below. */
+  --row-first-line: calc(var(--row-tap) - 2 * var(--sp-2));
+
+  /* The SAME gap a member card's `.tool-header` uses, so header and rows are one density.
+     The container spaces its children: an SVG mark fills its box and carries no spacing. */
+  gap: var(--sp-2);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+}
+
+/* A lone tool call has no header. Only `display: none` removes it from both the
+ * accessibility tree and tab order, so a hidden `role="button"` is no dead tab stop. */
+.tool-group-bare > .tool-group-header {
+  display: none;
+}
+
+/* No header, so the first row's hairline would be a stray line. This and the
+ * `padding-block` scoping above together make a bare group identical to a standalone
+ * `.tool-call`; the chrome stays on the group, or a two-member group would have none.
+ * Every member, not `:first-child`: a hidden hook card may sit before the one row. A hook
+ * row the lone call keeps sits in that same box, ruled off the row above it. */
+.tool-group-bare > .tool-group-body > .tool-call {
+  border-top: 0;
+
+  &:not([hidden]) ~ :where(.tool-call:not([hidden])) {
+    border-top: 1px solid color-mix(in srgb, var(--c-border) 55%, transparent);
+  }
+}
+
+/* One hover recipe for every transcript box header: the interaction ladder's wash
+   (01-tokens.css). Gated on `any-hover`, so a tap does not latch `:hover`; touch takes
+   the press from 03-base.css. The ink lift is this header's own. */
+@media (any-hover: hover) {
+  .tool-group-header:hover,
+  .steer-group-header:hover {
+    color: var(--c-text-primary);
+    background: var(--c-hover);
+  }
+}
+
+/* Open: the chevron turns down. Keyed on `aria-expanded`, the one flag both collapse
+   classes keep true-or-false. */
+.tool-group-header[aria-expanded="true"] > .disclosure-chevron,
+.steer-group-header[aria-expanded="true"] > .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+/* OPTICAL ALIGNMENT TO THE FIRST LINE: the margin centres each glyph within the label's
+   first line. A margin, not a `min-block-size`, because growing the declared verdict
+   slot would move the mark inside it (`tool-group-mark-css.test.ts`). */
+.tool-group-header > .disclosure-chevron,
+.steer-group-header > .disclosure-chevron {
+  color: var(--c-text-tertiary);
+  margin-block-start: calc((var(--row-first-line) - var(--chev-size)) / 2);
+}
+
+.tool-group-header > .tool-group-icon,
+.steer-group-header > .steer-group-icon {
+  margin-block-start: calc((var(--row-first-line) - var(--icon-ui)) / 2);
+}
+
+/* Both edges, so a one-line row keeps its height and a wrapped one stays balanced. */
+.tool-group-header > .tool-group-count,
+.steer-group-header > .steer-group-count {
+  padding-block: calc((var(--row-first-line) - 1lh) / 2);
+}
+
+/* The hooks folded out of the rows: the fish-hook glyph and their count, a button that opens the list of those hooks.
+   A button cannot sit inside the group header's `role="button"`, so it is the sibling of its host's header (the
+   group's, a lone card's summary, or a delegate's or run's card's head), laid over that header's top-right corner
+   and centred in its first line: the header's own surface, and so its highlight, spans the card.
+   It takes the turn footer's control box (61-mcp-tools.css), and the shared expander holds the target. Its width is
+   floored at the row's tap size, so the expander never grows sideways over the header. */
+.tool-group-hooks {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc((var(--row-tap) - var(--btn-h-sm)) / 2);
+  inset-inline-end: var(--sp-2);
+  justify-content: center;
+  inline-size: var(--hooks-w);
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-inline: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+
+  & > .tool-group-hooks-icon,
+  & > .tool-group-hooks-n {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  & svg {
+    display: block;
+    inline-size: var(--icon-btn);
+    block-size: var(--icon-btn);
+  }
+}
+
+/* The footer row's ink, which the footer buttons inherit: the badge is no child of the header, so the shared box's
+   `color: inherit` would give it the box's primary ink and leave hover no lift. (0,2,0), under the shared hover. */
+.tool-group-has-hooks > .tool-group-hooks {
+  /* Where the box is the row (touch), the fill is painted `--hover-inset` inside it; a mouse box already has air,
+     so 0. The radius grows by the border, and the padding shrinks by it so the glyph and count keep their place. */
+  --hooks-inset: max(0px, calc(var(--hover-inset) - (var(--row-tap) - var(--btn-h-sm)) / 2));
+
+  color: var(--c-text-secondary);
+  border: var(--hooks-inset) solid transparent;
+  background-clip: padding-box;
+  border-radius: calc(var(--r-sm) + var(--hooks-inset));
+  padding-inline: calc(var(--sp-2) - var(--hooks-inset));
+
+  /* Forced colours force a border's colour, which would draw the spacing border as a frame; `Canvas` hides it. */
+  @media (forced-colors: active) {
+    border-color: Canvas;
+  }
+
+  /* The expander is placed against the padding box, so it reaches back out over the border to keep the target
+     whole. */
+  --hit-inset: min(calc(-1 * var(--hooks-inset)), calc((100% - var(--hit-floor)) / 2));
+
+  /* 61-mcp-tools.css's hover is a shorthand, which resets `background-clip`. */
+  &:hover {
+    background-clip: padding-box;
+  }
+}
+
+/* The list the hooks badge opens: one row per hook, its run count, its name and its hook file's chip. The menu
+   surface is the tab menu's (12-tabs.css) and each row the shared menu row. `--hook-pop-room` (hook-badge.ts) is the
+   span from the group's start edge to the badge's end edge, so an end-aligned list stays inside the turn card. */
+.tool-hook-popover {
+  min-inline-size: min(16rem, var(--hook-pop-room, 16rem));
+  max-inline-size: min(28rem, var(--hook-pop-room, 100vw - 1rem));
+  max-block-size: 60dvh;
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+
+  /* Focus lands on the panel itself so Escape and Tab work from the first key; it is no control. */
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+.tool-hook-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool-hook-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--menu-row-h);
+  padding: var(--menu-row-pad);
+  min-width: 0;
+  color: var(--c-text-primary);
+
+  /* Read by `.tool-file-link`, which `.tool-header` otherwise declares it for. */
+  --tool-chev-box: 1.5rem;
+  --tool-badge-h: calc(var(--ctl-h) - 2 * var(--sp-2));
+
+  & > .tool-hook-count {
+    flex: none;
+    min-inline-size: 2.5ch;
+    color: var(--c-text-tertiary);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  & > .tool-hook-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+
+    & > .tool-title,
+    & > .tool-hook-trigger {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* A menu row's ink, not a tool card's accent. */
+    & > .tool-title {
+      color: inherit;
+    }
+
+    & > .tool-hook-trigger {
+      color: var(--c-text-tertiary);
+      font-size: var(--fs-xs);
+    }
+  }
+
+  & > .tool-hook-source {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--c-text-secondary);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* A hook's name and its file chip shrink in proportion: at `.tool-title`'s zero basis a
+   phone row clips the name to "Hook fire…" while the chip keeps its whole width. */
+.tool-call[data-kind="hook"] .tool-header > .tool-title {
+  flex: 1 1 auto;
+}
+
+.tool-summary {
+  min-width: 0;
+  transition: background var(--dur-micro) var(--ease-standard);
+}
+
+/* A BOX HEADER READS `--btn-h`, never its own line box, so a card's header matches the
+ * group header above it whatever its content. A member row reads this same floor and
+ * adds only a tighter `padding-block`. */
+.tool-header {
+  /* The chevron is centred on THIS row rather than on the whole summary, so this
+     row is its containing block. */
+  position: relative;
+  display: flex;
+
+  /* CENTRING IS CORRECT HERE only because this row CANNOT wrap: `.tool-title` clips with
+     an ellipsis and the subtitle is a sibling. The steering title wraps, so its header
+     aligns to `--tool-first-line` instead (below). */
+  align-items: center;
+  gap: var(--sp-2);
+
+  --tool-header-pad: var(--sp-2);
+
+  padding-block: var(--tool-header-pad);
+  padding-inline: 0.75rem;
+  min-height: var(--row-tap);
+  min-width: 0; /* allow ellipsis on flex children */
+
+  /* The ONE-LINE content box, where a one-line header's icon and chevron centre. */
+  --tool-first-line: calc(var(--row-tap) - 2 * var(--tool-header-pad));
+
+  /* THE FILE BADGE'S HEIGHT: the content box a STANDALONE card's header leaves on a
+     mouse, the tightest context it renders in, so one badge size holds on every tier. Declared
+     here because its inputs are the two declarations above; it inherits to the badge, a
+     child. The badge is then the tallest thing in a header, so anything taller grows the
+     row. */
+  --tool-badge-h: calc(var(--ctl-h) - 2 * var(--sp-2));
+}
+
+/* The WHOLE summary expands the card; `disclosure-row.ts` forwards the click to the
+   chevron button, skipping a click that ends a selection, so the title stays selectable
+   for "Quote in reply". Gated on `.has-disclosure`, which `refreshToolDisclosure` keeps
+   exactly while the chevron is in the DOM. */
+.tool-summary.has-disclosure {
+  cursor: pointer;
+}
+
+/* The shared recipe; gated for `.tool-group-header`'s reason. */
+@media (any-hover: hover) {
+  .tool-summary.has-disclosure:hover {
+    background: var(--c-hover);
+  }
+}
+
+/* THE CHEVRON'S COLUMN, HELD OPEN ON EVERY CARD, so a run of cards reads as a list: a
+   gutter conditional on the region would step glyphs in and out by 32px, and the
+   chevron comes and goes within one card's life. Every summary row takes it, so the
+   subtitle aligns with the title. One length, read here and by the button, so the two
+   agree at every pointer tier. */
+.tool-call {
+  /* DECLARED ON THE CARD, not `.tool-header`: the rows below the header are its
+     SIBLINGS, and a `var()` read across siblings is invalid at computed-value time. */
+  --tool-chev-box: 1.5rem;
+}
+
+.tool-header,
+.tool-subtitle,
+.tool-code-index,
+.tool-fact,
+.tool-move-row {
+  padding-inline-start: calc(0.75rem + var(--tool-chev-box) + var(--sp-2));
+}
+
+.tool-classifier-badge {
+  flex-shrink: 0;
+  padding: 0.0625rem var(--sp-2);
+  border: 1px solid color-mix(in srgb, var(--c-green) 35%, transparent);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--c-green);
+  background: color-mix(in srgb, var(--c-green) 14%, transparent);
+  white-space: nowrap;
+}
+
+/* The chat a create_session call started, opened from its card's claim row. */
+.tool-summary > .tool-created-chat {
+  margin: 0 0.75rem var(--sp-2) calc(0.75rem + var(--tool-chev-box) + var(--sp-2));
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-xs);
+  color: var(--c-accent);
+  cursor: pointer;
+}
+
+/* A claim-only card has no output region, so its offload link joins the claim row. */
+.tool-summary > .tool-offload-link {
+  margin: 0 0.75rem var(--sp-2) calc(0.75rem + var(--tool-chev-box) + var(--sp-2));
+}
+
+/* THE OUTCOME IS THE ROW'S ONE MARK: success keeps the per-kind glyph and moves its
+   tint; `fail`, `warn` and `denied` REPLACE the glyph with an `outcomeIcon` silhouette,
+   so hue is never the only channel (WCAG 1.4.1). The card's aria-label carries the word. */
+.tool-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-accent);
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.tool-icon svg {
+  display: block;
+}
+
+.tool-icon.is-ok {
+  color: var(--c-green);
+}
+
+.tool-icon.is-fail {
+  color: var(--c-red);
+}
+
+/* Running keeps the accent: the spinner beside it is the motion channel. */
+.tool-icon.is-running {
+  color: var(--c-accent);
+}
+
+/* THREE AMBER STATES, ONE DECLARATION: stopped (`is-warn`), ran and refused
+   (`is-declined`), never ran (`is-denied`). Each means nothing broke; the silhouettes'
+   bar angle separates them (WCAG 1.4.1), and one rule keeps the colour from drifting. */
+.tool-icon.is-warn,
+.tool-icon.is-declined,
+.tool-icon.is-denied {
+  color: var(--c-yellow);
+}
+
+/* The rule that refused the call, as label/value pairs so the capability and the
+   source file can be copied out. A notice: the state's hue wash, no edge and no
+   rung (27-run-card.css `.run-alert` is the same idiom). */
+.tool-denial {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  margin-block-end: var(--sp-2);
+  background: color-mix(in srgb, var(--c-yellow) 10%, transparent);
+  border-radius: var(--r);
+}
+
+.tool-denial-row {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  font-size: var(--fs-sm);
+}
+
+.tool-denial-row > span {
+  color: var(--c-text-secondary);
+  flex: 0 0 5.5rem;
+}
+
+.tool-denial-row > code {
+  overflow-wrap: anywhere;
+}
+
+/* The ids a load call loaded, one per line, copyable. */
+.tool-loaded {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.tool-loaded code {
+  overflow-wrap: anywhere;
+}
+
+.tool-title {
+  color: var(--c-accent);
+  font-weight: var(--fw-medium);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+/* `.spinner` (15-input.css) in the in-flight accent. */
+.tool-spinner {
+  --spinner-size: 0.75rem;
+  --vk-ring-band: 2px;
+  --spinner-arc: var(--c-accent);
+}
+
+/* THE SILENCE MARKER STATES A FACT, so it is hint-ink text rather than a mark: hue
+   would make it a verdict, and the client cannot tell slow work from a call that will
+   never answer. `silence.ts` owns the threshold and the wording. */
+.tool-silence {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* A background job's line (tool-card.ts syncJobMark): the same hint ink, since the
+   outcome's tone is the mark's. It may wrap on a narrow card, never truncate. */
+.tool-job {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  flex-shrink: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* THE GROUP HEADER CARRIES A VERDICT, not a kind: `paintGroupOutcome` writes an
+   `outcomeIcon` here and shares `.tool-icon`'s tint classes. The square is SIZED here,
+   to the glyph's own token, so the summary never shifts as the group settles and the
+   running ring and the silhouette share one box; a slot smaller than its content would
+   not centre it in the block axis. */
+.tool-group-icon {
+  display: grid;
+  place-items: center;
+  inline-size: var(--icon-ui);
+  block-size: var(--icon-ui);
+  flex-shrink: 0;
+}
+
+/* A RUNNING GROUP'S RING. HOLLOW, because every settled mark is solid (WCAG 1.4.1);
+   STILL, because each running member carries its own spinner. Drawn in CSS because
+   `outcomeIcon` is the SETTLED vocabulary. The diameter is derived from `--icon-ui` (a
+   silhouette's disc spans half the glyph), so the mark keeps its size as the group
+   settles; `tool-group-mark-css.test.ts` measures it. `box-sizing` is stated because
+   the reset's `*` does not reach a pseudo-element. */
+.tool-group-icon.is-running::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  inline-size: calc(var(--icon-ui) / 2);
+  block-size: calc(var(--icon-ui) / 2);
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+}
+
+/* THE DISCLOSURE CHEVRON'S BUTTON. Not `.tool-toggle`, which is the Settings row switch
+ * (18-pages.css). A bare 24px hit target; the shared `.disclosure-chevron` inside owns
+ * centring, size and rotation. Positioned against `.tool-header`, so it centres on the
+ * TITLE row, and out of flow, so it adds no height to the row. It LEADS because it
+ * discloses (chevron.ts). `inset-inline-start` measures from the padding box, so this is
+ * the card's plain gutter. */
+.tool-disclosure {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0.75rem;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: var(--tool-chev-box);
+  height: var(--tool-chev-box);
+  padding: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: var(--r-sm);
+
+  /* A control's label, not a hint (see --c-text-control in 01-tokens.css). */
+  color: var(--c-text-control);
+  cursor: pointer;
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.tool-disclosure:hover {
+  color: var(--c-text-primary);
+}
+
+.tool-disclosure:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* Open: the chevron turns down, keyed on the primitive's `aria-expanded`. */
+.tool-disclosure[aria-expanded="true"] > .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+/* .tool-details is a uip-disclosure-region. This rule wins the cascade over the
+ * library's region rule, so it re-declares the transition list: dropping height here
+ * would kill the collapse animation. */
+.tool-details {
+  padding: var(--sp-2) var(--sp-3);
+  max-height: 18.75rem;
+  overflow-y: auto;
+
+  /* A well; its step is the seam, so no rule. */
+  background: var(--c-well);
+  transition:
+    height var(--dur-standard) var(--ease-standard),
+    opacity var(--dur-standard) var(--ease-standard);
+}
+
+/* Collapsed chrome, keyed off the attribute the disclosure controller sets:
+ * vertical padding would otherwise still render at height 0. */
+.tool-details[aria-hidden="true"] {
+  overflow: hidden;
+  opacity: 0;
+  padding-block: 0;
+}
+
+.tool-input,
+.tool-output pre {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: var(--sp-1) 0;
+}
+
+.tool-input-partial,
+.tool-output-label {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.diff-path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-accent);
+}
+
+.tool-file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--c-bg-tertiary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-accent);
+  padding: 0 var(--sp-1);
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  max-width: 12.5rem;
+
+  /* THE BADGE FILLS THE HEIGHT ITS ROW ALREADY HAS (`--tool-badge-h`), so no row can grow
+     from it; `tool-group-height.test.ts` pins the lone-card case at both tiers. The
+     TARGET is the shared expander (61-mcp-tools.css), so there is no `overflow: hidden`
+     here: the TEXT owns the clip. `min-height: 0` lifts the shared floor. */
+  block-size: var(--tool-badge-h);
+  min-height: 0;
+  transition:
+    background var(--dur-micro),
+    border-color var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    background: var(--c-hover);
+    border-color: var(--c-accent);
+    color: var(--c-text-primary);
+  }
+
+  & .tool-file-icon {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  & :where(.tool-file-icon) svg {
+    width: 0.85em;
+    height: 0.85em;
+  }
+}
+
+/* A steering title wraps: a button is an atomic inline even at `display: inline`, so an ellipsis
+   would drop every name that does not fit whole, all of them on a phone. */
+.tool-call[data-kind="steering"] .tool-title {
+  color: var(--c-text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* Each line is a pill's height, so a pill fills its line instead of growing it past the
+     padding's `1lh`, and the plain words centre on the pills beside them. */
+  line-height: var(--tool-badge-h);
+  padding-block: calc((var(--tool-first-line) - 1lh) / 2);
+
+  & > .tool-file-link {
+    vertical-align: top;
+  }
+}
+
+/* So the wrapped header's icon sits on its first line, in the column and at the centre every
+   one-line card's does. The icon slot keeps its glyph's size and is inset to that line's centre:
+   sizing the slot from `--row-tap` would grow a drawing on the touch tier. */
+.tool-call[data-kind="steering"] .tool-header {
+  align-items: flex-start;
+
+  & > .tool-icon {
+    margin-block-start: calc((var(--tool-first-line) - var(--icon-ui)) / 2);
+  }
+}
+
+/* The clip is on the TEXT: the inline-flex chip has no inline content for
+   `text-overflow`, and a chip `overflow` would clip its hit-target expander. */
+.tool-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inline-file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--c-bg-tertiary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--c-accent);
+  padding: 0 var(--sp-1);
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  vertical-align: baseline;
+
+  /* WCAG 2.5.8's INLINE exception, as 61-mcp-tools.css grants a prose `a[href]`; that
+     rule cannot reach this `<button>` (`linkify.ts`), and the floor would paint a 24px
+     line and hang a 44px target over the lines around it. */
+  min-width: 0;
+  min-height: 0;
+  transition:
+    background var(--dur-micro),
+    border-color var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+
+  &::after {
+    content: none;
+  }
+}
+
+.inline-file-icon {
+  display: inline-flex;
+  align-items: center;
+  width: 0.9em;
+  height: 0.9em;
+  flex-shrink: 0;
+  color: var(--c-text-secondary);
+}
+
+.inline-file-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.inline-file-link:hover {
+  background: var(--c-bg-secondary);
+  border-color: var(--c-accent);
+  color: var(--c-text-primary);
+}
+
+.inline-file-link:hover .inline-file-icon {
+  color: var(--c-accent);
+}
+
+/* The delegated-work box: a subagent's CARD. Uncapped and unindented — see .tool-call. It
+ * has no body: an identity row that opens the delegate's own page, a rolling tail while it
+ * works, and a foot with the ledger. */
+.subagent-block {
+  background: var(--c-bg-secondary);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 35%, transparent);
+  border-radius: var(--r);
+  font-size: var(--fs-base);
+  overflow: hidden;
+  flex-shrink: 0;
+
+  /* Containment: see `.tool-call`. The reserve is the RESTING shape, identity row plus
+     foot row, as a CONTENT height (the border adds on top). Both tier
+     terms move with the pointer: `--row-tap` and `.turn-footer`'s band (29-turns.css); the
+     1px is `.subagent-foot`'s border. It is the LARGER of the settled and running heights
+     (`subagent-card-metrics.test.ts`): only settled cards persist into the history this
+     fallback serves, and a running card renders on arrival at the live edge. */
+  --subagent-content: calc(var(--row-tap) + var(--action-band-h) + 1px);
+
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--subagent-content);
+}
+
+.subagent-header {
+  display: flex;
+
+  /* `.tool-header`'s one-line exception, same condition: `.subagent-name` clips and the
+     rolling tail is a SIBLING. */
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  min-height: var(--row-tap);
+  transition: background var(--dur-micro) var(--ease-standard);
+}
+
+/* A header is a control as the card's anchor; a card with no opener (a detached render)
+   stays inert. */
+a.subagent-header {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The shared box-header recipe. `a.subagent-header` is a LINK, so 03-base.css's
+   universal press does not reach it — hence the `:active` below. */
+@media (any-hover: hover) {
+  a.subagent-header:hover {
+    background: var(--c-hover);
+  }
+}
+
+a.subagent-header:active {
+  background: var(--c-press);
+}
+
+/* The reset layer gives `a` the link colour and the UA underlines `a[href]`; this
+   header is a box header rather than a link in prose. */
+a.subagent-header {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The delegate's ONE mark: its identity glyph (roles.ts iconForSubagent), replaced by
+   the failure silhouette on a failure. Accent while RUNNING; settled, `.tool-icon.is-*`
+   tints it. The element also carries `.tool-icon`; this rule wins on `color` by source
+   order. */
+.subagent-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--c-accent);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.subagent-name {
+  color: var(--c-accent);
+  font-weight: var(--fw-medium);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The requested model category. `:empty` takes it out of the flex line, or the header's
+   gap would still be charged for a card with none. */
+.subagent-detail {
+  flex-shrink: 0;
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* The header's trailing NAVIGATION glyph, which declares no `--chev-turn`, so it never
+   turns. */
+.subagent-head-chevron {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+
+  /* A control's label, not a hint (see --c-text-control in 01-tokens.css). */
+  color: var(--c-text-control);
+  cursor: pointer;
+  padding: 0 var(--sp-1);
+}
+
+/* The tail: rolling activity while the delegate RUNS (`subagent-tail.ts`), removed on
+   settle. Lines WRAP; the cap is on the unpadded `.subagent-tail-window`, whose clip edge
+   is the text's. The resting state is `:empty` at zero size so a silent delegate paints
+   no band, and `block-size: 0 → auto` animates through `interpolate-size`. Block padding
+   grows with it; inline padding is constant. Only the first line transitions: later
+   rewrites stay `auto`, so no per-delta animation retriggers. */
+.subagent-tail {
+  /* Stated rather than `normal`, so the window's `lh` cap is a whole number of
+     the lines it holds in every font. */
+  line-height: 1.5;
+  padding-inline: var(--sp-3);
+  padding-block: 0;
+  block-size: 0;
+  opacity: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  overflow: hidden;
+  transition:
+    block-size var(--dur-exit) var(--ease-exit),
+    padding-block var(--dur-exit) var(--ease-exit),
+    opacity var(--dur-exit) var(--ease-exit);
+}
+
+/* The delegate has said something: the tail's own height, and the padding that
+   separates it from the identity row above and the foot below. */
+.subagent-tail:not(:empty) {
+  block-size: auto;
+  padding-block: var(--sp-1) var(--sp-2);
+  opacity: 1;
+  transition:
+    block-size var(--dur-enter) var(--ease-enter),
+    padding-block var(--dur-enter) var(--ease-enter),
+    opacity var(--dur-enter) var(--ease-enter);
+}
+
+/* The tail's last `TAIL_LINES` (3, subagent-tail.ts) VISUAL lines: the lines wrap,
+   and `flex-end` packs them against the bottom so the overflow is the OLDEST text,
+   clipped above. `clip` rather than `hidden`, because a scroll container would make
+   that start-edge overflow a scroll position instead of a cut. */
+.subagent-tail-window {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-block-size: 3lh;
+  overflow: clip;
+}
+
+.subagent-tail-line {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The FOOT ROW: the ledger, the LAST region of either box, withheld by `:empty` until
+   the ledger earns a row. */
+.subagent-foot {
+  display: flex;
+  align-items: center;
+  border-block-start: 1px solid var(--c-border);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.subagent-foot:empty {
+  display: none;
+}
+
+/* The footer ledger is turn-footer.ts reused; inside the foot row it gives up its
+   seams. Two classes, so the cascade does not depend on MANIFEST order against
+   29-turns.css. No inline padding: 29-turns.css declares both edges for every card that
+   mounts this footer, and the delegate's ink already starts on every card's 12px. */
+.subagent-foot > .subagent-footer {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: none;
+  border-block-start: none;
+  border-radius: 0;
+}
+
+.subagent-modal-card {
+  width: min(56.25rem, 90vw);
+  max-height: 80dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.subagent-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--sp-3);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+/* Uncapped and unindented — see .tool-call. */
+.plan-message {
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-base);
+  flex-shrink: 0;
+
+  /* Containment: see `.tool-call`. The fallback is the CONTENT height alone (header line
+     box, its margin, one entry row); padding and border are the box model's to add.
+     `plan-card-metrics.test.ts` measures it on every tier. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.75rem;
+}
+
+.plan-header {
+  color: var(--c-accent);
+  font-weight: var(--fw-semibold);
+  margin-block-end: var(--sp-2);
+}
+
+.plan-hi {
+  color: var(--c-red);
+  font-size: var(--fs-xs);
+}
+
+.git-repo-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) 0;
+}
+
+.git-action-btn {
+  background: none;
+  border: none;
+  color: var(--c-text-secondary);
+  cursor: pointer;
+  padding: var(--sp-1);
+  border-radius: var(--r);
+  line-height: 0;
+  transition:
+    color var(--dur-micro),
+    background var(--dur-micro) var(--ease-standard);
+  flex-shrink: 0;
+
+  &:hover {
+    color: var(--c-text-primary);
+    background: var(--c-bg-tertiary);
+  }
+
+  &:disabled:hover {
+    background: none;
+    color: var(--c-text-secondary);
+  }
+}
+
+.pill-count {
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  color: var(--c-yellow);
+  font-weight: var(--fw-medium);
+}
+
+.git-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) 0 var(--sp-1);
+}
+
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+
+  /* Whole pills wrap to the next line on narrow screens; without this the
+     labels wrap INSIDE their pills instead. */
+  flex-wrap: wrap;
+}
+
+.action-bar-spread {
+  justify-content: space-between;
+}
+
+/* Back-to-back local and sync action bars under one header read as one cluster. */
+.action-bar-local + .action-bar-sync {
+  padding-block-start: 0;
+}
+
+.action-bar-local {
+  padding-block-end: var(--sp-1);
+}
+
+/* THE NEUTRAL GHOST BUTTON, and the ONE place its box is declared. `.uip-ask-ok` and
+ * `.uip-ask-cancel` are listed because legacy-ui builds them without our classes;
+ * this wins over 04-uip-skin.css by MANIFEST order. `.uip-toast-retry` is NOT listed: it
+ * sits on a saturated fill and derives its ink from `currentcolor`. */
+.action-pill,
+.btn,
+.btn-save,
+.btn-small,
+.tool-output-reveal,
+.uip-ask-ok,
+.uip-ask-cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--btn-h);
+  padding: var(--sp-2);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  color: var(--c-text-secondary);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  transition:
+    background var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+    color: var(--c-text-primary);
+  }
+
+  &:disabled:hover {
+    background: var(--c-bg-secondary);
+    color: var(--c-text-secondary);
+  }
+}
+
+.action-pill {
+  min-width: var(--btn-h);
+
+  /* NOT line-height: 0, or a label wrapping at phone widths paints its second line over
+     its first. */
+  line-height: 1.2;
+  /* An icon-plus-label pill needs `.btn`'s gap and inline padding, or the glyph welds to
+   * the label. */
+  gap: var(--sp-2);
+  padding-inline: var(--sp-3);
+}
+
+/* The icon-only case keeps the square padding: nothing to separate, and the
+ * wider inline padding would make a square button oblong. */
+.action-pill:not(:has(> :not(svg, .spinner))) {
+  padding-inline: var(--sp-2);
+}
+
+/* A job-owning pill's ACTIVITY face (tools.ts `JobPill`): while its work runs it is the
+ * control that stops it, in the in-flight accent. It must stay CLICKABLE, unlike
+ * a `bindLoadingSpinner` button: nothing here touches `pointer-events` or `opacity`. */
+.action-pill.is-busy {
+  color: var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+.action-pill.is-busy > .spinner {
+  --spinner-arc: currentcolor;
+}
+
+.action-pill.is-busy:hover {
+  background: color-mix(in srgb, var(--c-accent) 15%, transparent);
+  color: var(--c-accent);
+}
+
+.btn,
+.btn-save,
+.btn-small,
+.tool-output-reveal,
+.uip-ask-ok,
+.uip-ask-cancel {
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+/* An action INSIDE a dense list row takes the dense tier, or `--btn-h` makes it the
+   row's height; `padding-block: 0` lets the `min-block-size` bind. Scoped: a lone
+   `.btn-small` in an action bar is full size. */
+.list-row .btn-small {
+  min-block-size: var(--ctl-h-dense);
+  padding-block: 0;
+}
+
+/* A card header's action is a row action: 24px on every tier, the shared expander (61-mcp-tools.css) its touch
+   target. It may overhang into the header's padding, so the header keeps the height of a card without one. */
+.tool-header > .btn-small {
+  min-block-size: var(--ctl-h-sm);
+  padding-block: 0;
+  margin-block: calc((var(--tool-first-line) - var(--ctl-h-sm)) / 2);
+}
+
+.btn-small.primary,
+.btn-small.btn-primary,
+.uip-ask-ok:not(.is-destructive) {
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+  border-color: var(--c-accent);
+}
+
+/* The accent fill one rung deeper, through `--c-accent-hover`: a `brightness()` filter
+   would step toward white in dark mode while every other hover steps toward ink. */
+.btn-small.primary:hover,
+.btn-small.btn-primary:hover,
+.uip-ask-ok:not(.is-destructive):hover {
+  background: var(--c-accent-hover);
+  border-color: var(--c-accent-hover);
+}
+
+.btn-small.btn-danger {
+  color: var(--c-red);
+  border-color: var(--c-red);
+}
+
+.btn-small.btn-danger:hover {
+  background: color-mix(in srgb, var(--c-red) 15%, transparent);
+  color: var(--c-red);
+}
+
+.btn-small.btn-danger:disabled,
+.btn-small.btn-danger:disabled:hover {
+  background: transparent;
+}
+
+.btn-small.icon-only {
+  padding: var(--sp-1);
+  min-width: var(--btn-h);
+}
+
+.btn-save {
+  align-self: flex-end;
+}
+
+.btn-save.saved {
+  color: var(--c-green);
+  border-color: var(--c-green);
+}
+
+.git-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--c-border);
+  border-radius: var(--r);
+  border: 1px solid var(--c-border);
+  overflow: hidden;
+  margin-block-end: var(--sp-2);
+}
+
+.git-file-list-scroll {
+  max-height: 18.75rem;
+  overflow-y: auto;
+}
+
+.git-file-row {
+  /* Row height comes from the TIER (`--ctl-h-sm`), not the font's line box. A floor,
+     so a taller row keeps its own height. */
+  min-block-size: var(--row-tap-sm);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--c-bg-secondary);
+  font-size: var(--fs-sm);
+}
+
+.git-st-m {
+  color: var(--c-yellow);
+}
+
+.git-st-a,
+/* stylelint-disable-next-line selector-class-pattern -- class is derived from git's raw status character ("?" for untracked) */
+.git-st-\? {
+  color: var(--c-green);
+}
+.git-st-d {
+  color: var(--c-red);
+}
+
+.git-st-r {
+  color: var(--c-blue);
+}
+
+/* A copy reads like a rename, so it shares the rename hue; a typechange is
+   structural, so it takes the warning hue. */
+.git-st-c {
+  color: var(--c-blue);
+}
+
+.git-st-t {
+  color: var(--c-warning);
+}
+
+.git-st-u {
+  color: var(--c-red);
+  font-weight: var(--fw-medium);
+}
+
+.git-file-name {
+  font-family: var(--font-mono);
+  color: var(--c-text-primary);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.git-file-name:hover {
+  text-decoration: underline;
+}
+
+/* Shell is the canonical empty state in 18-pages.css. */
+
+.git-commit-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+}
+
+.git-commit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.git-commit-input {
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2);
+  color: var(--c-text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  resize: vertical;
+  width: 100%;
+  transition: border-color var(--dur-micro) var(--ease-standard);
+}
+
+.git-commit-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  align-self: flex-start;
+}
+
+.git-loading {
+  padding: var(--sp-4);
+  color: var(--c-text-tertiary);
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+
+.git-discard-btn {
+  color: var(--c-red);
+}
+
+.git-discard-btn:hover {
+  color: var(--c-red);
+  background: color-mix(in srgb, var(--c-red) 15%, transparent);
+}
+
+.git-log-sha {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-accent);
+  width: 3.75rem;
+  flex-shrink: 0;
+}
+
+.git-log-sha a {
+  color: var(--c-accent);
+  text-decoration: none;
+}
+
+.git-log-sha a:hover {
+  text-decoration: underline;
+}
+
+.git-log-msg {
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.git-branch-current {
+  background: var(--c-bg-tertiary);
+}
+
+.git-branch-create-row {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  margin-block-end: var(--sp-2);
+}
+
+:where(.git-branch-create-row) .tool-form-input {
+  flex: 1;
+}
+
+/* Git button dot in the chat toolbar (git-badge.ts), shown when a repo is dirty or ahead. Amber
+ * is modified, as `.git-st-*` and VS Code's gitDecoration; the STATE ink, never --c-warning.
+ * While the Git button sits in the More menu (12-chat.css), More carries the dot and so does
+ * the menu's Git row (toolbar-more.ts). */
+.git-badge,
+.chat-toolbar:has(.git-badge:not(.hidden)) > .toolbar-more::before {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--c-yellow);
+  pointer-events: none;
+}
+
+.chat-toolbar:has(.git-badge:not(.hidden)) > .toolbar-more::before {
+  content: "";
+}
+
+/* The row's glyph box is the toolbar button's glyph without its padding, so the dot moves out
+ * to the glyph's corner. */
+.tab-context-icon > .git-badge {
+  top: -0.125rem;
+  right: -0.125rem;
+}
+
+/* THE CAP IS ON THE INNER TEXT ELEMENT, NOT ON THIS BOX: this bar draws chrome, and
+   `overflow` clips at the PADDING box, so a cap here paints a cut line into the padding
+   band. This element declares no block-size and does not clip; it owns the inherited
+   text properties. `RollingOutput.append` (modals.ts) must wrap its text in
+   `.rolling-output-text` or nothing is capped. */
+.rolling-output {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-2);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  margin: var(--sp-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  line-height: 1.5;
+  position: relative;
+}
+
+/* `-webkit-line-clamp`, not `max-block-size: 4lh`: it clips at the Nth LINE BOX, so a
+   raised line (emoji, CJK) cannot produce a partial line. `min-block-size` reserves the
+   4 lines so the bar does not grow as output arrives. */
+.rolling-output-text {
+  min-block-size: 4lh;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rolling-output:hover {
+  color: var(--c-text-secondary);
+}
+
+.output-expand-hint {
+  position: absolute;
+  top: var(--sp-1);
+  right: var(--sp-1);
+  color: var(--c-text-primary);
+}
+
+/* The permission ask is a .dock-card (26-dock.css); these rules style its CONTENTS. */
+
+.approval-body strong {
+  color: var(--c-yellow);
+}
+
+.approval-id {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-sm);
+  font-family: var(--font-mono);
+  margin-block-start: var(--sp-1);
+}
+
+.approval-input {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  margin-block: var(--sp-2) 0;
+  max-height: 9rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-omitted {
+  display: block;
+  color: var(--c-text-tertiary);
+  font-style: italic;
+  margin-block: var(--sp-1);
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-3);
+}
+
+/* Pointer to the workspace relaxation (permission.ts buildPolicyPointer).
+   Tertiary and below the answer row on purpose: it navigates to Settings and
+   grants nothing, so it must not read as a third way to answer the ask. */
+.approval-policy-pointer {
+  margin-block-start: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.approval-policy-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--c-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.approval-policy-link:hover {
+  color: var(--c-accent-hover);
+}
+
+.confirm-allow {
+  border-color: var(--c-green);
+  color: var(--c-green);
+}
+
+.confirm-allow:hover {
+  background: color-mix(in srgb, var(--c-green) 15%, transparent);
+}
+
+/* The pattern chooser an always option opens on the permission card
+   (permission.ts toggleAlwaysChooser). In flow below the answer row, never an
+   overlay: it is part of the decision, not a gesture-summoned surface. */
+.always-choice-slot:empty {
+  display: none;
+}
+
+.always-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-block-start: var(--sp-2);
+}
+
+.always-choice-title {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.always-choice-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-block-size: var(--row-tap);
+  text-align: start;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  font-size: var(--fs-xs);
+  color: var(--c-text-primary);
+  cursor: pointer;
+}
+
+.always-choice-option code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.always-choice-covers {
+  margin-inline-start: auto;
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+@media (any-hover: hover) {
+  .always-choice-option:hover {
+    background-image: var(--layer-hover);
+  }
+}
+
+.always-choice-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* The note standing in for an always answer when kiro-cli says a saved rule could
+   never match (permission.ts buildAlwaysAllowNote), in the register of
+   .approval-policy-pointer: a statement about the policy, not a third way to
+   answer the ask. A disabled button here would be a control that does nothing. */
+.always-allow-unavailable {
+  width: 100%;
+  margin-block-start: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.chip-mode {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  padding: 1px var(--sp-1);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chip-rule-allow .chip-mode {
+  color: var(--c-green);
+  background: color-mix(in oklch, var(--c-green) 15%, transparent);
+}
+
+.chip-rule-deny .chip-mode {
+  color: var(--c-red);
+  background: color-mix(in oklch, var(--c-red) 15%, transparent);
+}
+
+.chip-rule-deny {
+  border-color: color-mix(in oklch, var(--c-red) 40%, var(--c-border));
+}
+
+.section-subtitle {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-text-primary);
+  margin-block: var(--sp-2) var(--sp-1);
+}
+
+/* MCP elicitation form: a .dock-card (26-dock.css), so only its FIELD styling is here. */
+
+.elicitation-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-block-end: var(--sp-3);
+}
+
+.elicitation-body strong {
+  color: var(--c-accent);
+  font-size: var(--fs-md);
+}
+
+.elicitation-origin {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.elicitation-origin-server {
+  color: var(--c-text-secondary);
+  font-weight: var(--fw-medium);
+}
+
+.elicitation-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.elicitation-link-host {
+  font-weight: 600;
+  color: var(--c-text-primary);
+}
+
+.elicitation-link-href {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.elicitation-url {
+  align-self: flex-start;
+  margin-block-start: var(--sp-1);
+  text-decoration: none;
+}
+
+.elicitation-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.elicitation-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.elicitation-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-text-secondary);
+}
+
+.elicitation-hint {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.elicitation-input {
+  min-block-size: var(--field-h);
+  padding: var(--sp-2);
+  background: var(--c-bg-primary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font: inherit;
+}
+
+.elicitation-input:focus-visible {
+  outline: none;
+  border-color: var(--c-accent);
+}
+
+.elicitation-input.elicitation-invalid {
+  border-color: var(--c-red);
+}
+
+/* A multi-select's fieldset reads as one field; its red edge mirrors the input's. */
+.elicitation-choices {
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  min-inline-size: 0;
+}
+
+.elicitation-choices.elicitation-invalid {
+  border-color: var(--c-red);
+}
+
+.elicitation-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--c-text-primary);
+}
+
+.elicitation-checkbox {
+  align-self: flex-start;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+}
+
+.elicitation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-4);
+}
+
+/* Tool row enable/disable switch + template state (toolbelt). This IS the
+   `.tool-toggle` the name belongs to — a switch on a Settings row, unrelated to
+   the transcript's disclosure chevron (`.tool-disclosure`, above). */
+.tool-toggle {
+  flex: none;
+}
+
+.tool-state-off {
+  background: var(--c-text-tertiary);
+  opacity: 0.55;
+}
+
+/* A chip rides INLINE with the name, so a badged row measures what a chipless one
+   does; `wrap` breaks name plus chips at a narrow width rather than crushing the
+   ellipsis. Centred, as the row centres its runs (15-input.css): a baseline group
+   would centre the union of the name's and the chips' boxes instead of the name. */
+.tool-name-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 1;
+}
+
+/* A row whose name wraps its chips onto a second line keeps the air a one-line row
+   has on touch, where the 44px floor centres a 24px action 10px from each edge. */
+.list-row:has(> .tool-name-wrap) {
+  padding-block: max(var(--sp-1), calc(var(--tap-gap-sm) / 2));
+}
+
+/* A chip's label is a run of its row, lowered as the row's runs are (15-input.css) so
+   its baseline meets the name's. The margins cancel, so the wrap's line keeps its height. */
+.tool-name-wrap .tool-source-chip {
+  margin-block: calc((var(--row-cap) - 1cap) / 2) calc((1cap - var(--row-cap)) / 2);
+}
+
+/* The wrap owns the flex slot, so the name inside it needs no share of the
+   row (its own flex: 1 is for the wrap-less rows). */
+.tool-name-wrap > .list-row-name {
+  flex: initial;
+  max-width: 100%;
+}
+
+/* The full width is what breaks the failure text onto its own line inside the
+   wrapping name row, so it starts at the name's inline edge; `anywhere` breaks a
+   path-shaped token that offers no break of its own. */
+.tool-row-error {
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Catalog freshness line under the Tools action bar. The error suffix
+   marks a failed refresh whose last good catalog still stands. */
+[id="tool-catalog-meta"] {
+  margin: 0.35rem 0 0;
+}
+
+.catalog-meta-error {
+  color: var(--c-warning);
+}
+
+/* Agent question (kiro-cli _kiro/userInput), a .dock-card. ONLY THE OPTION CARDS are
+   here; the card's own regions are the dock's (26-dock.css). */
+
+.user-input-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.user-input-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+
+  /* A one-line option on the touch floor sits on the box's centre, not its top. */
+  justify-content: center;
+  gap: var(--sp-1);
+  /* The option is its own target, so it takes the hit floor. */
+  min-block-size: var(--row-tap-sm);
+  padding: var(--sp-2) var(--sp-3);
+  text-align: start;
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  color: var(--c-text-primary);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-standard),
+    background var(--dur-micro) var(--ease-standard);
+}
+
+.user-input-option:hover {
+  border-color: color-mix(in srgb, var(--c-accent) 55%, var(--c-border));
+  background: color-mix(in srgb, var(--c-accent) 6%, var(--c-bg-primary));
+}
+
+.user-input-option:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* The 11px badge sits on the title's baseline: centred boxes of two sizes do not share one. */
+.user-input-option-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.user-input-option-title {
+  font-weight: var(--fw-medium);
+}
+
+/* THE BADGE WEARS THE CARD'S HUE (the blocked-ask yellow, 26-dock.css), not the
+   accent; its contrast is checked with `css-contrast.py pair`. Its chip SHAPE stays. */
+.user-input-recommended {
+  padding-inline: 0.4rem;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--c-yellow);
+  background: color-mix(in srgb, var(--c-yellow) 14%, transparent);
+}
+
+.user-input-option-desc {
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+.user-input-option-more {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.user-input-sub-label {
+  font-weight: var(--fw-medium);
+  color: var(--c-text-secondary);
+}
+
+/* The row is the sub-option's target, so its checkbox drops the expander (61-mcp-tools.css),
+   which reached the next row's box. */
+.user-input-sub-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  min-block-size: var(--row-tap-sm);
+  column-gap: var(--sp-2);
+  align-items: start;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+
+.user-input-sub-option:hover {
+  background: color-mix(in srgb, var(--c-accent) 6%, transparent);
+}
+
+.user-input-sub-option > input[type="checkbox"]::after {
+  content: none;
+}
+
+.user-input-sub-option .user-input-option-desc {
+  grid-column: 2;
+}
+
+/* AN OPTION'S TEXT BREAKS ANYWHERE: the server passes one unbroken token of up to 512 bytes
+   (`internal/translate/display_text.go`), and the options region hides inline overflow. */
+:is(
+  .user-input-option-title,
+  .user-input-option-desc,
+  .user-input-option-more,
+  .user-input-sub-label
+) {
+  overflow-wrap: anywhere;
+}
+
+/* The question head, the answer box and the button row are the SHARED ask card's
+   (`.dock-ask-*`, 26-dock.css, built by `dock-ask.ts`). */
+
+/* A Kiro reviewer review (code-review-card.ts): on its tool card, under its notice row and in Git > Reviews. */
+.code-review {
+  padding: var(--sp-2) 0.75rem;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+.tool-call > .code-review {
+  padding-inline-start: calc(0.75rem + var(--tool-chev-box) + var(--sp-2));
+}
+
+.code-review-notice {
+  margin: var(--sp-4) 0;
+
+  & > .boundary {
+    margin: 0 0 var(--sp-2);
+  }
+
+  & > .code-review {
+    background: var(--c-bg-secondary);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r);
+  }
+}
+
+.code-review-findings {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.code-review-finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.code-review-loc {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-accent);
+  font-family: var(--font-mono);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: color var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    color: var(--c-text-primary);
+  }
+}
+
+.code-review-finding-title {
+  margin-block-start: var(--sp-1);
+  color: var(--c-text-primary);
+}
+
+.code-review-text {
+  margin: var(--sp-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.code-review-blocking {
+  color: var(--c-red);
+}

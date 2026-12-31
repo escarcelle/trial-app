@@ -1,0 +1,168 @@
+/* ==========================================================================
+   Login Modal
+   ========================================================================== */
+
+/* The modal shell (.modal-overlay backdrop + .modal-card panel + its entry
+   animation) moved onto the createModal native <dialog>: see the Modal section
+   of 04-uip-skin.css (.uip-modal / .uip-modal-dialog). Only the login-specific
+   content skin (logo, subtitle, actions, SSO form, status) and the shared
+   header-row / title used by every modal remain here. */
+
+.modal-logo {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--c-accent);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+}
+
+/* 3:5 is the #vk-logo symbol's viewBox. */
+.modal-logo-icon {
+  flex-shrink: 0;
+  block-size: 1.5em;
+  aspect-ratio: 3 / 5;
+}
+
+.modal-subtitle {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-sm);
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.modal-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--c-text-primary);
+  font-size: var(--fs-md);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+    border-color: var(--c-text-tertiary);
+  }
+}
+
+/* A one-line action (Connect) is a button standing alone, the toolbar's height; a choice with
+   its providers under its name is a row of the list. */
+.modal-btn:not(:has(> .modal-btn-sub)) {
+  min-block-size: var(--btn-h);
+  padding-block: 0;
+  justify-content: center;
+}
+
+.modal-btn-sub {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.modal-btn-accent {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+  align-items: center;
+
+  /* Border and ink carry the accent; the hover is the ordinary wash. */
+  &:hover {
+    background: var(--c-hover);
+  }
+}
+
+.modal-btn-danger {
+  border-color: var(--c-red);
+  color: var(--c-red);
+
+  &:hover {
+    background: color-mix(in srgb, var(--c-red) 15%, transparent);
+  }
+}
+
+[id="modal-sso-form"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-2);
+}
+
+.modal-input {
+  min-block-size: var(--field-h);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--c-bg-primary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+  font-family: var(--font-sans);
+}
+
+.modal-status {
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  min-height: 1.2em;
+}
+
+.modal-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-title {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-primary);
+}
+
+/* Every `data-tab-view` element belongs in this group, and a view left out of
+   it does not merely lose the fade: it becomes a `flex: 0 1 auto` item of the
+   #chat-area column, so its height comes from its content. That is fatal for
+   any view whose inner scroller is `flex-basis: 0` (the run view, the file
+   browser), because a basis of 0 contributes nothing to the parent's intrinsic
+   height and the whole view collapses to its padding. #run-view shipped that
+   way and rendered as a 32px strip at the top of the page with its body
+   overflowing out of the clipped scroller. */
+[id="chat-view"],
+[id="settings-view"],
+[id="git-view"],
+[id="editor-view"],
+[id="files-view"],
+[id="web-view"],
+[id="history-view"],
+[id="run-view"],
+[id="subagent-view"],
+[id="spec-view"],
+[id="docs-view"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  opacity: 1;
+  transition: opacity var(--dur-standard);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* #files-view, #editor-view, #web-view and #run-view are deliberately absent: each pins an
+   inner element as its scroller and keeps a toolbar or bar pinned outside it. */
+[id="settings-view"],
+[id="git-view"],
+[id="history-view"],
+[id="docs-view"] {
+  overflow-y: auto;
+}
