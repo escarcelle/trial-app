@@ -1,0 +1,247 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/storetest"
+	"github.com/cplieger/manade/internal/serving"
+)
+
+func open(t *testing.T, dir string) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), dir, Options{Build: "test", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return s
+}
+
+func newStore(t *testing.T) *Store {
+	t.Helper()
+	s := open(t, t.TempDir())
+	t.Cleanup(func() { mustClose(t, s) })
+	return s
+}
+
+func mustClose(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+// history runs fn in one save over the history.
+func history(t *testing.T, s *Store, fn func(h *HistoryTx) error) {
+	t.Helper()
+	if err := s.UpdateHistory(t.Context(), fn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// count answers the rows of table.
+func count(t *testing.T, s *Store, table string) (n int) {
+	t.Helper()
+	if err := s.read(t.Context(), func(t tx) error {
+		return t.QueryRowContext(t.ctx, "select count(*) from "+table).Scan(&n)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+var at = time.UnixMilli(1_766_800_000_123).UTC()
+
+// full puts a row in every table, with a value in every column.
+func full(t *testing.T, s *Store) {
+	t.Helper()
+	code := 1
+	use := &Usage{CPUMS: 10, RanMS: 20, PeakMemory: 30}
+	history(t, s, func(h *HistoryTx) error {
+		return errors.Join(
+			h.PutRun(&Run{
+				ID: 7, RunID: 8, Scope: "acme/app", Repository: "acme/app", WorkflowRef: "ci.yaml", Job: "test", Event: "push", Profile: "small",
+				Host: "nas", Runner: "r-7", Result: "failed", ResultText: "Failed", Exit: "failed", ExitCode: &code, WaitReason: "no_capacity",
+				WaitMS: 5, DurationMS: 6, QueuedAt: at, AssignedAt: at, StartedAt: at, FinishedAt: at, ExitedAt: at, EndedAt: at, SeenAt: at, Usage: use,
+			}),
+			h.PutBlob(7, &Blob{StoredAt: at, Log: "log", Diag: []byte("tar")}),
+			h.PutExit(&Exit{Runner: "r-8", Host: "nas", At: at, Reason: "failed", Code: &code, Usage: use, Log: "log", Diag: []byte("tar")}),
+			h.PutHostEvent(&HostEvent{At: at, Host: "nas", Kind: HostEventState, State: "ready", Detail: "d", Outcome: "o", Instance: "i", Profile: "p", Image: "m", Digest: "s", Count: 2}),
+			h.PutProbe(&Probe{At: at, Host: "nas", Instance: "i", Unproven: "u", Failure: "f", Checks: []ProbeCheck{{Name: "dns"}}, Dropped: 1, Proven: true}),
+			h.PutHostSeen("nas", &HostSeen{Instance: "i"}),
+		)
+	})
+	if err := s.UpdateEnrol(t.Context(), func(e *EnrolTx) error {
+		j := &Join{Name: "nas", CreatedAt: at, ExpiresAt: at, UsedAt: at}
+		return errors.Join(
+			e.PutCA(&CA{CreatedAt: at, SealedKey: "sealed", Cert: []byte("der")}),
+			e.PutJoin([]byte("hash"), j),
+			e.PutPin(&Pin{Name: "nas", EnrolledAt: at, LastPresented: at, Key: []byte("key")}),
+			e.JournalEnrolled(j, true),
+		)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(
+		serve(t, s, 11, 12),
+		s.PutCredential(t.Context(), &Credential{Key: "key", Name: "my App", Kind: CredentialApp, Binding: 1, Sealed: "sealed", Problem: "p"}),
+		saved(s.SaveReading(t.Context(), &Account{ID: 1, Name: "alice", Credential: "key", Binding: 1, Installation: 5, Missing: []string{"actions:read"}, ReadAt: at}, []serving.Repository{{ID: 11, Name: "app", Private: true}, {ID: 12, Name: "web", Private: true}})),
+		serve(t, s, 11), // the other one leaves
+		s.Settle(t.Context(), []serving.Out{{Profile: "default", Repository: 12, Account: 1}}, nil, at),
+		s.NoteReached(t.Context(), "key", 1, "p", []Account{{ID: 3, Name: "acme", Organization: true, Missing: []string{"actions:read"}, Problem: "installation_suspended"}}),
+		s.RecordRoute(t.Context(), &Route{Repo: "repo/11", Variable: "MANADE_RUNNER", Value: "small", WrittenAt: at}),
+		s.RecordScaleSets(t.Context(), []ScaleSet{{Scope: "repo/11", Profile: "small", ID: 3, EnsuredAt: at}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheTablesAndWhatABackupHolds(t *testing.T) {
+	s := newStore(t)
+	storetest.Rules(t, part)
+	storetest.Schema(t, s.db, "testdata/schema.sql")
+	storetest.Queries(t, s.db, ".")
+	full(t, s)
+	// No setting here has a secret, and the library keeps its table all the same.
+	if err := s.save(t.Context(), func(t tx) error {
+		_, err := t.ExecContext(t.ctx, `insert into settings_secrets(section, name, binding, text, at) values('hosts', 'none', 1, 'sealed', 1)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Backup(t, s.db, "testdata/backup.txt")
+}
+
+// The tables that grow with every job are never walked through to find a row.
+func TestTheRunsAreFoundByAnIndex(t *testing.T) {
+	s := newStore(t)
+	for _, q := range []struct {
+		table, query string
+		args         []any
+	}{
+		{"runs", `select ` + runColumns + ` from runs where runner = ? and runner <> ''`, []any{"r"}},
+		{"runs", `select ` + runColumns + ` from runs where host = ? and runner <> '' and exit = '' order by runner`, []any{"nas"}},
+		{"host_events", `select id from host_events where host = ? and happened_at >= ? order by happened_at, id`, []any{"nas", 1}},
+		{"probes", `select id from probes where host = ? order by ended_at desc, id desc`, []any{"nas"}},
+	} {
+		storetest.NoScan(t, s.db, q.table, q.query, q.args...)
+	}
+	// All of an index that holds the open ones alone.
+	var id, parent, unused int
+	var plan string
+	if err := s.read(t.Context(), func(t tx) error {
+		return t.QueryRowContext(t.ctx, `explain query plan select `+runColumns+unfinished).Scan(&id, &parent, &unused, &plan)
+	}); err != nil || !strings.HasSuffix(plan, "USING INDEX runs_unfinished") {
+		t.Errorf("the open runs are read by %q, %v", plan, err)
+	}
+}
+
+func TestAStoreIsMadeOnceAndHeldByOne(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	full(t, s)
+	if _, err := Open(t.Context(), dir, Options{}); !errors.Is(err, sqlitestore.ErrLocked) {
+		t.Errorf("a second holder = %v, want ErrLocked", err)
+	}
+	mustClose(t, s)
+	if err := s.RecordRoute(t.Context(), &Route{Repo: "repo/11"}); !errors.Is(err, ErrClosed) {
+		t.Errorf("a save after Close = %v, want ErrClosed", err)
+	}
+	if n := failed(t, s); n != 0 {
+		t.Errorf("a save after Close counts as %d failures of the disk, want none", n)
+	}
+	again := open(t, dir)
+	defer mustClose(t, again)
+	if n := count(t, again, "runs"); n != 1 {
+		t.Errorf("%d runs after a new start, want the one saved", n)
+	}
+}
+
+// A store whose file is gone was lost, and is never taken for a first start,
+// as long as anything of it or a backup is there.
+func TestALostStoreIsNoFirstStart(t *testing.T) {
+	dir := t.TempDir()
+	lost := func(when string) {
+		t.Helper()
+		if _, err := Open(t.Context(), dir, Options{}); !errors.Is(err, sqlitestore.ErrMissing) {
+			t.Errorf("%s: Open = %v, want ErrMissing", when, err)
+		}
+	}
+	mustClose(t, open(t, dir))
+	if err := os.Remove(filepath.Join(dir, Folder, file+".db")); err != nil {
+		t.Fatal(err)
+	}
+	lost("the file alone gone")
+	if err := errors.Join(os.RemoveAll(filepath.Join(dir, Folder)), os.Mkdir(filepath.Join(dir, backups), 0o700), os.WriteFile(filepath.Join(dir, backups, "manade-1.db"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	lost("a backup there")
+	// A person has chosen another folder for them, so none is here.
+	if err := os.Rename(filepath.Join(dir, backups, "manade-1.db"), filepath.Join(dir, backups, "elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	lost("the backups in another folder")
+	if err := errors.Join(os.Remove(filepath.Join(dir, backups, "elsewhere")), os.Mkdir(filepath.Join(dir, backups, "lost+found"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	mustClose(t, open(t, dir))
+}
+
+func TestWriteHealth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newStore(t)
+		save := func(ctx context.Context) error { return s.RecordRoute(ctx, &Route{Repo: "repo/11", WrittenAt: at}) }
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := save(gone); err == nil || failed(t, s) != 0 {
+			t.Errorf("a save whose caller left = %v with %d failures, want an error that counts as none", err, failed(t, s))
+		}
+		undo := storetest.RefuseSaves(t, s.db, sqlitestore.ErrFull)
+		if err := save(t.Context()); !errors.Is(err, sqlitestore.ErrFull) || failed(t, s) != 1 || !s.Healthy() {
+			t.Errorf("a full disk = %v, %d failures, healthy %v; want one failure that is no fault yet", err, failed(t, s), s.Healthy())
+		}
+		time.Sleep(2 * time.Minute)
+		if s.Healthy() {
+			t.Error("healthy after two minutes on a full disk")
+		}
+		undo()
+		if err := save(t.Context()); err != nil || !s.Healthy() || failed(t, s) != 1 {
+			t.Errorf("a save after the fault = %v, healthy %v, %d failures", err, s.Healthy(), failed(t, s))
+		}
+	})
+}
+
+// failed counts the saves that the disk has refused.
+func failed(t *testing.T, s *Store) (n uint64) {
+	t.Helper()
+	files, err := s.Files(context.WithoutCancel(t.Context()))
+	if err != nil && !errors.Is(err, ErrClosed) {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		n += f.Failed
+	}
+	return n
+}
+
+func TestASaveNobodyKnowsOfStopsTheStore(t *testing.T) {
+	s := open(t, t.TempDir())
+	defer func() { _ = s.Close() }()
+	storetest.LoseTrack(t, s.db, storetest.Lost)
+	if err := s.RecordRoute(t.Context(), &Route{Repo: "repo/11", WrittenAt: at}); !errors.Is(err, sqlitestore.ErrUnknown) {
+		t.Errorf("the save = %v, want ErrUnknown", err)
+	}
+	select {
+	case <-s.Stopped():
+	case <-time.After(5 * time.Second):
+		t.Error("the store did not stop")
+	}
+}

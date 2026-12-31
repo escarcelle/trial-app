@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/manade/internal/store"
+)
+
+// another leaves a store under dataDir whose file went through steps, which
+// are not this build's.
+func another(t *testing.T, dataDir string, steps ...sqlitestore.Step) {
+	t.Helper()
+	set, err := sqlitestore.Create(t.Context(), sqlitestore.Config{
+		Dir: filepath.Join(dataDir, store.Folder), Version: "v9.0.0",
+		Files: []sqlitestore.File{{Name: "manade", Parts: []sqlitestore.Part{{Name: "manade", Steps: steps}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var outageOpsRe = regexp.MustCompile(`msg=store.files.open_failed .*\bops=(\S+)`)
+
+// A store file that cannot open holds the control plane in its outage:
+// /healthz answers 503 with the class's reason alone, and with the
+// shutdown's beside it through a stop, /readyz answers 503, the log names
+// the file, its class and its error, the file is left as it was, and a stop
+// exits 0 with the lock released.
+func TestControlPlaneHoldsItsStoresOutage(t *testing.T) {
+	step := func(n int) sqlitestore.Step {
+		return sqlitestore.Step{SQL: fmt.Sprintf("create table t%d(id integer primary key) strict", n)}
+	}
+	for _, tc := range []struct {
+		name, reason string
+		write        func(t *testing.T, dir string)
+	}{
+		{"newer", "written by a newer version of manade", func(t *testing.T, dir string) { another(t, dir, step(1), step(2)) }},
+		{"of other tables", "the log says why", func(t *testing.T, dir string) { another(t, dir, step(1)) }},
+		{"damaged", "its file is damaged", func(t *testing.T, dir string) {
+			another(t, dir, step(1))
+			if err := os.WriteFile(filepath.Join(dir, store.Folder, "manade.db"), bytes.Repeat([]byte{0x5a}, 16<<10), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, store.Folder, "manade.db")
+			tc.write(t, dir)
+			before := snapshotPath(t, path)
+			t.Setenv("DATA_DIR", dir)
+			t.Setenv("OPS_LISTEN_ADDR", "127.0.0.1:0")
+			useSocket(t)
+			draining, release := make(chan struct{}), make(chan struct{})
+			old := drainHook
+			drainHook = func() {
+				close(draining)
+				<-release
+			}
+			t.Cleanup(func() { drainHook = old })
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			out := &syncBuffer{}
+			code := make(chan int, 1)
+			go func() { code <- serveControlPlane(ctx, out) }()
+			waitFor(t, "the store's outage", out, "store.files.open_failed")
+			m := outageOpsRe.FindStringSubmatch(out.String())
+			if m == nil {
+				t.Fatalf("the outage line names no ops address; log:\n%s", out.String())
+			}
+			for _, attr := range []string{"folder=" + filepath.Join(dir, store.Folder), "error="} {
+				if !strings.Contains(out.String(), attr) {
+					t.Errorf("the outage line lacks %q; log:\n%s", attr, out.String())
+				}
+			}
+			status, body := get(t, "http://"+m[1]+"/healthz")
+			if status != http.StatusServiceUnavailable || !strings.Contains(body, tc.reason) || strings.Contains(body, "is starting") {
+				t.Errorf("/healthz = %d %s, want 503 with %q alone", status, body, tc.reason)
+			}
+			if status, body := get(t, "http://"+m[1]+"/readyz"); status != http.StatusServiceUnavailable || !strings.Contains(body, "the store cannot open") {
+				t.Errorf("/readyz = %d %s, want 503 naming the store", status, body)
+			}
+			if _, body := get(t, "http://"+m[1]+"/metrics"); !strings.Contains(body, "manade_booting 1\n") {
+				t.Errorf("/metrics does not read booting:\n%s", body)
+			}
+			cancel()
+			select {
+			case <-draining:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("the stop never read draining; log:\n%s", out.String())
+			}
+			status, body = get(t, "http://"+m[1]+"/healthz")
+			close(release)
+			if status != http.StatusServiceUnavailable || !strings.Contains(body, "the control plane is shutting down") || !strings.Contains(body, tc.reason) {
+				t.Errorf("/healthz through the stop = %d %s, want 503 naming the shutdown and %q", status, body, tc.reason)
+			}
+			if c := <-code; c != 0 {
+				t.Errorf("serveControlPlane = %d, want 0; log:\n%s", c, out.String())
+			}
+			if after := snapshotPath(t, path); !bytes.Equal(after, before) {
+				t.Errorf("the outage changed the file: %d bytes, was %d", len(after), len(before))
+			}
+			if _, err := openStoreAt(dir); err == nil || errors.Is(err, sqlitestore.ErrLocked) {
+				t.Errorf("opening after the stop = %v, want the outage's error and no lock held", err)
+			}
+		})
+	}
+}
+
+// snapshotPath answers the file's bytes, or nil for a directory.
+func snapshotPath(t *testing.T, path string) []byte {
+	t.Helper()
+	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func get(t *testing.T, url string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var b bytes.Buffer
+	if _, err := b.ReadFrom(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, b.String()
+}
+
+// A store that no longer knows whether a save is on the disk ends the control
+// plane with a failure, so that Docker starts it again.
+func TestControlPlaneEndsWithItsStore(t *testing.T) {
+	for name, seam := range map[string]*func(*store.Store) <-chan struct{}{"its own file": &stopped, "the people's": &peopleStopped} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DATA_DIR", t.TempDir())
+			t.Setenv("OPS_LISTEN_ADDR", "127.0.0.1:0")
+			useSocket(t)
+			end, old := make(chan struct{}), *seam
+			*seam = func(*store.Store) <-chan struct{} { return end }
+			t.Cleanup(func() { *seam = old })
+			out := &syncBuffer{}
+			code := make(chan int, 1)
+			go func() { code <- serveControlPlane(t.Context(), out) }()
+			waitFor(t, "the control plane", out, "controlplane.service.ready")
+			close(end)
+			select {
+			case c := <-code:
+				if c != 1 || !strings.Contains(out.String(), "nobody knows whether the last save is on the disk") {
+					t.Errorf("serveControlPlane = %d, want 1 and the reason; log:\n%s", c, out.String())
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatalf("the control plane went on; log:\n%s", out.String())
+			}
+		})
+	}
+}
