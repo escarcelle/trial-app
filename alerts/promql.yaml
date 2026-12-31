@@ -1,0 +1,113 @@
+# Recommended PromQL alert rules for plex-language-sync, for a Prometheus,
+# Mimir or vmalert ruler. They need METRICS_LISTEN_ADDR set and a scrape job
+# named plex-language-sync. Load this or alerts/logql.yaml, not both, or each
+# fault pages twice. PlexLanguageSyncErrorLog is only there, and
+# PlexLanguageSyncDown and PlexLanguageSyncWebSocketDown, only here, cover its
+# causes. There it covers a restart loop and a WebSocket that will not
+# reconnect. A clean stop logs nothing, so there only the two Stalled deadmans
+# notice it. The deep scan alert reads DEEP_SCAN_INTERVAL from the metrics, so
+# it needs no editing and stays silent with the scan off. Thresholds and
+# severity labels are starting points.
+groups:
+  - name: plex-language-sync
+    rules:
+      - alert: PlexLanguageSyncDown
+        expr: up{job="plex-language-sync"} == 0 or absent(up{job="plex-language-sync"})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync is not being scraped"
+          description: >
+            No successful scrape of plex-language-sync for 5m, or no scrape
+            target at all. Check that the container runs, METRICS_LISTEN_ADDR
+            is set and the scrape job is named plex-language-sync.
+      - alert: PlexLanguageSyncDeepScanStalled
+        expr: |
+          time() - plex_language_sync_deep_scan_last_success_timestamp_seconds
+            > 2 * plex_language_sync_deep_scan_interval_seconds + 7200
+          and plex_language_sync_deep_scan_interval_seconds > 0
+          and (
+            plex_language_sync_deep_scan_last_success_timestamp_seconds > 0
+            or time() - process_start_time_seconds
+              > 2 * plex_language_sync_deep_scan_interval_seconds + 7200
+          )
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "no complete plex-language-sync deep scan in two intervals"
+          description: >
+            No deep scan has covered its whole window for two scan intervals
+            plus 2h. Missed episodes then get no tracks. Read the `deep
+            analysis completed` lines with `complete=false`.
+      - alert: PlexLanguageSyncWebSocketDown
+        expr: plex_language_sync_websocket_connected == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync is not receiving Plex notifications"
+          description: >
+            The Plex WebSocket stream has been down for 10m, so no play or
+            library event is handled. Check that Plex is up and reachable and
+            that PLEX_TOKEN is still valid.
+      - alert: PlexLanguageSyncResolutionStalled
+        expr: plex_language_sync_user_resolution_stalled > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync is attributing no playback to any user"
+          description: >
+            No language choices are saved. Read the `cause` label. For
+            `sessions_unreadable`, check PLEX_TOKEN admin rights and the server.
+            For `all_clients_absent`, session matching is failing.
+      - alert: PlexLanguageSyncTokenRefreshStalled
+        expr: |
+          time() > plex_language_sync_token_refresh_deadline_timestamp_seconds + 900
+          and plex_language_sync_token_refresh_deadline_timestamp_seconds > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync cannot refresh its shared users' tokens"
+          description: >
+            plex.tv has not returned the shared users' tokens in 24h, so a
+            user shared since then, or one whose token changed, gets no
+            tracks set. Read the `failed to refresh shared user tokens`
+            lines, and check that plex.tv is reachable and PLEX_TOKEN is
+            still valid.
+      - alert: PlexLanguageSyncBackupLate
+        expr: plex_language_sync_condition{code="backup_late"} == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync has no backup of last night"
+          description: >
+            A nightly backup of what the app learned is two hours late. Read the
+            `backup.failed` line. The disk of /data may be full, or the
+            container user may not write to the folder.
+      - alert: PlexLanguageSyncStoreDamaged
+        expr: plex_language_sync_condition{code="store_damaged"} == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync's file in /data is damaged"
+          description: >
+            The nightly check found damage in the file with what the app learned.
+            Bring back a backup with `store restore`, and look at the disk. The
+            damaged file makes no new backup.
+      - alert: PlexLanguageSyncCacheSaveFailed
+        expr: increase(plex_language_sync_cache_save_failures_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync could not save or read a choice"
+          description: >
+            A save to /data or a read from it failed in the last hour, so a
+            choice may be missing. Read the `cache save failed` or `cache read
+            failed` line. The disk may be full or failing.

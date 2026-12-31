@@ -1,12 +1,113 @@
-# For Loki's ruler. The threshold is a starting point.
+# Recommended LogQL alert rules for plex-language-sync, for Loki's ruler over
+# the container's logs, with LOG_LEVEL at info or debug for the INFO lines they
+# read. Load this or alerts/promql.yaml, not both. PlexLanguageSyncErrorLog is
+# only here, and PlexLanguageSyncDown and PlexLanguageSyncWebSocketDown, only
+# there, cover its causes. Here it covers a restart loop and a WebSocket that
+# will not reconnect. A clean stop logs nothing, so only the two Stalled
+# deadmans and the one of the nightly backup notice it. The deep scan deadman's 50h window fits the default 24h
+# DEEP_SCAN_INTERVAL: for another, set two intervals plus 2h, and with the scan
+# off, drop it. Thresholds and severity labels are starting points. Change the
+# container selector to your log collector's label, such as job or service.
 groups:
-  - name: trial-app
+  - name: plex-language-sync
     rules:
-      - alert: TrialAppFailed
-        expr: sum by (container) (count_over_time({container="trial-app"} |= "level=ERROR" [5m])) > 0
+      - alert: PlexLanguageSyncDeepScanStalled
+        expr: |
+          absent_over_time({container="plex-language-sync"} |= `deep analysis completed` |= `complete=true` [50h])
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "no complete plex-language-sync deep scan in 50h"
+          description: >
+            No deep scan has covered its whole window in 50h, two scan
+            intervals plus 2h. Missed episodes then get no tracks. Rule out a
+            stopped container or log pipeline, then read the `deep analysis
+            completed` lines with `complete=false`.
+      - alert: PlexLanguageSyncTokenRefreshStalled
+        expr: |
+          absent_over_time({container="plex-language-sync"} |= `shared user tokens refreshed` [24h30m])
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync cannot refresh its shared users' tokens"
+          description: >
+            plex.tv has not returned the shared users' tokens in 24h30m, so a
+            user shared since then, or one whose token changed, gets no tracks
+            set. Rule out a stopped container or
+            log pipeline, then read the `failed to refresh shared user tokens`
+            lines.
+      - alert: PlexLanguageSyncErrorLog
+        expr: |
+          sum by (container) (count_over_time(
+            {container="plex-language-sync"} |= `level=ERROR` [15m]
+          )) >= 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync emitting repeated ERROR logs"
+          description: >
+            plex-language-sync logged 3 or more ERROR lines in 15m. The cause
+            is a bad setting, a store in /data that is damaged or does not open
+            or save, or a WebSocket that will not reconnect. Read the lines.
+      - alert: PlexLanguageSyncResolutionStalled
+        expr: |
+          sum by (container) (count_over_time(
+            {container="plex-language-sync"} |= `user resolution stalled` [6h]
+          )) > 0
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: trial-app reported an error
-          description: "{{ $labels.container }} wrote an ERROR line in the last five minutes."
+          summary: "plex-language-sync is attributing no playback to any user"
+          description: >
+            No language choices are saved. Read the `cause` field. For
+            `sessions_unreadable`, check PLEX_TOKEN admin rights and the server.
+            For `all_clients_absent`, session matching is failing. The alert
+            holds 6h and does not track recovery.
+      - alert: PlexLanguageSyncBackupLate
+        expr: |
+          sum by (container) (count_over_time(
+            {container="plex-language-sync"} |= `msg=backup.failed` [3h]
+          )) >= 9
+          or absent_over_time({container="plex-language-sync"} |= `msg=backup.made` [50h])
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync has no new backup"
+          description: >
+            The nightly backup of what the app learned has failed every 15
+            minutes for over two hours, or none was made in two nights. Read the
+            `backup.failed` line, or check that the container runs and its log
+            arrives.
+      - alert: PlexLanguageSyncStoreDamaged
+        expr: |
+          sum by (container) (count_over_time(
+            {container="plex-language-sync"} |= `msg=sqlitestore.damage.found` [26h]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync's file in /data is damaged"
+          description: >
+            The nightly check found damage in the file with what the app learned.
+            Bring back a backup with `store restore`, and look at the disk. The
+            damaged file makes no new backup.
+      - alert: PlexLanguageSyncCacheSaveFailed
+        expr: |
+          sum by (container) (count_over_time(
+            {container="plex-language-sync"} |~ `cache (save|read) failed` [1h]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "plex-language-sync could not save or read a choice"
+          description: >
+            A save to /data or a read from it failed in the last hour, so a
+            choice may be missing. Read the `cache save failed` or `cache read
+            failed` line. The disk may be full or failing.

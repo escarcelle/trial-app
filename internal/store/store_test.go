@@ -1,0 +1,530 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cplieger/go/core/slogx/capture"
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/go/sqlitestore/storecmd"
+	"github.com/cplieger/go/sqlitestore/storetest"
+	"github.com/cplieger/plex-language-sync/internal/streams"
+)
+
+func open(t *testing.T, folder string) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), folder, "test", Nightly{}, nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return s
+}
+
+func shut(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func server(t *testing.T, s *Store, machine string) *Learned {
+	t.Helper()
+	l, err := s.Server(t.Context(), machine)
+	if err != nil {
+		t.Fatalf("Server: %v", err)
+	}
+	return l
+}
+
+func pick(show string, season int, user, audio string, at int64) *Choice {
+	anchor := streams.Anchor{RatingKey: "2001", Season: 1, Index: 3, AudioID: 9001, SubtitleID: 9002}
+	return &Choice{
+		User: user, Show: show, Season: season,
+		Intent: *streams.NewIntent(streams.Pair{Audio: &streams.Stream{LanguageCode: audio}, Subtitle: &streams.Stream{LanguageCode: "eng"}}, anchor, at),
+	}
+}
+
+func save(t *testing.T, l *Learned, c *Choice, profile *streams.LanguageChoice) (learned bool) {
+	t.Helper()
+	learned, err := l.SaveChoice(t.Context(), c, profile)
+	if err != nil {
+		t.Fatalf("SaveChoice: %v", err)
+	}
+	return learned
+}
+
+func choices(t *testing.T, l *Learned, user, show string) []Choice {
+	t.Helper()
+	got, err := l.Choices(t.Context(), user, show)
+	if err != nil {
+		t.Fatalf("Choices: %v", err)
+	}
+	return got
+}
+
+func TestWhatWasLearnedIsThereAfterARestart(t *testing.T) {
+	logs := capture.Default(t)
+	folder := t.TempDir()
+	s := open(t, folder)
+	if got := logs.CountExact("store.created"); got != 1 {
+		t.Errorf("%d lines store.created at a first start, want 1", got)
+	}
+	l := server(t, s, "plex-a")
+	show := pick("1001", WholeShow, "1", "jpn", 1700000000)
+	if !save(t, l, show, &streams.LanguageChoice{Audio: "jpn", Subtitle: "eng"}) {
+		t.Error("a new pairing of languages is not told as learned")
+	}
+	if save(t, l, pick("1001", 0, "1", "fra", 1700000005), &streams.LanguageChoice{Audio: "jpn", Subtitle: "eng"}) {
+		t.Error("the same pairing is told as learned again")
+	}
+	left := streams.Applied{
+		Basis: streams.Basis{From: "2", Version: 1700000000, Source: streams.SourceHousehold},
+		At:    1700000100, PartID: 5001, AudioID: 9001, SubtitleUnknown: true,
+	}
+	if err := l.SaveApplied(t.Context(), "1", "2001", &left); err != nil {
+		t.Fatal(err)
+	}
+	shut(t, s)
+
+	s = open(t, folder)
+	defer shut(t, s)
+	if got := logs.CountExact("store.created"); got != 1 {
+		t.Errorf("%d lines store.created after a restart, want the one of the first start", got)
+	}
+	l = server(t, s, "plex-a")
+	got := choices(t, l, "1", "1001")
+	if len(got) != 2 || !reflect.DeepEqual(got[0], *show) || got[1].Season != 0 {
+		t.Errorf("choices = %+v, want %+v and the specials", got, *show)
+	}
+	if a, known, err := l.Applied(t.Context(), "1", "2001"); err != nil || !known || a != left {
+		t.Errorf("applied = %+v, %v, %v, want %+v", a, known, err, left)
+	}
+	if a, known, err := l.Applied(t.Context(), "2", "2001"); err != nil || known {
+		t.Errorf("another person has what was left for the first: %+v, %v, %v", a, known, err)
+	}
+	if sub, known, err := l.SubtitleFor(t.Context(), "1", "ja"); err != nil || !known || sub != "eng" {
+		t.Errorf("subtitle for Japanese = %q, %v, %v, want eng under every code of the language", sub, known, err)
+	}
+	if _, known, err := l.SubtitleFor(t.Context(), "2", "jpn"); err != nil || known {
+		t.Errorf("another person knows the pairing: %v, %v", known, err)
+	}
+}
+
+func TestANewPickTakesThePlaceOfTheOld(t *testing.T) {
+	s := open(t, t.TempDir())
+	defer shut(t, s)
+	l := server(t, s, "plex-a")
+	save(t, l, pick("1001", WholeShow, "1", "jpn", 100), nil)
+	save(t, l, pick("1001", WholeShow, "1", "eng", 200), nil)
+	save(t, l, pick("1001", WholeShow, "2", "fra", 150), nil)
+	save(t, l, pick("10011", WholeShow, "1", "deu", 300), nil)
+	if got := choices(t, l, "1", "1001"); len(got) != 1 || got[0].Intent.Audio.LanguageCode != "eng" || got[0].Intent.ObservedAt != 200 {
+		t.Errorf("choices = %+v, want the English one of 200 alone", got)
+	}
+	all, err := l.HouseholdChoices(t.Context(), "1001")
+	if err != nil || len(all) != 2 {
+		t.Errorf("household = %+v, %v, want one choice of each person", all, err)
+	}
+}
+
+func TestAnotherPlexServerStartsEmptyAndTheOldOneIsKept(t *testing.T) {
+	s := open(t, t.TempDir())
+	defer shut(t, s)
+	a := server(t, s, "plex-a")
+	save(t, a, pick("1001", WholeShow, "1", "jpn", 100), nil)
+	b := server(t, s, "plex-b")
+	if got := choices(t, b, "1", "1001"); len(got) != 0 {
+		t.Errorf("the new server knows %+v, want nothing: its show 1001 is another one", got)
+	}
+	save(t, b, pick("1001", WholeShow, "1", "eng", 200), nil)
+	if got := choices(t, server(t, s, "plex-a"), "1", "1001"); len(got) != 1 || got[0].Intent.Audio.LanguageCode != "jpn" {
+		t.Errorf("the old server knows %+v, want its own choice", got)
+	}
+}
+
+// Only an empty folder is a first start. Everything else would throw away what a
+// household has taught the app.
+func TestAMissingFileIsNoFirstStart(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, folder string){
+		"the file is gone and its log is there": func(t *testing.T, folder string) {
+			live := filepath.Join(folder, liveFolder)
+			if err := os.WriteFile(filepath.Join(live, fileName+".db-wal"), []byte("log"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(live, fileName+".db")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the live folder is gone and backups are there": func(t *testing.T, folder string) {
+			if err := os.RemoveAll(filepath.Join(folder, liveFolder)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(folder, backupFolder, "2026-12-28"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			folder := t.TempDir()
+			shut(t, open(t, folder))
+			change(t, folder)
+			s, err := Open(t.Context(), folder, "test", Nightly{}, nil)
+			if err == nil {
+				shut(t, s)
+				t.Fatal("Open made a new store, want a refusal")
+			}
+			if !errors.Is(err, sqlitestore.ErrMissing) || Fix(err) == "" {
+				t.Errorf("Open = %v with the fix %q, want ErrMissing and what to do", err, Fix(err))
+			}
+		})
+	}
+}
+
+// The way back a person has: the file is lost or damaged, the app refuses to
+// start, and the command that Fix names takes the last night's backup back.
+func TestABackupComesBackByTheCommand(t *testing.T) {
+	for name, lose := range map[string]func(live string) error{
+		"the folder is lost": os.RemoveAll,
+		"the file is damaged": func(live string) error {
+			return os.WriteFile(filepath.Join(live, fileName+".db"), []byte("no database"), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			folder := t.TempDir()
+			s := open(t, folder)
+			l := server(t, s, "plex")
+			choice := pick("show", 1, "ann", "jpn", 100)
+			save(t, l, choice, &streams.LanguageChoice{Audio: "jpn", Subtitle: "eng"})
+			left := streams.Applied{Basis: streams.Basis{Source: 1, Version: 2, From: "ann"}, PartID: 7, AudioID: 8, SubtitleID: 9, At: 100}
+			if err := l.SaveApplied(t.Context(), "ann", "2002", &left); err != nil {
+				t.Fatal(err)
+			}
+			made, err := s.backups.Run(t.Context(), backup.Nightly, "")
+			if err != nil || len(made) != 1 {
+				t.Fatalf("Run = %d backups, %v, want one", len(made), err)
+			}
+			shut(t, s)
+			if err := lose(filepath.Join(folder, liveFolder)); err != nil {
+				t.Fatal(err)
+			}
+			_, err = Open(t.Context(), folder, "test", Nightly{}, nil)
+			var out, wrong bytes.Buffer
+			if err == nil || !strings.Contains(Fix(err), app+" store backups") {
+				t.Fatalf("Open = %v with the fix %q, want a refusal and the command", err, Fix(err))
+			}
+			if code := storecmd.Run(t.Context(), Backups(folder, "test", Nightly{}, nil), []string{"check"}, &out, &wrong); code == 0 || !strings.Contains(out.String()+wrong.String(), "ake a backup back") {
+				t.Errorf("store check = %d: %s%s, want the way out", code, &out, &wrong)
+			}
+			if code := storecmd.Run(t.Context(), Backups(folder, "test", Nightly{}, nil), []string{"restore", made[0].Name, "--without-today=" + fileName}, &out, &wrong); code != 0 {
+				t.Fatalf("store restore = %d: %s%s", code, &out, &wrong)
+			}
+			s = open(t, folder)
+			defer shut(t, s)
+			l = server(t, s, "plex")
+			if got := choices(t, l, "ann", "show"); len(got) != 1 || !reflect.DeepEqual(got[0], *choice) {
+				t.Errorf("choices after the restore = %+v, want %+v", got, *choice)
+			}
+			if got, known, err := l.SubtitleFor(t.Context(), "ann", "jpn"); got != "eng" || !known || err != nil {
+				t.Errorf("habit after the restore = %q, %v, %v, want eng", got, known, err)
+			}
+			if got, known, err := l.Applied(t.Context(), "ann", "2002"); got != left || !known || err != nil {
+				t.Errorf("what the app left, after the restore = %+v, %v, %v, want %+v", got, known, err, left)
+			}
+		})
+	}
+}
+
+func TestTheBackupsGoWhereAFolderIsMounted(t *testing.T) {
+	folder, shares := t.TempDir(), t.TempDir()
+	n := Nightly{Shared: filepath.Join(shares, "backups"), Keep: 2}
+	if got, want := Backups(folder, "test", n, nil).Dir, filepath.Join(folder, "backups"); got != want {
+		t.Errorf("with nothing mounted the backups go to %s, want %s", got, want)
+	}
+	if err := os.Mkdir(n.Shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(n.Shared, "another-app-20261230T010000Z.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(t.Context(), folder, "test", n, nil)
+	if err != nil {
+		t.Fatalf("Open beside the backups of another app: %v", err)
+	}
+	made, err := s.backups.Run(t.Context(), backup.Nightly, "")
+	shut(t, s)
+	if err != nil || len(made) != 1 || !strings.HasPrefix(made[0].Name, "plex-language-sync-2") {
+		t.Fatalf("Run = %+v, %v, want one backup named after the app and its time", made, err)
+	}
+	if _, err := os.Stat(filepath.Join(n.Shared, made[0].Name)); err != nil {
+		t.Errorf("the backup is not in the mounted folder: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(folder, liveFolder)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), folder, "test", n, nil); !errors.Is(err, sqlitestore.ErrMissing) {
+		t.Errorf("Open with a lost store and its backup in the mounted folder = %v, want ErrMissing", err)
+	}
+}
+
+func TestTheNightlyBackupHasItsHourAndNumber(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		folder := t.TempDir()
+		s, err := Open(t.Context(), folder, "test", Nightly{Hour: 5, Keep: 2}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := server(t, s, "plex")
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); s.Nights(ctx) }()
+		for night := range int64(4) { // an unchanged store replaces its last backup
+			save(t, l, pick("show", 1, "ann", "jpn", 100+night), nil)
+			time.Sleep(24 * time.Hour)
+		}
+		stop()
+		<-done
+		shut(t, s)
+		made, err := os.ReadDir(filepath.Join(folder, backupFolder))
+		if err != nil || len(made) != 2 {
+			t.Fatalf("after four nights there are %d backups, %v, want 2", len(made), err)
+		}
+		for _, e := range made {
+			at, err := time.Parse(app+"-20060102T150405Z.db", e.Name())
+			if err != nil || at.Local().Hour() != 5 {
+				t.Errorf("a backup is named %s (%v), want one made at 5 by the local clock", e.Name(), err)
+			}
+		}
+	})
+}
+
+func isLate(t *testing.T, s *Store) bool {
+	t.Helper()
+	now, _, err := s.Conditions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(now, func(c health.Condition) bool { return c.Code == backup.CondLate })
+}
+
+// A code the library adds needs its line in Codes, and a page and a rule.
+func TestCodesAreAllThatTheLibraryHas(t *testing.T) {
+	if err := Codes.Validate(); err != nil {
+		t.Error(err)
+	}
+	got, want := Codes.Names(), append(sqlitestore.Conditions(), backup.Conditions()...)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("Codes has %v, the library %v", got, want)
+	}
+}
+
+// A file whose first page is damaged cannot say its size, and is the one that has
+// to be told.
+func TestAFileThatCannotBeReadIsToldAsDamaged(t *testing.T) {
+	folder := t.TempDir()
+	s := open(t, folder)
+	f, err := os.OpenFile(filepath.Join(folder, liveFolder, fileName+".db"), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteAt(make([]byte, 100), 0)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	save(t, server(t, s, "plex"), pick("show", 1, "ann", "jpn", 100), nil)
+	if _, err := s.db.State(t.Context()); err == nil || errors.Is(err, sqlitestore.ErrClosed) {
+		t.Fatalf("State = %v, want an error of the damaged page, or this test shows nothing", err)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
+	var night sync.WaitGroup
+	night.Go(func() { s.Nights(ctx) })
+	var codes []string
+	for !slices.Contains(codes, sqlitestore.CondDamaged) && ctx.Err() == nil {
+		time.Sleep(10 * time.Millisecond)
+		now, _, err := s.Conditions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes = nil
+		for _, c := range now {
+			codes = append(codes, c.Code)
+		}
+	}
+	stop()
+	night.Wait()
+	if !slices.Contains(codes, sqlitestore.CondDamaged) || slices.ContainsFunc(codes, func(c string) bool { return slices.Contains(sizeCodes, c) }) {
+		t.Errorf("conditions = %v, want %s and nothing on the size", codes, sqlitestore.CondDamaged)
+	}
+	_ = s.Close(t.Context())
+}
+
+func TestNoNightlyBackupIsLateWhenOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		folder := t.TempDir()
+		s, err := Open(t.Context(), folder, "test", Nightly{Off: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); s.Nights(ctx) }()
+		time.Sleep(72 * time.Hour)
+		late := isLate(t, s)
+		stop()
+		<-done
+		shut(t, s)
+		if made, _ := os.ReadDir(filepath.Join(folder, backupFolder)); late || len(made) != 0 {
+			t.Errorf("three days with the backup off: late %v, %d files, want neither", late, len(made))
+		}
+	})
+}
+
+func TestALateBackupIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		folder := t.TempDir()
+		s := open(t, folder)
+		if err := os.WriteFile(filepath.Join(folder, backupFolder), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); s.Nights(ctx) }()
+		time.Sleep(time.Hour)
+		if isLate(t, s) {
+			t.Error("late an hour after the start")
+		}
+		time.Sleep(3 * time.Hour)
+		if !isLate(t, s) {
+			t.Error("a backup that fails for four hours is not late")
+		}
+		first, _, _ := s.Conditions(t.Context())
+		time.Sleep(time.Minute)
+		if again, _, _ := s.Conditions(t.Context()); !reflect.DeepEqual(first, again) {
+			t.Errorf("a minute later the conditions are %v, want still %v with the time they began", again, first)
+		}
+		if err := os.Remove(filepath.Join(folder, backupFolder)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(90 * time.Minute)
+		if isLate(t, s) {
+			t.Error("still late after a good backup")
+		}
+		stop()
+		<-done
+		shut(t, s)
+	})
+}
+
+func TestWhatCouldNotBeSavedIsKnownAndSavedLater(t *testing.T) {
+	folder := t.TempDir()
+	s := open(t, folder)
+	l := server(t, s, "plex")
+	first, second := streams.Applied{PartID: 1, AudioID: 2, At: 100}, streams.Applied{PartID: 3, AudioID: 4, At: 200}
+	stop := storetest.RefuseSaves(t, s.db, errors.New("the disk is full"))
+	if err := l.SaveApplied(t.Context(), "ann", "2001", &first); err == nil {
+		t.Fatal("the save did not fail")
+	}
+	if got, known, err := l.Applied(t.Context(), "ann", "2001"); got != first || !known || err != nil {
+		t.Errorf("Applied = %+v, %v, %v, want what the app left", got, known, err)
+	}
+	stop()
+	if err := l.SaveApplied(t.Context(), "ann", "2002", &second); err != nil {
+		t.Fatal(err)
+	}
+	shut(t, s)
+	s = open(t, folder)
+	defer shut(t, s)
+	l = server(t, s, "plex")
+	for episode, want := range map[string]streams.Applied{"2001": first, "2002": second} {
+		if got, known, err := l.Applied(t.Context(), "ann", episode); got != want || !known || err != nil {
+			t.Errorf("Applied(%s) after a restart = %+v, %v, %v, want %+v", episode, got, known, err, want)
+		}
+	}
+}
+
+func TestAFailedSaveIsToldAndKeepsTheOld(t *testing.T) {
+	var saves, reads int
+	s, err := Open(t.Context(), t.TempDir(), "test", Nightly{}, func(_ error, save bool) {
+		if save {
+			saves++
+		} else {
+			reads++
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shut(t, s)
+	l := server(t, s, "plex-a")
+	save(t, l, pick("1001", WholeShow, "1", "jpn", 100), nil)
+
+	stop := storetest.RefuseSaves(t, s.db, sqlitestore.ErrFull)
+	learned, err := l.SaveChoice(t.Context(), pick("1001", WholeShow, "1", "eng", 200), &streams.LanguageChoice{Audio: "eng"})
+	if !errors.Is(err, sqlitestore.ErrFull) || learned || saves != 1 {
+		t.Errorf("SaveChoice = %v, %v with %d told, want the full disk told once and nothing learned", learned, err, saves)
+	}
+	stop()
+	if got := choices(t, l, "1", "1001"); len(got) != 1 || got[0].Intent.Audio.LanguageCode != "jpn" {
+		t.Errorf("choices = %+v, want the old one", got)
+	}
+	if _, known, err := l.SubtitleFor(t.Context(), "1", "eng"); err != nil || known {
+		t.Errorf("half of the failed save is there: %v, %v", known, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := l.Choices(ctx, "1", "1001"); !errors.Is(err, context.Canceled) || reads != 0 {
+		t.Errorf("Choices of an ended context = %v with %d told, want the context's error and none", err, reads)
+	}
+}
+
+func TestTheAppStopsWhenNobodyKnowsHowASaveEnded(t *testing.T) {
+	s := open(t, t.TempDir())
+	defer func() { _ = s.Close(context.Background()) }()
+	l := server(t, s, "plex-a")
+	storetest.LoseTrack(t, s.db, storetest.Stored)
+	if _, err := l.SaveChoice(t.Context(), pick("1001", WholeShow, "1", "jpn", 100), nil); !errors.Is(err, sqlitestore.ErrUnknown) {
+		t.Errorf("SaveChoice = %v, want ErrUnknown", err)
+	}
+	select {
+	case <-s.Stopped():
+	default:
+		t.Error("Stopped is open, so the app would go on with a store that takes nothing")
+	}
+}
+
+func TestTablesAndQueries(t *testing.T) {
+	storetest.Rules(t, part)
+	db := storetest.DB(t, part)
+	storetest.Schema(t, db, "testdata/schema.sql")
+	storetest.Queries(t, db, ".")
+	storetest.NoScan(t, db, "choices", "select user, season, picked_at, choice from choices where server = ? and show = ? and user = ?")
+	storetest.NoScan(t, db, "choices", "select user, season, picked_at, choice from choices where server = ? and show = ?")
+	storetest.NoScan(t, db, "applied", "select part from applied where server = ? and user = ? and episode = ?")
+
+	err := db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := tx.ExecContext(ctx, `insert into servers(machine) values('plex');
+			insert into choices values(1, '1001', 'ann', 1, 100000, '{}');
+			insert into profiles values(1, 'ann', 'jpn', 'eng');
+			insert into applied values(1, 'ann', '2001', 100000, 1, 2, 'bob', 7, 8, 9, 0)`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Backup(t, db, "testdata/backup.txt")
+}
