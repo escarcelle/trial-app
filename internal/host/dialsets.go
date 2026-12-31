@@ -1,0 +1,139 @@
+package host
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+
+	"github.com/cplieger/manade/internal/config"
+	"github.com/cplieger/manade/internal/egress"
+)
+
+// dialState is an enrolled host's dial targets as its rules hold them.
+type dialState struct {
+	// cp is what the exception sets hold, nil on a socket host.
+	cp *egress.ControlPlane
+	// prev are the targets before the last change when that change only
+	// removed targets, nil otherwise.
+	prev  *egress.Dials
+	dials egress.Dials
+}
+
+// role is one dial target's part of a ControlPlane.
+type role struct {
+	t    *egress.Target
+	addr string
+}
+
+func roles(cp *egress.ControlPlane, d egress.Dials) []role {
+	return []role{
+		{t: &cp.Newest, addr: d.Newest},
+		{t: &cp.LastGood, addr: d.LastGood},
+		{t: &cp.Join, addr: d.Join},
+	}
+}
+
+// dialing answers d's state. A target that is neither an address nor a name leaves its
+// sets empty.
+func (n *hostNet) dialing(d egress.Dials) *dialState {
+	st := &dialState{dials: d, cp: &egress.ControlPlane{}}
+	for _, r := range roles(st.cp, d) {
+		if r.addr == "" {
+			continue
+		}
+		t, name, ok := egress.ParseDial(r.addr)
+		if !ok {
+			n.log.Warn("host.dial_target.invalid", "detail", "it is not ip:port or name:port, so its exception sets stay empty")
+			continue
+		}
+		*r.t = t
+		if name {
+			st.cp.Resolvers = n.Original.Addrs
+		}
+	}
+	return st
+}
+
+// targetHost answers addr's host, refusing an addr without a port in 1 to
+// 65535.
+func targetHost(addr string) (string, error) {
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", err
+	}
+	if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
+		return "", fmt.Errorf("port %q", p)
+	}
+	return host, nil
+}
+
+// needs6 reports a target the host dials over IPv6: an IPv6 literal, or a name that had no
+// other address when it was looked up last.
+func (st *dialState) needs6() bool {
+	if st.cp == nil {
+		return false
+	}
+	return slices.ContainsFunc(roles(st.cp, st.dials), func(r role) bool { return only6(r.t.Addrs) })
+}
+
+func only6(addrs []netip.Addr) bool {
+	return len(addrs) > 0 && !slices.ContainsFunc(addrs, netip.Addr.Is4)
+}
+
+// controlPlane answers the exception sets' targets, nil on a socket host.
+func (n *hostNet) controlPlane() *egress.ControlPlane { return n.dial.Load().cp }
+
+// policyHash is section h's policy hash under the dial targets the rules
+// hold; narrowedFrom is the hash before the last change of them when that
+// change only removed targets, empty otherwise.
+func (n *hostNet) policyHash(h *config.Host) string {
+	return egress.PolicyHash(h, n.dial.Load().dials)
+}
+
+func (n *hostNet) narrowedFrom(h *config.Host) string {
+	if prev := n.dial.Load().prev; prev != nil {
+		return egress.PolicyHash(h, *prev)
+	}
+	return ""
+}
+
+// ipv6Off reports whether the namespace has IPv6 off under the running
+// posture.
+func (n *hostNet) ipv6Off() bool {
+	h := n.posture.Load().host.Load()
+	return !h.Egress.Open && !h.Egress.IPv6 && !n.keep6
+}
+
+// lacksFamily reports a dial address in a family the namespace lacks: an
+// IPv6 literal while IPv6 is off there, which only a boot changes.
+func (n *hostNet) lacksFamily(addr string) bool {
+	host, err := targetHost(addr)
+	if err != nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Is6() && !a.Is4In6() && n.ipv6Off()
+}
+
+// setDials makes d the targets the rules hold and loads the rules again in
+// one transaction. A failure is one a
+// restore would answer, and the caller stops the host.
+func (n *hostNet) setDials(ctx context.Context, d egress.Dials, enrolled bool) error {
+	n.dialMu.Lock()
+	defer n.dialMu.Unlock()
+	cur := n.dial.Load()
+	if cur.dials == d && (cur.cp != nil) == enrolled {
+		return nil
+	}
+	next := &dialState{}
+	if enrolled {
+		next = n.dialing(d)
+		if d.Narrows(cur.dials) {
+			next.prev = &cur.dials
+		}
+	}
+	return n.rulesGuard().refresh(ctx, func() { n.dial.Store(next) })
+}
