@@ -1,0 +1,858 @@
+// Package seadexapi is the read client for the SeaDex (seadex.moe) PocketBase
+// API.
+//
+// It pages through the entries collection with the torrents relation expanded,
+// is polite to the Cloudflare-fronted community service (a descriptive
+// User-Agent and a configurable inter-page delay), and bounds every response
+// before decoding. It is read-only and never authenticates.
+package seadexapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/go/core/textsafe"
+	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/seadex-scout/internal/appinfo"
+	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+)
+
+const (
+	// DefaultPageDelay is the politeness delay between SeaDex pages.
+	DefaultPageDelay = 2 * time.Second
+
+	// entriesPath is the PocketBase collection endpoint for SeaDex entries.
+	entriesPath = "/api/collections/entries/records"
+	// perPage is the page size. The full set is a few thousand entries, so
+	// 500/page keeps it to a handful of requests.
+	perPage = 500
+	// maxPages caps pagination so a misbehaving API cannot loop forever
+	// (~6 pages expected at perPage=500).
+	maxPages = 200
+	// maxEntries is the ceiling a whole fetch's accumulated entries must stay under. No
+	// runtime guard: the compile-time guard below proves maxPages*perPage cannot reach it.
+	maxEntries = 200_000
+	// maxPageBytes bounds one page (500 entries with expanded torrents) before
+	// decode, guarding against an oversized or malicious payload.
+	maxPageBytes = 48 << 20
+
+	// MaxWindowEntries is the most entries a window may hold for the quick feed: one
+	// request carries a page of them, and a window walk ends at a first response that
+	// counted exactly what it carried (Window.Whole). Over it the feed defers to a full
+	// pass, since the walk sorts on `created` and page 1 holds the OLDEST; a larger
+	// window can still be fetched, never Whole.
+	MaxWindowEntries = perPage
+
+	// maxProbeBytes bounds CountWindow's response. It carries one id and the
+	// list metadata - measured at 88 bytes - so 4 KiB is a generous ceiling
+	// that still refuses a body that is not the shape asked for.
+	maxProbeBytes = 4 << 10
+
+	// maxTotalBytes caps cumulative page bytes across the whole fetch, so an upstream
+	// serving few-but-huge items cannot accumulate maxPages*maxPageBytes. Sized so the
+	// working set stays under the budget TestSeadexWorkingSetBudget asserts.
+	maxTotalBytes = 64 << 20
+	// maxCursorValueBytes bounds an upstream keyset cursor value before it is placed in
+	// an outbound filter: a real PocketBase id is 15 alphanumerics and a created value a
+	// ~24-byte ASCII timestamp, so anything longer must not be echoed into a request.
+	maxCursorValueBytes = 64
+	// maxLoggedCursorBytes bounds a REJECTED cursor value before it is quoted into an
+	// error logged as a slog attribute, so a hostile page cannot balloon a log record.
+	// Sized just over maxCursorValueBytes so an honest value stays readable.
+	maxLoggedCursorBytes = 128
+	// maxAttempts / baseDelay bound the per-page retry.
+	maxAttempts = 3
+	baseDelay   = time.Second
+	// maxFetchDuration bounds the WHOLE walk: the per-attempt bound is the client's own
+	// timeout, so maxPages chunks x maxAttempts retries is a multi-hour worst case. One
+	// hour is above the honest ceiling and below the deployed poll_interval.
+	maxFetchDuration = time.Hour
+)
+
+// Cardinality caps. maxPageElements is held before the decode builds anything, the
+// others over the decoded page (decodePage, fetchAndAppend). Every value is headroom
+// over the honest catalogue, not a tuning knob; a page crossing one aborts the fetch.
+const (
+	// maxTorrentsPerEntry bounds one entry's expanded trs relation (honest
+	// data: tens at most, one torrent per episode on unpacked seasons).
+	maxTorrentsPerEntry = 512
+	// maxFilesPerTorrent and maxNameBytesPerTorrent bound one torrent's file
+	// list (honest data: 705 files and 30,716 name bytes at most). Every
+	// reading of a file list costs about its name bytes, so these bound the
+	// cost of one torrent.
+	maxFilesPerTorrent     = 2048
+	maxNameBytesPerTorrent = 128 << 10
+	// maxTagsPerTorrent bounds one torrent's tag list (honest data: a few
+	// short labels like "best" / "dual").
+	maxTagsPerTorrent = 64
+	// maxFileNameBytes and maxFileNameDepth bound one file's path (honest
+	// data: 224 bytes and 4 components at most). The file census keys every
+	// ancestor directory of every name (payload.EpisodesOf), so a name costs
+	// its depth times its length: these bounds keep that linear in name bytes.
+	maxFileNameBytes = 4096
+	maxFileNameDepth = 16
+	// maxPageElements bounds every element and member of one page, since compact ones
+	// decode into many times their bytes. The largest live page holds 117,000.
+	maxPageElements = 250_000
+	// maxTotalElements bounds the array elements kept from the WHOLE fetch: a per-page
+	// cap alone still lets dozens of compact pages amplify into structs that OOM-kill
+	// the container. It keeps ~3x headroom over the live catalogue.
+	maxTotalElements = 500_000
+)
+
+// Compile-time guard on the relation fetchPage's cumulative-vs-per-page classification
+// infers from: the per-page byte bound must stay at or below its fetch-wide budget, so a
+// limit below the full bound can only mean the CUMULATIVE cap reduced it.
+const (
+	_ = uint(maxTotalBytes - maxPageBytes)
+	// The walk's structural entry ceiling (maxPages pages of at most perPage items) must
+	// stay under maxEntries, which is why no runtime entry-count guard is needed.
+	_ = uint(maxEntries - maxPages*perPage)
+)
+
+// budgetWarnNumerator/budgetWarnDenominator express the fraction of a cumulative
+// budget whose consumption is worth one WARN per fetch: the caps exist for hostile
+// input, so an honest catalogue approaching one means the cap needs raising.
+const (
+	budgetWarnNumerator   = 3
+	budgetWarnDenominator = 4
+)
+
+// errCumulativeBytes reports the cumulative-byte budget (maxTotalBytes) being
+// exceeded. It is raised at the wire layer - fetchPage caps each download at the
+// REMAINING budget - so an over-budget page is rejected before decode.
+var errCumulativeBytes = fmt.Errorf("seadex: cumulative page bytes exceeded cap %d "+
+	"(upstream misbehaving, or the catalogue outgrew the cap - raise maxTotalBytes); "+
+	"refusing to compare against a truncated view", maxTotalBytes)
+
+// errCumulativeElements reports the fetch-wide decoded-element budget
+// (maxTotalElements) being exceeded.
+var errCumulativeElements = fmt.Errorf("seadex: decoded elements exceeded the fetch-wide budget "+
+	"(cap %d; upstream misbehaving, or the catalogue outgrew the cap - raise maxTotalElements); "+
+	"refusing to compare against a truncated view", maxTotalElements)
+
+// Client fetches entries from a SeaDex PocketBase instance.
+type Client struct {
+	http      *http.Client
+	log       *slog.Logger
+	baseURL   string
+	pageDelay time.Duration
+	// mu guards lastAccepted, the in-process baseline warnCatalogueShrink compares
+	// against. FetchEntries is serialized today, so it only buys a concurrent caller.
+	mu           sync.Mutex
+	lastAccepted int
+}
+
+// cfg holds the resolved tuning knobs for a Client.
+type cfg struct {
+	logger    *slog.Logger
+	pageDelay time.Duration
+}
+
+// Option tunes a Client built by NewClient.
+type Option func(*cfg)
+
+// WithPageDelay sets the politeness delay slept between pages of a walk.
+// Defaults to no delay; DefaultPageDelay is the value the app runs.
+func WithPageDelay(d time.Duration) Option {
+	return func(c *cfg) { c.pageDelay = d }
+}
+
+// WithLogger sets the logger the client's diagnostics go to. Defaults to
+// slog.Default().
+func WithLogger(l *slog.Logger) Option {
+	return func(c *cfg) { c.logger = l }
+}
+
+// NewClient returns a SeaDex client for baseURL (e.g. "https://seadex.moe")
+// using the given HTTP client.
+func NewClient(httpClient *http.Client, baseURL string, opts ...Option) *Client {
+	c := &cfg{}
+	for _, o := range opts {
+		if o != nil {
+			o(c)
+		}
+	}
+	if c.logger == nil {
+		c.logger = slog.Default()
+	}
+	return &Client{
+		http:      httpClient,
+		log:       c.logger,
+		baseURL:   baseURL,
+		pageDelay: c.pageDelay,
+	}
+}
+
+// pbList is the PocketBase list-response envelope for the entries collection.
+// TotalItems is nil when the response carried no count (absent or null), which
+// is never a count of zero.
+type pbList struct {
+	TotalItems *int      `json:"totalItems"`
+	Items      []pbEntry `json:"items"`
+	TotalPages int       `json:"totalPages"`
+}
+
+// pbEntry mirrors an entries record with the torrents relation expanded. ID and Created
+// are the immutable PocketBase fields the keyset walk pages on; they are never surfaced
+// on the public Entry, only used to build the next chunk's filter.
+type pbEntry struct {
+	ID              string   `json:"id"`
+	Created         string   `json:"created"`
+	Notes           string   `json:"notes"`
+	TheoreticalBest string   `json:"theoreticalBest"`
+	Expand          pbExpand `json:"expand"`
+	AlID            int      `json:"alID"`
+	Incomplete      bool     `json:"incomplete"`
+}
+
+// pbExpand holds the expanded torrents relation (?expand=trs).
+type pbExpand struct {
+	Trs []seadex.Torrent `json:"trs"`
+}
+
+func (r *pbEntry) toEntry() seadex.Entry {
+	return seadex.Entry{
+		Torrents:        r.Expand.Trs,
+		Notes:           r.Notes,
+		TheoreticalBest: r.TheoreticalBest,
+		AniListID:       r.AlID,
+		Incomplete:      r.Incomplete,
+	}
+}
+
+// fetchTotals accumulates the cross-page counters of one walk.
+// reportedTotal and reportedPages retain the HIGHEST value any chunk promised, which is
+// load-bearing on EVERY chunk: only the FIRST is requested unfiltered, so every later
+// chunk reports the totals of the remaining suffix, which legitimately shrinks. A
+// last-writer assignment would hand both completeness guards a shrinking denominator
+// and let a truncated walk satisfy them.
+type fetchTotals struct {
+	// seenAniListIDs is the identity set validatePageIdentities accumulates.
+	seenAniListIDs map[int]struct{}
+	bytes          int
+	elements       int
+	reportedTotal  int
+	reportedPages  int
+	// whole is Window.Whole: set by the first response, cleared by any later one.
+	whole bool
+}
+
+// cursor is the keyset position of the catalogue walk: the (created, id) pair of the
+// LAST record already consumed. Offset pagination is not stable under deletion even
+// with an immutable sort - deleting a record from an already-read prefix shifts every
+// later record one slot forward, so the next numbered page silently skips one while the
+// aggregate counts still agree.
+type cursor struct {
+	created string
+	id      string
+}
+
+// set reports whether the walk has a position yet (the first chunk has none
+// and is requested unfiltered).
+func (c cursor) set() bool { return c.created != "" || c.id != "" }
+
+// filter renders the PocketBase filter selecting the records strictly after the cursor
+// under sort=created,id: a later created, or the same created with a greater id (the
+// tie-break that keeps equal-timestamp records from stalling or skipping the walk).
+func (c cursor) filter() string {
+	created, id := quoteFilterValue(c.created), quoteFilterValue(c.id)
+	return "(created>" + created + "||(created=" + created + "&&id>" + id + "))"
+}
+
+// joinFilters renders the page request's filter: the keyset cursor's
+// strictly-after clause, the window's changed-since clause, or both ANDed. An
+// empty result means an unfiltered first page of a full walk.
+func joinFilters(cur cursor, opts options) string {
+	parts := make([]string, 0, 2)
+	if cur.set() {
+		parts = append(parts, cur.filter())
+	}
+	if opts.mode == fetchWindow {
+		parts = append(parts, windowFilter(opts.since))
+	}
+	return strings.Join(parts, "&&")
+}
+
+// filterQuoteEscaper escapes the two characters that could break out of a
+// double-quoted PocketBase filter literal. Cursor values are upstream data, and
+// filterSafe already refuses the shapes with no business in an id or timestamp.
+var filterQuoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
+func quoteFilterValue(v string) string {
+	return `"` + filterQuoteEscaper.Replace(v) + `"`
+}
+
+// filterSafe reports whether an upstream cursor value is safe to place in a filter
+// expression: no quote, backslash or control character, and no longer than
+// maxCursorValueBytes. The walk fails closed on anything else.
+func filterSafe(v string) bool {
+	if len(v) > maxCursorValueBytes {
+		return false
+	}
+	for i := range len(v) {
+		if c := v[i]; c < 0x20 || c == 0x7f || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+// logCursor bounds and cleans one untrusted cursor value for a log attribute; the single
+// application of maxLoggedCursorBytes.
+func logCursor(v string) string {
+	return textsafe.SanitizeSingleLineBounded(v, maxLoggedCursorBytes)
+}
+
+// recordCursor reads one record's (created, id) keyset pair, trimmed, and fails when
+// the pair cannot be used: missing, or unsafe to place in a filter. index (1-based) and
+// chunkLen only shape the diagnostic, naming WHICH record drifted when both fields are
+// blank.
+func recordCursor(item *pbEntry, index, chunkLen int) (cursor, error) {
+	c := cursor{created: strings.TrimSpace(item.Created), id: strings.TrimSpace(item.ID)}
+	if c.created == "" || c.id == "" {
+		return cursor{}, fmt.Errorf("seadex: record %d of %d carries no usable keyset cursor "+
+			"(created %q, id %q); refusing to compare against a truncated view",
+			index, chunkLen, logCursor(item.Created), logCursor(item.ID))
+	}
+	if !filterSafe(c.created) || !filterSafe(c.id) {
+		return cursor{}, fmt.Errorf("seadex: keyset cursor rejected at record %d of %d "+
+			"(created %q, id %q); refusing to compare against a truncated view",
+			index, chunkLen, logCursor(c.created), logCursor(c.id))
+	}
+	return c, nil
+}
+
+// cursorAdvances reports whether next sorts strictly after prev under the walk's
+// sort=created,id ordering. Equality and any regression both read as no progress.
+func cursorAdvances(next, prev cursor) bool {
+	return next.created > prev.created ||
+		(next.created == prev.created && next.id > prev.id)
+}
+
+// advanceCursor validates a non-empty chunk's whole keyset sequence and returns the
+// position after it. EVERY record is checked, in order, from the previous position,
+// because a chunk shorter than perPage is read as exhaustion only on the premise that
+// the filter returned everything after the cursor - so it runs for a SHORT terminal
+// chunk too. It fails the fetch when a record's pair is unusable: missing, unsafe, or
+// not strictly after its predecessor (equality would re-request forever, a regression
+// would re-read a consumed prefix while later records went unread).
+func advanceCursor(items []pbEntry, prev cursor) (cursor, error) {
+	pos := prev
+	for i := range items {
+		next, err := recordCursor(&items[i], i+1, len(items))
+		if err != nil {
+			return prev, err
+		}
+		if pos.set() && !cursorAdvances(next, pos) {
+			return prev, fmt.Errorf("seadex: keyset cursor did not advance past (created %q, id %q); "+
+				"got (created %q, id %q) at record %d of %d "+
+				"(upstream ignoring the pagination filter or its sort order); "+
+				"refusing to compare against a truncated view",
+				logCursor(pos.created), logCursor(pos.id),
+				logCursor(next.created), logCursor(next.id),
+				i+1, len(items))
+		}
+		pos = next
+	}
+	return pos, nil
+}
+
+// fetchMode selects a walk's COMPLETENESS POLICY. The wire request is the same either
+// way - one filter conjunct apart - but what counts as a valid result is not, and
+// conflating them is how a windowed fetch would inherit whole-catalogue guards.
+type fetchMode uint8
+
+const (
+	// fetchFull walks the whole collection (FetchEntries). Every completeness guard
+	// applies: SeaDex is never legitimately empty, a walk no reported total vouches
+	// for is refused, and a below-half shortfall is refused.
+	fetchFull fetchMode = iota
+	// fetchWindow walks only the records changed since options.since (FetchWindow).
+	// It is legitimately EMPTY (measured: 6 of 90 days upstream had no change), so the
+	// empty-catalogue and no-reported-total guards must not apply; every STRUCTURAL
+	// guard still does.
+	fetchWindow
+)
+
+// options selects what a walk retrieves and how its result is judged.
+type options struct {
+	// since bounds a fetchWindow walk to records whose `updated` is strictly after it.
+	since time.Time
+	mode  fetchMode
+}
+
+// windowFilter renders the PocketBase filter conjunct selecting records changed since
+// t. It is ANDed with the keyset cursor's filter, so the walk pages on the IMMUTABLE
+// (created, id) pair while selecting on the mutable `updated` - sorting on `updated`
+// would let a record edited mid-walk move between chunks and be skipped.
+func windowFilter(t time.Time) string {
+	return "updated>" + quoteFilterValue(t.UTC().Format("2006-01-02 15:04:05.000Z"))
+}
+
+// CountWindow reports how many records changed since t, without downloading any of
+// them: one request of ~88 bytes (perPage=1, fields=id), read off totalItems. It is the
+// tick's cost bound - reading the count off a real page would download up to ~2.9 MiB
+// per tick, and a one-page cap cannot substitute because page 1 of an oversized window
+// holds the OLDEST records. An absent, null or negative total is an error, not a
+// zero: PocketBase answers totalItems -1 when asked to skip the count.
+func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) {
+	if since.IsZero() {
+		return 0, errors.New("seadex: CountWindow needs a non-zero since")
+	}
+	q := url.Values{
+		"page":    {"1"},
+		"perPage": {"1"},
+		"fields":  {"id"},
+		"filter":  {windowFilter(since)},
+	}
+	body, err := httpclient.GetBytes(ctx, c.http, c.baseURL+entriesPath+"?"+q.Encode(),
+		httpclient.WithMaxAttempts(maxAttempts),
+		httpclient.WithBaseDelay(baseDelay),
+		httpclient.WithMaxBodyBytes(maxProbeBytes),
+		httpclient.WithHeaders(setHeaders),
+		httpclient.WithLogger(c.log),
+		httpclient.WithExhaustedLevel(slog.LevelDebug),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("seadex: count window: %w", err)
+	}
+	var list pbList
+	if err := jsonx.Unmarshal(body, &list, jsonx.Limits{MaxBytes: maxProbeBytes}); err != nil {
+		return 0, fmt.Errorf("seadex: decode window count: %w", err)
+	}
+	switch {
+	case list.TotalItems == nil:
+		return 0, errors.New("seadex: window count reported no total; upstream did not count")
+	case *list.TotalItems < 0:
+		return 0, fmt.Errorf("seadex: window count reported a negative total (%d); "+
+			"upstream refused to count", *list.TotalItems)
+	}
+	return *list.TotalItems, nil
+}
+
+// FetchEntries walks the entire entries collection with torrents expanded and returns
+// every entry. The walk is KEYSET-paged on the immutable (created, id) pair, so a
+// record deleted from an already-read prefix cannot shift a still-existing record out
+// of the catalogue. It sleeps pageDelay between chunks, and a chunk failure aborts:
+// partial results are discarded so a caller never compares against a truncated view.
+//
+// Zero entries is an error, as is retaining less than HALF the reported totalItems; a
+// smaller disagreement is logged and returned when the walk ended on a SHORT chunk.
+func (c *Client) FetchEntries(ctx context.Context) ([]seadex.Entry, error) {
+	all, _, err := c.walk(ctx, options{mode: fetchFull})
+	return all, err
+}
+
+// Window is one change window's fetch (FetchWindow).
+type Window struct {
+	Entries []seadex.Entry
+	// Whole reports that one response delivered the window: the walk made a single
+	// request, and its response counted exactly the records it carried. Each keyset
+	// response counts only the records after its own cursor, so the counts of several
+	// responses are not one view of the window: a record updated during the walk can
+	// fall between them unseen.
+	Whole bool
+}
+
+// FetchWindow walks the records changed since since, keyset-paged and budgeted as
+// FetchEntries is. A window is legitimately empty, so only the structural and
+// metadata guards refuse it; whether one response delivered it whole is the result's
+// to say (Window.Whole). A zero since is an error rather than a silent full fetch:
+// the zero time is also what a failed timestamp parse yields.
+func (c *Client) FetchWindow(ctx context.Context, since time.Time) (Window, error) {
+	if since.IsZero() {
+		return Window{}, errors.New("seadex: FetchWindow needs a non-zero since")
+	}
+	all, tot, err := c.walk(ctx, options{mode: fetchWindow, since: since})
+	if err != nil {
+		return Window{}, err
+	}
+	return Window{Entries: all, Whole: tot.whole}, nil
+}
+
+// walk is the keyset walk both fetches run, judged by opts.mode's guards
+// (finishFetch).
+func (c *Client) walk(ctx context.Context, opts options) ([]seadex.Entry, fetchTotals, error) {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, maxFetchDuration)
+	defer cancel()
+	var all []seadex.Entry
+	var tot fetchTotals
+	var cur cursor
+	for page := 1; page <= maxPages; page++ {
+		if page > 1 {
+			if err := httpclient.SleepCtx(ctx, c.pageDelay); err != nil {
+				return nil, tot, walkBudgetError(parent, ctx,
+					fmt.Errorf("seadex: interrupted between pages: %w", err), page, len(all))
+			}
+		}
+		var done bool
+		var err error
+		all, done, err = c.fetchAndAppend(ctx, page, all, &tot, &cur, opts)
+		if err != nil {
+			return nil, tot, walkBudgetError(parent, ctx, err, page, len(all))
+		}
+		c.log.Debug("seadex chunk fetched", "page", page, "entries", len(all),
+			"reported_total", tot.reportedTotal, "done", done,
+			"bytes", tot.bytes, "elements", tot.elements)
+		if done {
+			all, err = c.finishFetch(all, tot, opts.mode)
+			return all, tot, err
+		}
+	}
+	return nil, tot, fmt.Errorf("seadex: pagination exceeded max %d pages after %d entries fetched "+
+		"(upstream still serving full pages; reported total %d); "+
+		"refusing to compare against a truncated view", maxPages, len(all), tot.reportedTotal)
+}
+
+// walkBudgetError names maxFetchDuration when the WALK's own deadline is what ended the
+// fetch: a bare "context deadline exceeded" is otherwise indistinguishable from the
+// per-request client timeout and names no remedy. The CALLER's context is checked
+// first, so a shutdown keeps its own error and stays classifiable as one.
+func walkBudgetError(parent, walk context.Context, err error, page, fetched int) error {
+	if parent.Err() != nil || !errors.Is(walk.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("seadex: catalogue walk exceeded its %s budget on page %d after %d entries "+
+		"(upstream stalling, or the catalogue outgrew the budget - raise maxFetchDuration); "+
+		"refusing to compare against a truncated view: %w", maxFetchDuration, page, fetched, err)
+}
+
+// finishFetch validates a completed catalogue before returning it: zero collected
+// entries is an error (SeaDex is never legitimately empty for this app's use), so is a
+// catalogue no response ever reported a totalItems for, so is a collected count below
+// HALF the reported total; a smaller disagreement logs the alert-stable count-mismatch
+// WARN and still returns the entries.
+func (c *Client) finishFetch(all []seadex.Entry, tot fetchTotals, mode fetchMode) ([]seadex.Entry, error) {
+	if err := validateFinishedFetch(len(all), tot, mode); err != nil {
+		return nil, err
+	}
+	if mode == fetchFull {
+		// Both compare against a CATALOGUE-scale expectation, and a window is a legitimately
+		// varying subset: running either would poison the next full walk's comparison.
+		c.logFinishedFetchWarnings(len(all), tot)
+		c.warnCatalogueShrink(len(all))
+	}
+	c.log.Debug("seadex entries fetched", "entries", len(all),
+		"bytes", tot.bytes, "elements", tot.elements)
+	return all, nil
+}
+
+// reportedTotalFitsPages is the one catalogue-metadata guard BOTH fetch modes keep:
+// totalItems cannot exceed what the reported pages can hold, whatever the filter,
+// because it catches the upstream contradicting ITSELF. refusal names what this fetch
+// is declining to do, so each mode supplies its own wording.
+func reportedTotalFitsPages(tot fetchTotals, refusal string) error {
+	if tot.reportedTotal <= tot.reportedPages*perPage {
+		return nil
+	}
+	return fmt.Errorf("seadex: reported totalItems %d cannot fit the reported %d pages of %d (upstream misbehaving); %s",
+		tot.reportedTotal, tot.reportedPages, perPage, refusal)
+}
+
+// validateFinishedFetch holds finishFetch's completeness guards, in order: an empty
+// catalogue, a walk no reported total vouches for, a reported total that cannot fit the
+// reported pages, and a below-half shortfall. Every one refuses the catalogue outright.
+func validateFinishedFetch(count int, tot fetchTotals, mode fetchMode) error {
+	if mode == fetchWindow {
+		// A window legitimately holds nothing and its reported total counts MATCHING
+		// records, so only the metadata-consistency arm describes anything real here.
+		if err := reportedTotalFitsPages(tot, "refusing a window it cannot vouch for"); err != nil {
+			return err
+		}
+		return nil
+	}
+	if count == 0 {
+		return fmt.Errorf("seadex: returned an empty catalogue (totalItems=%d); "+
+			"SeaDex is never legitimately empty, refusing to compare against it", tot.reportedTotal)
+	}
+	if tot.reportedTotal <= 0 {
+		return fmt.Errorf("seadex: catalogue of %d entries completed with no reported total to vouch for "+
+			"completeness (upstream misbehaving); refusing to compare against a truncated view", count)
+	}
+	if err := reportedTotalFitsPages(tot, "refusing to compare against a truncated view"); err != nil {
+		return err
+	}
+	if degradation.Shrunk(count, tot.reportedTotal) {
+		// The keyset cursor makes a SKIPPED record structurally impossible, so a shortfall
+		// is a mid-fetch delete or an early-ended walk. Losing half is not credible, and
+		// erroring PRESERVES existing findings.
+		return fmt.Errorf("seadex: collected %d of %d reported entries (below half); "+
+			"refusing to compare against a truncated view", count, tot.reportedTotal)
+	}
+	return nil
+}
+
+// logFinishedFetchWarnings emits finishFetch's degradation diagnostics for a
+// catalogue that PASSED validateFinishedFetch: the alert-stable count mismatch
+// and the budget-mostly-spent capacity warning.
+func (c *Client) logFinishedFetchWarnings(count int, tot fetchTotals) {
+	// No reportedTotal > 0 conjunct: validateFinishedFetch already failed a FULL fetch
+	// whose reported total is not positive, so the mismatch WARN cannot fire with want=0.
+	if count != tot.reportedTotal {
+		c.log.Warn("seadex catalogue count mismatch", "got", count, "want", tot.reportedTotal)
+	}
+	if tot.bytes*budgetWarnDenominator >= maxTotalBytes*budgetWarnNumerator ||
+		tot.elements*budgetWarnDenominator >= maxTotalElements*budgetWarnNumerator {
+		c.log.Warn("seadex fetch budget mostly spent; raise the caps before the catalogue outgrows them",
+			"bytes", tot.bytes, "max_bytes", maxTotalBytes,
+			"elements", tot.elements, "max_elements", maxTotalElements)
+	}
+}
+
+// warnCatalogueShrink warns when an ACCEPTED catalogue is a suspicious truncation of
+// the previous one THIS PROCESS accepted, then adopts it as the new baseline.
+//
+// Every other completeness check here is SELF-ATTESTED against the totalItems the SAME
+// responses reported, so an upstream serving 200 entries and reporting 200 satisfies all
+// of them. The new count is adopted whether or not it warned, so a legitimate shrink
+// warns once and settles.
+func (c *Client) warnCatalogueShrink(count int) {
+	c.mu.Lock()
+	prev := c.lastAccepted
+	c.lastAccepted = count
+	c.mu.Unlock()
+	if prev > 0 && degradation.Shrunk(count, prev) {
+		c.log.Warn("seadex catalogue shrank against this process's previous fetch; upstream may be serving a truncated catalogue",
+			"got", count, "previous", prev)
+	}
+}
+
+// fetchAndAppend fetches one chunk at the walk's cursor, appends its entries, updates
+// the running totals, enforces the cumulative caps, validates the chunk's entry
+// identities, advances the cursor, and reports whether pagination is complete. The byte
+// budget caps the wire read itself.
+func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entry, tot *fetchTotals, cur *cursor, opts options) (out []seadex.Entry, done bool, err error) {
+	bytesLeft := int64(maxTotalBytes - tot.bytes)
+	if bytesLeft <= 0 {
+		return all, false, pageFetchError(errCumulativeBytes, page, len(all))
+	}
+	if tot.elements >= maxTotalElements {
+		return all, false, pageFetchError(errCumulativeElements, page, len(all))
+	}
+	list, n, elems, err := c.fetchPage(ctx, *cur, min(int64(maxPageBytes), bytesLeft), opts)
+	if err != nil {
+		return all, false, pageFetchError(err, page, len(all))
+	}
+	tot.bytes += n
+	tot.elements += elems
+	if tot.elements > maxTotalElements {
+		return all, false, pageFetchError(errCumulativeElements, page, len(all))
+	}
+	if list.TotalItems != nil {
+		tot.reportedTotal = max(tot.reportedTotal, *list.TotalItems)
+	}
+	tot.whole = page == 1 && list.TotalItems != nil && *list.TotalItems == len(list.Items)
+	tot.reportedPages = max(tot.reportedPages, list.TotalPages)
+	if verr := validatePageIdentities(list.Items, page, tot); verr != nil {
+		return all, false, verr
+	}
+	// Validated BEFORE the chunk is accepted, not only when another request will be
+	// issued: see advanceCursor for what the short-chunk exhaustion decision rests on.
+	var next cursor
+	if len(list.Items) > 0 {
+		var cerr error
+		next, cerr = advanceCursor(list.Items, *cur)
+		if cerr != nil {
+			return all, false, cerr
+		}
+	}
+	all = appendPageEntries(all, list.Items)
+	done, err = chunkComplete(page, len(list.Items), len(all), tot.reportedTotal)
+	if err != nil {
+		return all, false, err
+	}
+	// A whole window's count says nothing is left, a full page's too.
+	done = done || opts.mode == fetchWindow && tot.whole
+	if !done {
+		*cur = next
+	}
+	return all, done, nil
+}
+
+// pageFetchError classifies one chunk's failure, whether raised BEFORE the request (an
+// exhausted cumulative budget) or by it: a budget exhaustion keeps its sentinel and
+// gains the page context, anything else becomes the ordinary per-page fetch error. The
+// ONE home of that context, so the two paths cannot render a sentinel differently.
+func pageFetchError(err error, page, fetched int) error {
+	if errors.Is(err, errCumulativeBytes) || errors.Is(err, errCumulativeElements) {
+		return fmt.Errorf("%w (page %d, %d entries fetched)", err, page, fetched)
+	}
+	return fmt.Errorf("seadex: fetch page %d: %w", page, err)
+}
+
+// validatePageIdentities enforces the catalogue's primary-key invariant across the
+// whole walk: every entry is keyed by ONE positive, unique AniList ID. The budgets
+// prove a chunk is well-shaped and the count guards compare the totals, but neither
+// notices key loss - an omitted alID decodes as 0 and a repeated alID can stand in for
+// a dropped record. Failing the whole fetch is the fail-safe direction.
+func validatePageIdentities(items []pbEntry, page int, tot *fetchTotals) error {
+	if tot.seenAniListIDs == nil {
+		tot.seenAniListIDs = make(map[int]struct{}, len(items))
+	}
+	for i := range items {
+		id := items[i].AlID
+		if id <= 0 {
+			return fmt.Errorf("seadex: page %d item %d has invalid AniList ID %d; "+
+				"refusing to compare against an incomplete catalogue", page, i+1, id)
+		}
+		if _, exists := tot.seenAniListIDs[id]; exists {
+			return fmt.Errorf("seadex: page %d repeats AniList ID %d; "+
+				"refusing to compare against a possibly truncated catalogue", page, id)
+		}
+		tot.seenAniListIDs[id] = struct{}{}
+	}
+	return nil
+}
+
+func appendPageEntries(all []seadex.Entry, items []pbEntry) []seadex.Entry {
+	for i := range items {
+		all = append(all, items[i].toEntry())
+	}
+	return all
+}
+
+// chunkComplete reports whether the keyset walk is done after a chunk: a chunk short of
+// perPage is the last one (the filter asked for everything after the cursor), while a
+// FULL chunk always continues. Under keyset pagination completeness is a property of
+// the chunk itself, not of the response's page metadata.
+//
+// One arm stays an error: an EMPTY chunk after a full one while the collected entries
+// are below the reported totalItems, or with no reported total at all. The API itself
+// says entries remain, so completing would hand downstream a truncated view.
+func chunkComplete(page, itemCount, fetched, reportedTotal int) (done bool, err error) {
+	if itemCount >= perPage {
+		return false, nil
+	}
+	if itemCount == 0 && page > 1 {
+		if reportedTotal <= 0 {
+			return false, fmt.Errorf("seadex: page %d empty with %d entries fetched and no reported total to "+
+				"vouch for completeness; refusing to compare against a truncated view", page, fetched)
+		}
+		if fetched < reportedTotal {
+			return false, fmt.Errorf("seadex: page %d empty with %d of %d reported entries fetched; "+
+				"refusing to compare against a truncated view", page, fetched, reportedTotal)
+		}
+	}
+	return true, nil
+}
+
+// fetchPage fetches and decodes a single chunk of entries at the walk's cursor, also
+// returning the raw body size and the decoded array-element count so the caller can
+// bound both across chunks. Every request asks for page 1 of the sorted remainder: the
+// cursor's filter is what advances the walk, so no numbered offset can go stale under a
+// concurrent delete. wireLimit is THIS chunk's cap, already reduced to the remaining
+// cumulative budget - so tripping a reduced limit is the cumulative cap while tripping
+// the full bound stays a per-page violation.
+func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, opts options) (list pbList, bodyBytes, elems int, err error) {
+	q := url.Values{
+		"expand":  {"trs"},
+		"page":    {"1"},
+		"perPage": {strconv.Itoa(perPage)},
+		// Sort on immutable fields: created,id is stable under updates (an
+		// entry updated mid-walk cannot move across chunks) and is the key the
+		// cursor filter below pages on.
+		"sort": {"created,id"},
+	}
+	q.Set("filter", joinFilters(cur, opts))
+	reqURL := c.baseURL + entriesPath + "?" + q.Encode()
+
+	body, err := httpclient.GetBytes(ctx, c.http, reqURL,
+		httpclient.WithMaxAttempts(maxAttempts),
+		httpclient.WithBaseDelay(baseDelay),
+		httpclient.WithMaxBodyBytes(wireLimit),
+		httpclient.WithHeaders(setHeaders),
+		httpclient.WithLogger(c.log),
+		// Demoted to Debug: a page whose retries ran out aborts the WHOLE walk and the
+		// caller republishes that failure with the streak, so Warn here reports it twice.
+		httpclient.WithExhaustedLevel(slog.LevelDebug),
+	)
+	if err != nil {
+		if tooLarge, ok := errors.AsType[*httpclient.ResponseTooLargeError](err); ok && tooLarge.Limit() < maxPageBytes {
+			return pbList{}, 0, 0, errCumulativeBytes
+		}
+		return pbList{}, 0, 0, err
+	}
+
+	list, elems, err = decodePage(body)
+	return list, len(body), elems, err
+}
+
+// decodePage decodes one page body, and refuses one that crosses a cardinality or
+// file-name bound. It returns the page's
+// count of array elements, which the fetch-wide budget is charged.
+func decodePage(body []byte) (pbList, int, error) {
+	var list pbList
+	lim := jsonx.Limits{MaxBytes: maxPageBytes, MaxElements: maxPageElements}
+	if err := jsonx.Unmarshal(body, &list, lim); err != nil {
+		return pbList{}, 0, fmt.Errorf("decode page: %w", err)
+	}
+	if len(list.Items) > perPage {
+		return pbList{}, 0, overBound("page items", perPage)
+	}
+	elems := len(list.Items)
+	for i := range list.Items {
+		trs := list.Items[i].Expand.Trs
+		if len(trs) > maxTorrentsPerEntry {
+			return pbList{}, 0, overBound("torrents per entry", maxTorrentsPerEntry)
+		}
+		elems += len(trs)
+		for j := range trs {
+			if err := checkTorrent(&trs[j]); err != nil {
+				return pbList{}, 0, err
+			}
+			elems += len(trs[j].Files) + len(trs[j].Tags)
+		}
+	}
+	return list, elems, nil
+}
+
+// errOverBound refuses a page that crosses one of the bounds above. Its text
+// names the bound and never what the page holds.
+var errOverBound = errors.New("decode page: over the bound")
+
+func overBound(what string, limit int) error {
+	return fmt.Errorf("%w of %d %s", errOverBound, limit, what)
+}
+
+// checkTorrent holds one torrent to its bounds. A name's depth counts raw
+// slashes, so empty components count too.
+func checkTorrent(t *seadex.Torrent) error {
+	if len(t.Files) > maxFilesPerTorrent {
+		return overBound("files per torrent", maxFilesPerTorrent)
+	}
+	if len(t.Tags) > maxTagsPerTorrent {
+		return overBound("tags per torrent", maxTagsPerTorrent)
+	}
+	nameBytes := 0
+	for i := range t.Files {
+		name := t.Files[i].Name
+		if len(name) > maxFileNameBytes {
+			return overBound("bytes per file name", maxFileNameBytes)
+		}
+		if strings.Count(name, "/") >= maxFileNameDepth {
+			return overBound("levels per file name", maxFileNameDepth)
+		}
+		nameBytes += len(name)
+	}
+	if nameBytes > maxNameBytesPerTorrent {
+		return overBound("file name bytes per torrent", maxNameBytesPerTorrent)
+	}
+	return nil
+}
+
+func setHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", appinfo.UserAgent)
+	req.Header.Set("Accept", "application/json")
+}
