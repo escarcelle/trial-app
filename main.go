@@ -1,58 +1,231 @@
-// Command trial-app is a throwaway that tries the CI of escarcelle: it greets
-// whoever opens http://<host>:8080/<name>.
+// Package main is the composition root for plex-exporter: env parsing,
+// construction, the HTTP listener and goroutine launch. Business logic
+// lives under internal/.
 package main
 
 import (
-	"cmp"
-	"fmt"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
-	"strings"
+	"os/signal"
+	"syscall"
 	"time"
+
+	"github.com/cplieger/go/core/envx"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/urlform"
+	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/measure/v3"
+	"github.com/cplieger/plex-exporter/internal/plex"
+	"github.com/cplieger/plex-exporter/internal/server"
+	"github.com/cplieger/plexapi/v4"
 )
 
-const address = "127.0.0.1:8080"
+// healthzPath is the health route; the image's healthcheck and the
+// documented probes ask it.
+const healthzPath = "/healthz"
 
-// version is written into the image when it is published.
-var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
+const notServingReason = "plex-exporter is starting or shutting down"
+
+// healthProbeTimeout sits inside the Dockerfile's 5s HEALTHCHECK --timeout, so
+// a hung listener fails the check with a written reason instead of a kill.
+const healthProbeTimeout = 4 * time.Second
+
+// version is the release this binary was built as, set with
+// -ldflags "-X main.version=<tag>"; a build without it reports "dev".
+var version = "dev"
 
 func main() {
-	var err error
-	word := ""
-	if len(os.Args) > 1 {
-		word = os.Args[1]
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		// net/http logs a peer's stray bytes through the default logger, which
+		// would put the answering server's text in the health log.
+		log.SetOutput(io.Discard)
+		os.Exit(probeHealth(os.Stderr, listenAddr(), healthProbeTimeout))
 	}
-	switch word {
-	case "version":
-		_, err = fmt.Println(version)
-	case "health":
-		err = health("http://" + address + "/health")
-	default:
-		s := &http.Server{Addr: ":8080", Handler: http.HandlerFunc(greet), ReadHeaderTimeout: 5 * time.Second}
-		log.Print("version ", version, ", listening on ", s.Addr)
-		err = s.ListenAndServe()
-	}
-	if err != nil {
-		log.Fatal(err)
+	os.Exit(run())
+}
+
+func listenAddr() string {
+	return httpserver.ListenAddr(envx.String(envx.K("LISTEN_ADDR")), ":9594")
+}
+
+// opsConfig is the listener at addr: the metrics, both probes on st, and the
+// host names ALLOWED_HOSTS lists.
+func opsConfig(addr string, metrics http.Handler, serving health.Signal, loops []health.Check) httpserver.OpsConfig {
+	return httpserver.OpsConfig{
+		Metrics:      metrics,
+		Healthz:      probeHandler(serving, loops...),
+		Readyz:       probeHandler(serving),
+		Setting:      "LISTEN_ADDR",
+		Addr:         addr,
+		HostsSetting: "ALLOWED_HOSTS",
+		Hosts:        httpserver.SplitHostSetting(envx.String(envx.K("ALLOWED_HOSTS"))),
 	}
 }
 
-func greet(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimPrefix(r.URL.Path, "/")
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "Hello, %s! This is %s.\n", name, version) //nolint:gosec // plain text, no page
+// newRegistry builds the /metrics registry: the exporter's families, and the
+// Go runtime and process families every measure registry serves.
+func newRegistry(ps *server.Server) *measure.Registry {
+	reg := measure.NewRegistry("")
+	reg.MustRegister(ps.Collector(version))
+	return reg
 }
 
-func health(url string) error {
-	c := http.Client{Timeout: 2 * time.Second}
-	resp, err := c.Get(url) //nolint:noctx // one request with a timeout, and the program ends
+// metricsHandler serves reg's page, gzipped for a scraper that asks.
+func metricsHandler(reg *measure.Registry) http.Handler {
+	return httpserver.Gzip(httpserver.WithGzipTypes("text/plain"))(reg.Handler())
+}
+
+// probeHandler answers GET /healthz or GET /readyz: the serving verdict, and for
+// /healthz each loop's too. Only a restart ends a loop that hangs, while the port
+// goes on serving, so /readyz does not ask them.
+func probeHandler(serving health.Signal, loops ...health.Check) http.Handler {
+	return health.CheckHandler(append([]health.Check{{Signal: serving, Reason: notServingReason}}, loops...)...)
+}
+
+func run() int {
+	slogx.Setup(slogx.Options{Cause: httpclient.CauseWord})
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	plexURL, err := envx.Require(envx.K("PLEX_URL"))
 	if err != nil {
-		return err
+		slog.Error("startup config error", "error", err)
+		return 1
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("answered %s", resp.Status)
+	// envx.Secret: the token may arrive via PLEX_TOKEN_FILE, keeping it out
+	// of the container environment and docker inspect.
+	plexToken, err := envx.Secret(envx.K("PLEX_TOKEN"))
+	if err != nil {
+		slog.Error("startup config error", "error", err)
+		return 1
 	}
-	return nil
+	proxy, err := envx.Proxy(httpclient.ProxyFunc)
+	if err != nil {
+		slog.Error("startup config error", "error", err)
+		return 1
+	}
+	listenAddr := listenAddr()
+
+	caCertPath := envx.String(envx.K("PLEX_CA_CERT_PATH"))
+	// Of the address only the server is logged, and the path not at all: a Plex
+	// URL copied from Plex Web can carry an X-Plex-Token query, and a miswired
+	// Compose entry can put the token in either.
+	slog.Info("starting plex-exporter", "version", version,
+		"server", urlform.LogOrigin(plexURL), "listen", listenAddr,
+		"ca_cert_pinned", caCertPath != "")
+
+	client, err := plex.NewClient(plex.Options{
+		ServerURL: plexURL, Token: plexToken, CACertPath: caCertPath, Proxy: proxy,
+	})
+	if err != nil {
+		slog.Error("cannot create plex client", "error", err)
+		return 1
+	}
+	ps := server.New(client)
+
+	if refreshErr := ps.Refresh(ctx); refreshErr != nil {
+		if ctx.Err() != nil {
+			// ctx.Err() is non-nil here only on signal cancellation (the metrics
+			// server has not started yet, so nothing else can cancel ctx); the
+			// inner Refresh deadline leaves the parent ctx.Err() nil, so a
+			// genuinely slow Plex still falls through to the degraded-start path.
+			slog.Info("shutdown requested during startup", "cause", context.Cause(ctx))
+			return 0
+		}
+		// Every Plex failure starts degraded: plex_http_reachable 0 and the
+		// refresh error count carry it until RunRefreshLoop reaches Plex.
+		// The level tells the reader whether to act.
+		if operatorFixable(refreshErr) {
+			slog.Error("cannot connect to plex server", "error", refreshErr)
+		} else {
+			slog.Warn("initial plex connection failed; starting in degraded state", "error", refreshErr)
+		}
+		ps.StartDegraded(refreshErr)
+	} else {
+		ps.SetHTTPReachable(true)
+		ps.SetSessionsReachable(true)
+		slog.Info("connected to plex server",
+			"name", ps.Name, "version", ps.Version,
+			"libraries", len(ps.Libraries))
+	}
+
+	// st holds from the bind to the drain and reads nothing from Plex, so an
+	// unreachable Plex never fails /healthz or /readyz.
+	st := health.NewStatus()
+	loops, err := health.NewLoops(health.NewStatus(), health.LoopsOptions{})
+	if err != nil {
+		slog.Error("cannot build the health state", "error", err)
+		return 1
+	}
+	checks, err := ps.WatchLoops(loops)
+	if err != nil {
+		slog.Error("cannot build the health state", "error", err)
+		return 1
+	}
+	// Before the listener, so no probe finds a loop whose lease has not begun.
+	go func() { _ = loops.Run(ctx) }()
+	ops, err := httpserver.ListenOps(ctx, opsConfig(listenAddr, metricsHandler(newRegistry(ps)), st, checks))
+	if err != nil {
+		slog.Error("cannot start the metrics listener", "error", err)
+		return 1
+	}
+
+	st.Set(true)
+
+	go ps.RunRefreshLoop(ctx)
+	go ps.RunPruneLoop(ctx)
+	go ps.RunSessionPollLoop(ctx)
+	go ps.RunHistoryLoop(ctx)
+	go ps.RunLibraryWalkLoop(ctx)
+
+	slog.Info("starting metrics server", "addr", ops.Addr().String())
+	// The ops listener outlives ctx by its own grace, so the verdict both
+	// probes read flips at the signal and a probe answered during that window
+	// reads 503.
+	context.AfterFunc(ctx, func() {
+		st.BeginDrain()
+		slog.Info("shutting down", "cause", context.Cause(ctx))
+	})
+	if srvErr := httpserver.RunWithOps(ctx, ops); srvErr != nil {
+		slog.Error("metrics server failed", "error", srvErr)
+		return 1
+	}
+	return 0
+}
+
+// operatorFixable reports whether an initial Plex Refresh error will not
+// resolve without operator action: plexapi.IsConfigError (a missing or wrong
+// token, a 404 Plex did not write), an unserved route, an answer no Plex
+// server sent, a *json.SyntaxError or *json.UnmarshalTypeError body, one over
+// the read cap, or a TLS failure httpclient.CauseOf names. Transient
+// connectivity (dial/DNS/timeout, a 5xx) is not.
+func operatorFixable(err error) bool {
+	if plexapi.IsConfigError(err) {
+		return true
+	}
+	// Server.Refresh owns which reads fail it: an unserved route means a proxy or an old Plex.
+	if errors.Is(err, plexapi.ErrRouteNotServed) {
+		return true
+	}
+	// Both reads that can fail Server.Refresh are route calls, so the only unknown
+	// answer this arm can see is the permanent code-200 kind.
+	if plexapi.IsUnknownAnswer(err) {
+		return true
+	}
+	_, badSyntax := errors.AsType[*json.SyntaxError](err)
+	_, badType := errors.AsType[*json.UnmarshalTypeError](err)
+	_, tooLarge := errors.AsType[*plexapi.ResponseTooLargeError](err)
+	if badSyntax || badType || tooLarge {
+		return true
+	}
+	return httpclient.CauseOf(err) == httpclient.CauseTLS
 }
