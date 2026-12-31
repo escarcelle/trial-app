@@ -1,0 +1,10 @@
+*.log
+.DS_Store
+
+# Local agent state
+**/.app-review/
+**/.judgement/
+**/.steering-maintenance/
+
+# Agent workflow scratch
+.agents/
