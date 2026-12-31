@@ -1,0 +1,274 @@
+// Package parsing extracts structured data from fclones command output: the
+// JSON scan report (exact header statistics plus duplicate groups, decoded
+// strictly and streamed so report size never pressures memory) and the text
+// action summary (files processed and bytes reclaimed). The report decode
+// fails loudly on anything malformed -- degraded stats never masquerade as a
+// healthy zero -- while the summary parser tolerates drift and flags an
+// unrecognized summary via ActionSummary.Matched.
+package parsing
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// Report is a decoded fclones JSON scan report: the header's exact numeric
+// statistics, the first groups mapped into display form for per-pair logging,
+// and the full-document totals counted while streaming.
+type Report struct {
+	// Groups holds at most the keepGroups first duplicate groups, mapped
+	// into display form (keeper, duplicates, human-readable size).
+	Groups []DuplicateGroup
+	// Stats is the report header's statistics block (never nil-derived:
+	// DecodeReport rejects a report whose header carries no stats).
+	Stats ReportStats
+	// TotalGroups counts every group in the document, including those
+	// beyond the keepGroups retention cap.
+	TotalGroups int
+	// TotalDuplicates counts every duplicate (non-keeper) file across all
+	// groups in the document, including those beyond the retention cap.
+	TotalDuplicates int
+}
+
+// ReportStats carries the fclones report-header statistics the wrapper
+// consumes. Upstream's FileStats carries further keys, deliberately not
+// mapped here; add a field only alongside the consumer that reads it.
+// Upstream declares the container Option<FileStats>; DecodeReport rejects
+// the null/absent case, so consumers always see concrete values.
+type ReportStats struct {
+	GroupCount        int   `json:"group_count"`
+	RedundantFileSize int64 `json:"redundant_file_size"`
+}
+
+// reportGroupJSON mirrors one fclones FileGroup entry. file_hash is
+// deliberately not consumed.
+type reportGroupJSON struct {
+	Files   []string `json:"files"`
+	FileLen int64    `json:"file_len"`
+}
+
+// DuplicateGroup is a scan-report group in display form: one keeper file
+// plus its duplicates, with the per-file size rendered for log lines.
+type DuplicateGroup struct {
+	Keeper     string
+	SizePerDup string
+	Duplicates []string
+}
+
+// groupsJSON stands for the report's groups array, which readGroups reads. It
+// is true once the document held one.
+type groupsJSON bool
+
+// DecodeReport strictly decodes an fclones JSON report (`fclones group -f
+// json`) from r, streaming the groups so memory holds at most keepGroups
+// retained groups (non-positive keeps none) plus one; totals count them all.
+// A malformed, truncated or trailing-data document, a missing header, groups
+// array or absent or null header.stats, a group under two files or with a
+// negative file_len, or a group_count the streamed groups disagree with is an
+// error; unknown fields pass. The keeper is files[0]. Wire shape verified
+// against fclones v0.35.0 (stable since 0.18): re-verify on every bump.
+func DecodeReport(r io.Reader, keepGroups int) (Report, error) {
+	var report Report
+	groups := json.UnmarshalFromFunc(func(d *jsontext.Decoder, seen *groupsJSON) error {
+		*seen = true
+		return report.readGroups(d, keepGroups)
+	})
+	var doc struct {
+		Header *struct {
+			// A pointer because upstream declares it Option<FileStats>.
+			Stats *ReportStats `json:"stats"`
+		} `json:"header"`
+		Groups groupsJSON `json:"groups"`
+	}
+	if err := json.UnmarshalRead(r, &doc, json.WithUnmarshalers(groups)); err != nil {
+		return Report{}, fmt.Errorf("report: %w", err)
+	}
+
+	switch {
+	case doc.Header == nil:
+		return Report{}, errors.New("report: missing header")
+	case doc.Header.Stats == nil:
+		return Report{}, errors.New("report: header carries no stats (null or absent)")
+	case !bool(doc.Groups):
+		return Report{}, errors.New("report: missing groups array")
+	case doc.Header.Stats.GroupCount != report.TotalGroups:
+		return Report{}, fmt.Errorf("report: header stats claim %d groups but the document carries %d",
+			doc.Header.Stats.GroupCount, report.TotalGroups)
+	}
+	report.Stats = *doc.Header.Stats
+	return report, nil
+}
+
+// readGroups reads the groups array one group at a time, retaining at most
+// keepGroups mapped groups while counting the whole document's totals.
+func (report *Report) readGroups(d *jsontext.Decoder, keepGroups int) error {
+	start, err := d.ReadToken()
+	if err != nil {
+		return err
+	}
+	if start.Kind() != '[' {
+		return fmt.Errorf("groups: unexpected %v", start.Kind())
+	}
+	for d.PeekKind() != ']' {
+		var g reportGroupJSON
+		err = json.UnmarshalDecode(d, &g)
+		if err != nil {
+			return err
+		}
+		if len(g.Files) < 2 {
+			return fmt.Errorf("group %d: %d files, want at least a keeper and one duplicate",
+				report.TotalGroups, len(g.Files))
+		}
+		if g.FileLen < 0 {
+			return fmt.Errorf("group %d: negative file_len %d", report.TotalGroups, g.FileLen)
+		}
+		if len(report.Groups) < keepGroups {
+			report.Groups = append(report.Groups, DuplicateGroup{
+				Keeper:     g.Files[0],
+				SizePerDup: HumanBytes(g.FileLen),
+				Duplicates: g.Files[1:],
+			})
+		}
+		report.TotalGroups++
+		report.TotalDuplicates += len(g.Files) - 1
+	}
+	_, err = d.ReadToken()
+	return err
+}
+
+// ActionSummary holds the parsed "Processed N files and reclaimed X Y space"
+// line from fclones action output.
+type ActionSummary struct {
+	RawLine        string
+	Files          int
+	ReclaimedBytes int64
+	// Estimated is true when fclones reported the reclaimed total as an upper
+	// bound ("reclaimed up to X"). The dedupe action does this because the
+	// dedup ioctl is advisory; link and remove report an exact figure.
+	Estimated bool
+	// Matched is true when a "Processed ... reclaimed ..." summary line was
+	// recognized; Files, ReclaimedBytes and Estimated are read from it, and
+	// a field that does not parse stays zero. It is false on the fallback
+	// path, where RawLine carries the last non-empty output line (or
+	// nothing): there the zero metrics mean "no summary recognized", not
+	// "nothing reclaimed".
+	Matched bool
+}
+
+// reclaimedMetrics parses the file count and reclaimed byte total from a
+// trimmed "Processed <files> files and reclaimed [up to ]<num> <unit>
+// [space]" line. The reclaimed <num> <unit> normally sit at fields[5..6];
+// dedupe's "reclaimed up to" shifts them to fields[7..8] and sets estimated.
+func reclaimedMetrics(rawLine string) (files int, reclaimedBytes int64, estimated bool) {
+	fields := strings.Fields(rawLine)
+	if len(fields) < 7 {
+		return 0, 0, false
+	}
+	if n, err := strconv.Atoi(fields[1]); err == nil && n >= 0 {
+		files = n
+	}
+	numIdx := 5
+	if fields[5] == "up" && fields[6] == "to" {
+		estimated = true
+		numIdx = 7
+		if len(fields) < numIdx+2 {
+			return files, 0, estimated
+		}
+	}
+	return files, parseHumanBytes(fields[numIdx] + " " + fields[numIdx+1]), estimated
+}
+
+// ParseActionSummary extracts structured metrics from fclones action stdout.
+func ParseActionSummary(stdout string) ActionSummary {
+	var summary ActionSummary
+	var lastNonEmpty string
+
+	for line := range strings.SplitSeq(stdout, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		lastNonEmpty = trimmed
+		if idx := strings.Index(line, "Processed"); idx != -1 &&
+			strings.Contains(line, "reclaimed") {
+			summary.RawLine = strings.TrimSpace(line[idx:])
+			summary.Files, summary.ReclaimedBytes, summary.Estimated = reclaimedMetrics(summary.RawLine)
+			summary.Matched = true
+			return summary
+		}
+	}
+
+	if summary.RawLine == "" && lastNonEmpty != "" {
+		summary.RawLine = lastNonEmpty
+	}
+	return summary
+}
+
+// byteUnitMultipliers maps an upper-cased size unit to its byte multiplier.
+// fclones renders decimal SI units (KB..EB) — the same system HumanBytes
+// emits. Re-verify on fclones bumps; an unrecognized unit parses to
+// 0, which the action-summary drift warning then surfaces.
+var byteUnitMultipliers = map[string]int64{
+	"B":  1,
+	"KB": 1_000, "K": 1_000,
+	"MB": 1_000_000, "M": 1_000_000,
+	"GB": 1_000_000_000, "G": 1_000_000_000,
+	"TB": 1_000_000_000_000, "T": 1_000_000_000_000,
+	"PB": 1_000_000_000_000_000, "P": 1_000_000_000_000_000,
+	"EB": 1_000_000_000_000_000_000, "E": 1_000_000_000_000_000_000,
+}
+
+// parseHumanBytes converts "<num> <unit>" (e.g. "1.5 MB", "512 B") into a
+// byte count. Returns 0 on any parse failure.
+func parseHumanBytes(s string) int64 {
+	fields := strings.Fields(s)
+	if len(fields) != 2 {
+		return 0
+	}
+	num, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil {
+		return 0
+	}
+	mult, ok := byteUnitMultipliers[strings.ToUpper(fields[1])]
+	if !ok {
+		return 0
+	}
+	return floatToInt64(num * float64(mult))
+}
+
+// floatToInt64 converts a byte-count float64 to int64, returning 0 for NaN,
+// negative, or out-of-range values. The range is checked BEFORE conversion
+// because converting an out-of-range float64 to int64 is
+// implementation-defined (amd64 wraps to MinInt64, arm64 saturates to
+// MaxInt64), so a post-conversion sign check is not portable.
+func floatToInt64(f float64) int64 {
+	if math.IsNaN(f) || f < 0 || f >= float64(math.MaxInt64) {
+		return 0
+	}
+	return int64(f)
+}
+
+// humanByteSuffixes are the SI-decimal suffixes HumanBytes emits, ordered
+// by ascending magnitude. Package-level (like byteUnitMultipliers) so the
+// table is not rebuilt on every call.
+var humanByteSuffixes = []string{"KB", "MB", "GB", "TB", "PB", "EB"}
+
+// HumanBytes formats a byte count as a short SI-unit string for log lines.
+func HumanBytes(n int64) string {
+	const unit = int64(1_000)
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := unit, 0
+	for x := n / unit; x >= unit && exp < len(humanByteSuffixes)-1; x /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %s", float64(n)/float64(div), humanByteSuffixes[exp])
+}

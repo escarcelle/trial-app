@@ -1,0 +1,135 @@
+# Options of the pinned fclones, one "<command> <flag>[<operand>]" per line, read from its --help.
+# Generated; regenerate with: UPDATE_GOLDEN=1 FCLONES_BIN=<path to fclones> go test ./internal/fclonesflags -run TestBinaryMatchesSnapshot
+complete --help
+complete -h
+dedupe --dry-run
+dedupe --help
+dedupe --isolate <PATH>
+dedupe --keep-name <PATTERN>
+dedupe --keep-path <PATTERN>
+dedupe --match-links
+dedupe --modified-before <timestamp>
+dedupe --name <PATTERN>
+dedupe --no-check-size
+dedupe --no-lock
+dedupe --output <path>
+dedupe --path <PATTERN>
+dedupe --priority <PRIORITY>
+dedupe --rf-over <COUNT>
+dedupe -H
+dedupe -h
+dedupe -m <timestamp>
+dedupe -n <COUNT>
+dedupe -o <path>
+fclones --help
+fclones --progress=<VAL>
+fclones --version
+fclones -V
+fclones -h
+group --base-dir <PATH>
+group --cache
+group --depth <NUMBER>
+group --exclude <PATTERN>
+group --follow-links
+group --format <FORMAT>
+group --hash-fn <NAME>
+group --help
+group --hidden
+group --ignore-case
+group --in-place
+group --isolate
+group --match-links
+group --max <BYTES>
+group --max-prefix-size <BYTES>
+group --max-suffix-size <BYTES>
+group --min <BYTES>
+group --name <PATTERN>
+group --no-copy
+group --no-ignore
+group --one-fs
+group --output <PATH>
+group --path <PATTERN>
+group --regex
+group --rf-over <COUNT>
+group --rf-under <COUNT>
+group --skip-content-hash
+group --stdin
+group --symbolic-links
+group --threads <SPEC>
+group --transform <COMMAND>
+group --unique
+group -.
+group -1
+group -A
+group -H
+group -I
+group -L
+group -S
+group -d <NUMBER>
+group -f <FORMAT>
+group -h
+group -i
+group -n <COUNT>
+group -o <PATH>
+group -s <BYTES>
+group -t <SPEC>
+group -x
+link --dry-run
+link --help
+link --isolate <PATH>
+link --keep-name <PATTERN>
+link --keep-path <PATTERN>
+link --match-links
+link --modified-before <timestamp>
+link --name <PATTERN>
+link --no-check-size
+link --no-lock
+link --output <path>
+link --path <PATTERN>
+link --priority <PRIORITY>
+link --rf-over <COUNT>
+link --soft
+link -H
+link -h
+link -m <timestamp>
+link -n <COUNT>
+link -o <path>
+link -s
+move --dry-run
+move --help
+move --isolate <PATH>
+move --keep-name <PATTERN>
+move --keep-path <PATTERN>
+move --match-links
+move --modified-before <timestamp>
+move --name <PATTERN>
+move --no-check-size
+move --no-lock
+move --output <path>
+move --path <PATTERN>
+move --priority <PRIORITY>
+move --rf-over <COUNT>
+move -H
+move -h
+move -m <timestamp>
+move -n <COUNT>
+move -o <path>
+remove --dry-run
+remove --help
+remove --isolate <PATH>
+remove --keep-name <PATTERN>
+remove --keep-path <PATTERN>
+remove --match-links
+remove --modified-before <timestamp>
+remove --name <PATTERN>
+remove --no-check-size
+remove --no-lock
+remove --output <path>
+remove --path <PATTERN>
+remove --priority <PRIORITY>
+remove --rf-over <COUNT>
+remove -H
+remove -h
+remove -m <timestamp>
+remove -n <COUNT>
+remove -o <path>

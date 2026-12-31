@@ -1,12 +1,71 @@
-# For Loki's ruler. The threshold is a starting point.
+# Alert rules for docker-fclones-scheduler as a Loki ruler (LogQL) group. This
+# file is the alternative to alerts/promql.yaml: load one of the two, not both.
+# Every rule reads the `run finished` record, which each completed run writes
+# once at INFO, so keep LOG_LEVEL at info. Change the `container` selector to the
+# label your log collector sets. Thresholds, windows and severity labels are
+# starting points. The 30h windows are twice SCAN_INTERVAL plus twice
+# SCAN_TIMEOUT at the defaults, the healthcheck's deadline; resize them to your
+# settings. FclonesDown exists only in alerts/promql.yaml; here
+# FclonesScanStalled covers it. Per-alert notes are in docs/monitoring.md.
 groups:
-  - name: trial-app
+  - name: fclones
     rules:
-      - alert: TrialAppFailed
-        expr: sum by (container) (count_over_time({container="trial-app"} |= "level=ERROR" [5m])) > 0
+      # Each state rule reads the latest record in the window, so it fires at
+      # the first run that reports the problem and resolves at the next run
+      # that does not. `| logfmt <field>` extracts that one field; a bare
+      # `| logfmt` would turn every line into its own series.
+      - alert: FclonesRunFailed
+        expr: |
+          last_over_time({container="fclones"} |= `msg="run finished"` | logfmt ok | unwrap ok [30h]) by (container) == 0
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: trial-app reported an error
-          description: "{{ $labels.container }} wrote an ERROR line in the last five minutes."
+          summary: "The last fclones run failed, so no space was reclaimed"
+          description: >
+            The latest `run finished` record has ok=0. Its `result` field names
+            the cause, and the run's ERROR line has the detail. For
+            action_no_op, check the container can write to the scanned
+            folders and, for dedupe, that the filesystem supports reflinks.
+      - alert: FclonesScanStalled
+        expr: |
+          absent_over_time({container="fclones"} |= `msg="run finished"` [30h])
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No fclones run has finished in 30h"
+          description: >
+            No `run finished` record arrived in 30h. Check for a stuck schedule,
+            a phase stuck with SCAN_TIMEOUT=0, no outside trigger with
+            SCAN_INTERVAL=off, or another container holding the scan lock. Also
+            check the container runs and its logs reach Loki.
+      # Only a run whose action reached its summary carries
+      # summary_recognized, so a second line filter selects those runs. A label
+      # filter after `| logfmt summary_recognized` would drop every line under
+      # `by (container)` (grafana/loki#11334), and the rule would never fire.
+      - alert: FclonesFormatDrift
+        expr: |
+          last_over_time({container="fclones"} |= `msg="run finished"` |= `summary_recognized=` | logfmt summary_recognized | unwrap summary_recognized [30h]) by (container) == 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "fclones printed an action summary the container does not recognize"
+          description: >
+            The latest action's summary was not recognized, so files_processed
+            and reclaimed_bytes read zero after real work. The run still
+            succeeds. A --dry-run in FCLONES_ACTION_ARGS causes this by design.
+            Otherwise check the fclones version.
+      - alert: FclonesSpaceReclaimed
+        expr: |
+          sum by (container) (sum_over_time({container="fclones"} |= `msg="run finished"` | logfmt files_processed | unwrap files_processed [30h])) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: "fclones processed {{ $value }} duplicate files in the last 30h"
+          description: >
+            Runs in the last 30h linked, removed or deduplicated {{ $value }}
+            duplicate files. Each `run finished` record's reclaimed_bytes field
+            gives the space freed. This is a success notice and needs no action.
