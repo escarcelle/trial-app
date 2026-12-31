@@ -1,0 +1,17 @@
+# Example compose for docker-keepalived. See the README for all configuration options and hardening.
+services:
+  keepalived:
+    image: ghcr.io/cplieger/docker-keepalived:v2
+    container_name: keepalived
+    restart: unless-stopped
+
+    # VRRP sends multicast adverts on your LAN, so it needs host networking and these two capabilities.
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+
+    # Put keepalived.conf in ./keepalived and your scripts in ./keepalived/scripts before the first start.
+    # Give the folder to root and let only root write to it, or keepalived disables your scripts.
+    volumes:
+      - "./keepalived:/etc/keepalived:ro"
