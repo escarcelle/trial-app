@@ -57,9 +57,9 @@ RUN url="https://github.com/radvd-project/radvd/releases/download/${RADVD_VERSIO
 EOF
 
 # No --chmod: BuildKit applies it to the destination DIRECTORY it creates as well as to
-# the files, so --chmod=644 shipped /usr/share/licenses/docker-radvd/ as drw-r--r-- and
+# the files, so --chmod=644 shipped /usr/share/licenses/trial-app/ as drw-r--r-- and
 # only root could traverse it. Both files are already 0644 in git.
-COPY LICENSE NOTICE /out/usr/share/licenses/docker-radvd/
+COPY LICENSE NOTICE /out/usr/share/licenses/trial-app/
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base
 
@@ -83,9 +83,9 @@ RUN apk add --no-cache bzip2 curl lzip spdx-licenses-text tar xz zstd
 COPY --from=base /lib/apk/db/installed /image/lib/apk/db/installed
 COPY --from=base /etc/alpine-release /image/etc/alpine-release
 COPY --from=base /etc/apk/arch /image/etc/apk/arch
-COPY scripts/collect-licenses.sh licenses/APK-MANIFEST /tmp/apk-licenses/
-RUN sh /tmp/apk-licenses/collect-licenses.sh --apk /image \
-        --manifest /tmp/apk-licenses/APK-MANIFEST --out /out/usr/share/licenses
+# v1.0.0-dev.39
+ADD https://github.com/escarcelle/ci.git#e156e7969b1d0d50e0bfedea23c918267fa4bf58:licenses /ci/
+RUN sh /ci/collect-licenses.sh --apk /image
 
 FROM base AS test
 ARG RADVD_VERSION
@@ -107,7 +107,6 @@ RUN apk add --no-cache bash \
 # `final` must remain last: the CI gate builds the default target, and the marker
 # COPY is what forces the test stage to build and pass first.
 FROM base AS final
-
 LABEL org.opencontainers.image.licenses="Apache-2.0 AND BSD-4-Clause"
 COPY --from=test /tests-passed /tests-passed
 COPY --from=apk-licenses /out/usr/share/licenses/ /usr/share/licenses/
