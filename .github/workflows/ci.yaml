@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: escarcelle/ci/.github/workflows/validate.yaml@e0069d9deb0d23808def8818f5738be71a7894f4 # feat/keep-package-names
+    uses: escarcelle/ci/.github/workflows/validate.yaml@e156e7969b1d0d50e0bfedea23c918267fa4bf58 # v1.0.0-dev.39
   look:
     needs: ci
     if: ${{ !cancelled() && github.ref_name == 'dev' }}
