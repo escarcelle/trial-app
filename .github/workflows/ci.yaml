@@ -3,7 +3,7 @@ on:
   pull_request:
   merge_group:
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "32 3 * * *"
   workflow_dispatch:
 permissions:
   contents: read
