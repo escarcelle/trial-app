@@ -1,0 +1,104 @@
+package agent
+
+// A turn opened after the process decided to stop has no closer left, so it reached the wire with no terminal frame.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/cplieger/marotte/internal/command"
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+// openTurn refuses a dead context before it appends, so the log is untouched and the registry holds nothing.
+func TestOpenTurn_RefusesAnAlreadyDeadContext(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		source marotte.TurnOpenSource
+	}{
+		{name: "prompt", source: marotte.TurnSourcePrompt},
+		{name: "empty_retry", source: marotte.TurnSourceEmptyRetry},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, cs, _ := newTestHub(t)
+			t.Cleanup(func() { shutdownHub(t, h) })
+			seedChat(t, cs, "c1")
+
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			id, err := h.coord.openTurnNow(ctx, "c1", command.TurnOpen{Source: tc.source, Prompt: &marotte.EntryPrompt{ID: "m-1", Text: "hi"}})
+			if err == nil || id != "" {
+				t.Errorf("OpenTurn(cancelled ctx, %v) = (%q, %v), want (\"\", ctx error): a dead context opens nothing", tc.source, id, err)
+			}
+			if got := h.coord.turns.openTurnIDs("c1"); len(got) != 0 {
+				t.Errorf("OpenTurn(cancelled ctx, %v) left %d turn(s) open on the chat", tc.source, len(got))
+			}
+			if entries, err := cs.All(t.Context(), "c1"); err != nil || len(entries) != 0 {
+				t.Errorf("the log holds %d entries (err %v) after a refused open, want none", len(entries), err)
+			}
+		})
+	}
+}
+
+// startTurn answers false for a dead ctx after a successful openTurn and the turn stays open for the caller's
+// turn end rule.
+func TestStartTurn_RefusesADeadContextAfterTheOpen(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	t.Cleanup(func() { shutdownHub(t, h) })
+	seedChat(t, cs, "c1")
+
+	id, err := h.coord.openTurnNow(t.Context(), "c1", command.TurnOpen{Source: marotte.TurnSourcePrompt, Prompt: &marotte.EntryPrompt{ID: "m-1", Text: "hi"}})
+	if err != nil {
+		t.Fatalf("OpenTurn: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if h.coord.startTurn(ctx, command.TurnRef{Chat: "c1", Turn: id}, nil) {
+		t.Errorf("startTurn(cancelled ctx, %q) = true, want false", id)
+	}
+	if h.coord.startTurn(t.Context(), command.TurnRef{Chat: "c1", Turn: "t-never-opened"}, nil) {
+		t.Error("startTurn(live ctx, unknown id) = true, want false: the registry holds no such turn")
+	}
+	if got := h.coord.turns.openTurnIDs("c1"); len(got) != 1 || got[0].ID != id {
+		t.Errorf("open turns after the refused start = %v, want the opened turn %q alone", got, id)
+	}
+}
+
+// A prompt parked in its session open when Shutdown lands still reaches a terminal frame. Unlike
+// TestPromptTurn_ShutdownPreGoroutineStillDrainsTheTurn, which passes through a closer race, this pins that no turn
+// opens and the prompt takes its zero-epoch branch.
+func TestPromptTurn_ShutdownBeforeTheTurnOpensStartsNoTurn(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	seedChat(t, cs, "c1")
+	entered, gate := gateSessionOpen(h)
+	defer close(gate)
+
+	if rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "prompt", ChatID: "c1",
+		Payload: json.RawMessage(`{"text":"hi","message_id":"m-1"}`),
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("prompt ack = %d, body %s", rec.Code, rec.Body.String())
+	}
+	<-entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := h.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown = %v", err)
+	}
+
+	if open := h.coord.turns.openTurnIDs("c1"); len(open) != 0 {
+		t.Errorf("%d turn(s) still open after shutdown, want none", len(open))
+	}
+	types := extractTypes(t, bufferedSince(h, 0))
+	if missing := missingEvents(types, string(marotte.EventError)); missing != nil {
+		t.Errorf("events = %v, want the prompt's terminal error frame", types)
+	}
+}

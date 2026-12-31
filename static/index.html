@@ -1,0 +1,2486 @@
+<!-- prettier-ignore -->
+<!DOCTYPE html>
+<!-- prettier-ignore -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <!-- `default`, not `black-translucent`: the translucent value puts the page under
+       the status bar, where iPadOS draws a Liquid Glass blur over it. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Marotte">
+  <!-- The dark `--c-bg-primary` (01-tokens.css owns it; cmd/bundle/themecolor_test.go pins this
+       copy). /prepaint.js rewrites it before first paint to the theme this device last cached, so
+       dark is what a client that never runs the script or ignores the change shows. With no cached
+       choice it follows the OS until the server's setting arrives and repaints both. -->
+  <meta name="theme-color" content="#0a0a14">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152.png">
+  <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167.png">
+  <link rel="manifest" href="/manifest.json">
+  <title>Marotte for Kiro</title>
+  <!-- Blocking and ahead of the stylesheet: it sets the theme, sidebar width,
+       pointer tier and shell panel the first frame paints with, and the viewport
+       clause that stops iOS zooming on a focused field. -->
+  <script src="/prepaint.js"></script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- The marotte mark. Its viewBox is the 3:5 box around the ink, so a 3:5 box frames the mark.
+       ic-memory is the Memory glyph the docs Memories tab and a Memory tool card both use (icons.ts
+       ICON_TOOL_MEMORY); it takes its stroke from the svg that uses it. -->
+  <svg width="0" height="0" aria-hidden="true">
+    <defs>
+      <symbol id="vk-logo" viewBox="20 0 60 100"><path fill="currentColor" d="m74.92 84.29.71.41c2.77 1.34 4.13 4.36 2.42 7.14a4.5 4.5 0 0 1-6.12 1.65c-2.22-1.19-2.88-2.88-2.38-5.19.25-1.14.25-1.16-.03-1.68l-3.09-5.92-1.19-2.18-.52-1.01c-.67-1.28-.6-1.84-1.85-.99a16 16 0 0 1-3.56 1.91c-1 .38-1.09.48-1.14 1.22l-.13 1.46-.7 3.09-2.18 12.56a.84.84 0 0 1-1.01.6l-.29-.19a34 34 0 0 1-4.73-5.28l-.62-.86-.82.22q-4.3 1.08-8 1.12l-.16-.02c-1.28-.32-1.22-6.51-1.21-7.65l.07-1.85-1.64-.74q-3.19-1.51-5.65-3.29a.83.83 0 0 1 .15-1.36l11.1-5.9.44-.32a25 25 0 0 1 2.56-1.76l.71-.44c.18-.18.18-.45 0-1.37l-.48-2.77c-.6-3.66-.19-4.86 1.62-8.21 1.83-3.39 1.99-3.84 5.81-2.7 1.11.33 6.43 1.36 6.8 1.89.68 1-.56 2.24-1.36 2.71-1.16.67-2.23.81-4.41.58-1.43-.15-1.71.02-2.09 1.5a.8.8 0 0 0 .18.65l.66.72a7.8 7.8 0 0 1 2.01 6.56c-.07.58-.05.79.07.82.32.08.92-1.54 1.02-2.73a8.5 8.5 0 0 0-1.17-4.81c-.4-.69-.92-1.28.25-1.22 2.56.13 4.31-.53 5.97-2.44l1.31-1.48c1.2-1.35 1.64-2 1.5-2.23-.46-.76-1.94 2.38-2.59.85-.62-1.39-1.93-1.48-3.29-1.74a78 78 0 0 1-5.51-1.35c-.47-.2-.69-.48-1.21-1.5l-4.01-7.83c-.44-.94-.92-1.82-1.07-1.98-.42-.45-1.97.13-2.74.05-1.53-.14-2.51-1.06-2.07-2.69.22-.78.16-.84-.82-1.16-2.97-.96-4.09-2.25-5.64-4.77-1.12-1.84-2.68-4.35-5.17-4.15-3.08.24-3.62 2.86-3.41 5.34.18 2.18.98 1.12 2.4 2.33 2.66 2.22-.39 7.1-3.63 5.1a3.2 3.2 0 0 1-1.33-4.03q.35-.81.33-1.02l-.42-.79c-2.74-4.49-3.85-10.08.97-13.86a8.2 8.2 0 0 1 5.32-1.64c.92 0 .98-.1.71-1.19a15 15 0 0 1-.02-7.63c.27-1.07.4-1.19-.65-1.56-2.22-.77-3.36-2.94-2.37-5.16 1.9-4.34 8.56-1.74 6.83 3.06-.28.77-.22.9.5 1.14 2.67.91 4.62 2.18 6.4 4.17l.68.82c.52.71.71.48 1.11-.17 1.85-2.95 5.76-4.33 9.08-3.5a9.2 9.2 0 0 1 5.89 4.9l.91 2.24q.28.74.5.85l.68.22c1.48.43 2.55 1.36 2.63 2.97.18 3.4-4.24 4.65-6.02 1.72-1.05-1.72.47-3.12.14-3.91-.44-1.04-2.99-2.29-4.18-2.29-1.69-.02-2.78 1.12-3.22 2.67-1 3.55 1.73 6.07 2.01 9.57.08.95.05 1.26-.25 2.6-.55 2.45.31.86 1.29 2.45 1.32 2.2-1.67 3.59-1.48 4.33.04.2.32.77.93 1.91l2.26 4.3.49.88 1.82 3.46c.98 1.91 1.08 2.1 1.29 2.18.16.04.34-.08.76-.52 1.69-1.76 3.99-2.89 5.92-.85.58.62.82 1.18 1.07 2.5.23 1.21 1.81 1.04 2.58 2.26.5.79.64 1.55.48 2.56-.12.74-.08.82.6 1.21 1.84 1.05 2.11 2.54 1.64 4.46-.18.71-.16.83.17 1.25 2.26 2.87.33 5.42-1.99 7.47-.55.5-.66.65-.66.87.01.17.13.42 1.19 2.45l.83 1.51 3.99 7.6zm-8.59-24.53-1.37.98a55 55 0 0 1-4.43 3.04c-.97.59-1.08.7-1.03.99.31 1.8 4.29-1.78 4.57-2.03.99-.9 3.34-3.3 2.26-2.98m1.92 5.86c0-.15-.18-.21-.38-.12l-5.11 3.06c-.57.42-.14.89.47.7.8-.25 5.05-2.7 5.02-3.64"/></symbol>
+      <symbol id="ic-memory" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+    </defs>
+  </svg>
+  <!-- THE SHELL PAINTS IN THE FIRST FRAME. There is no splash and #app is not
+       hidden: the chrome below is authored HTML with no data dependency, so the
+       only thing a network answer can change is the CONTENT of a region, and each
+       region that has pending content carries its own skeleton (the tab strip
+       below, the sidebar identity row, and the transcript's own placeholder in
+       chat.ts). An opaque overlay over a hidden app is indistinguishable from a
+       blocked main thread, which is what most of the reported "5-10 s frozen
+       window" was. -->
+  <div id="app">
+    <nav id="sidebar">
+      <div class="sidebar-header">
+        <div class="logo">
+          <svg class="logo-icon" aria-hidden="true"><use href="#vk-logo"/></svg>
+          <p class="logo-name">Marotte <span class="logo-subtitle">for Kiro</span></p>
+        </div>
+        <div class="sidebar-header-actions">
+          <button type="button" id="theme-btn" class="icon-btn" data-tooltip="Toggle theme" aria-label="Toggle theme">
+            <span class="icon-swap">
+              <svg class="theme-icon-dark ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+              <svg class="theme-icon-light hidden ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+              <svg class="theme-icon-system hidden ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 000 18z" fill="currentColor" stroke="none"/></svg>
+            </span>
+          </button>
+          <!-- The touch/mouse toggle, in the slot Settings vacated. Authored here
+               rather than built by pointer-mode.ts so it exists on the first frame:
+               the reveal is a class removal, not an insertion, and `.hidden` is the
+               pre-JS state. `aria-pressed` and the tooltip carry the mouse-mode
+               wording and are repainted on init from the tier actually in force;
+               `aria-label` is the accessible name and does not flip.
+
+               The fine face is Lucide's `mouse`; the coarse face is Lucide's
+               `pointer` redrawn narrower (17 units wide). Its THREE folded
+               fingers are load-bearing rather than detail: a two-path reduction
+               of it shipped until 2026-09, and one long finger centred between
+               a single knuckle and a thumb reads as an obscene gesture.
+               Whatever redraws this keeps folded fingers on BOTH sides of the
+               extended one. -->
+          <button type="button" id="pointer-mode-btn" class="icon-btn hidden" data-tooltip="Mouse mode. Switch to touch mode" aria-label="Touch mode" aria-pressed="false">
+            <span class="icon-swap">
+              <svg class="pointer-icon-fine ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="7"/><path d="M12 7v4"/></svg>
+              <svg class="pointer-icon-coarse hidden ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 14V4.75a1.75 1.75 0 0 1 3.5 0V10"/><path d="M13.5 11V9.5a1.75 1.75 0 0 0-3.5 0V11"/><path d="M17 12V10.5a1.75 1.75 0 0 0-3.5 0V12"/><path d="M17 12.5a1.75 1.75 0 1 1 3.5 0v2A6.5 6.5 0 0 1 14 21h-2c-2.2 0-3.4-.7-4.5-1.8l-3.6-3.6a1.6 1.6 0 0 1 2.3-2.3l.3.3"/></svg>
+            </span>
+          </button>
+          <button type="button" id="sidebar-close" class="icon-btn sidebar-close-only" data-tooltip="Close menu" aria-label="Close menu">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="sidebar-actions">
+        <button type="button" id="new-chat" class="sidebar-action-btn" data-tooltip="New chat" aria-label="New chat">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>
+          New chat
+        </button>
+        <button type="button" id="new-bot" class="sidebar-action-btn sidebar-square-btn" data-tooltip="New Bot" aria-label="New Bot">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="7.5" cy="9" r="2.5" fill="currentColor" stroke="none"/><circle cx="16.5" cy="9" r="2.5" fill="currentColor" stroke="none"/><path d="M8 15q4 4 8 0"/></svg>
+        </button>
+      </div>
+      <div id="tab-sections" class="tab-sections">
+        <section id="open-section" class="side-section" aria-labelledby="open-section-name" data-drop="tabs" data-drop-label="Unpin tab">
+          <h2 class="side-section-h" hidden>
+            <button type="button" class="side-section-toggle" aria-expanded="true" aria-controls="tab-list" aria-labelledby="open-section-name" aria-describedby="open-section-desc">
+              <span class="disclosure-chevron side-section-chevron" aria-hidden="true"><svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+              <span class="side-section-name" id="open-section-name">Open</span>
+              <span class="side-section-dot tab-status-dot" aria-hidden="true"></span>
+              <span class="side-section-count" aria-hidden="true"></span>
+              <span class="sr-only" id="open-section-desc"></span>
+            </button>
+          </h2>
+          <!-- The strip's pending state, authored so it paints before any script has
+               run. boot.ts removes it when the tab set has been adopted (or provably
+               cannot be), and tabs.ts leaves it alone: renderDOM reconciles children
+               by data-tab-id and this row set carries none. -->
+          <div id="tab-list" class="side-section-list" role="tablist" aria-label="Open tabs" aria-orientation="vertical">
+            <div id="tab-strip-skeleton" aria-hidden="true">
+              <div class="skeleton skeleton-tab-row"></div>
+              <div class="skeleton skeleton-tab-row"></div>
+              <div class="skeleton skeleton-tab-row"></div>
+            </div>
+          </div>
+        </section>
+        <section id="pinned-section" class="side-section" aria-labelledby="pinned-section-name" data-drop="tabs" data-drop-label="Pin tab" hidden>
+          <h2 class="side-section-h">
+            <button type="button" class="side-section-toggle" aria-expanded="true" aria-controls="pinned-list" aria-labelledby="pinned-section-name" aria-describedby="pinned-section-desc">
+              <span class="disclosure-chevron side-section-chevron" aria-hidden="true"><svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+              <span class="side-section-name" id="pinned-section-name">Pinned</span>
+              <span class="side-section-dot tab-status-dot" aria-hidden="true"></span>
+              <span class="side-section-count" aria-hidden="true"></span>
+              <span class="sr-only" id="pinned-section-desc"></span>
+            </button>
+          </h2>
+          <div id="pinned-list" class="side-section-list" role="tablist" aria-label="Pinned" aria-orientation="vertical"></div>
+        </section>
+        <section id="bot-section" class="side-section" aria-labelledby="bot-section-name" hidden>
+          <h2 class="side-section-h">
+            <button type="button" class="side-section-toggle" aria-expanded="true" aria-controls="bot-list" aria-labelledby="bot-section-name" aria-describedby="bot-section-desc">
+              <span class="disclosure-chevron side-section-chevron" aria-hidden="true"><svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+              <span class="side-section-name" id="bot-section-name">Bots</span>
+              <span class="side-section-dot tab-status-dot" aria-hidden="true"></span>
+              <span class="side-section-count" aria-hidden="true"></span>
+              <span class="sr-only" id="bot-section-desc"></span>
+            </button>
+          </h2>
+          <div id="bot-list" class="side-section-list" role="tablist" aria-label="Bots" aria-orientation="vertical"></div>
+        </section>
+        <section id="history-section" class="side-section" aria-labelledby="history-section-name" data-drop="close" data-drop-label="Close tab" hidden>
+          <h2 class="side-section-h">
+            <button type="button" class="side-section-toggle" aria-expanded="false" aria-controls="history-list" aria-labelledby="history-section-name" aria-describedby="history-section-desc history-section-kept">
+              <span class="disclosure-chevron side-section-chevron" aria-hidden="true"><svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+              <span class="side-section-name" id="history-section-name">History</span>
+              <span class="side-section-note" id="history-section-kept" hidden></span>
+              <span class="side-section-count" aria-hidden="true"></span>
+              <span class="sr-only" id="history-section-desc"></span>
+            </button>
+          </h2>
+          <ul id="history-list" class="history-list">
+            <li>
+              <button type="button" id="history-more" class="history-more" aria-label="More history">
+                <svg class="ic-ui" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                More
+              </button>
+            </li>
+          </ul>
+        </section>
+      </div>
+      <div class="sidebar-footer">
+        <div class="popup-anchor">
+          <!-- The connection mark and the address are ONE button, and it is the
+               popup's trigger: a reader presses the row rather than an 8px disc.
+               Its children are non-interactive spans, because axe's
+               nested-interactive is serious and aria-hidden + tabindex="-1" does
+               not clear it. The account link the address used to carry now
+               lives INSIDE the card below, where a real <a> is legal.
+
+               The `.sr-only` subject is `position: absolute` (40-a11y.css), so it
+               is OUT OF FLOW and this button has exactly TWO flex items: the mark
+               and the address. That is what makes the address's available width
+               `W - 32 - A` rather than `W - 44 - A`, which is the one thing the
+               "nothing moved" test exists to catch. -->
+          <button type="button" id="account-btn" class="account-btn pill-expandable">
+            <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+            <!-- Pending until /api/whoami answers. The identity row is the ONLY thing
+                 that verdict gates; the shimmer is replaced by the address (or by
+                 nothing, for the two arms that name nobody) in renderIdentity. -->
+            <span id="user-email" class="sidebar-email"><span class="skeleton sidebar-email-skeleton" aria-hidden="true"></span></span>
+            <!-- The subject, so the accessible name is name-from-contents and stays
+                 that shape in every state. Whitespace-joined, so the name reads
+                 "<address> Account and connection status". The live connection state
+                 is the DESCRIPTION (data-tooltip, written by status.ts), never the
+                 name. -->
+            <span class="sr-only">Account and connection status</span>
+          </button>
+          <!-- The card is a SIBLING of its trigger, inside the anchor: a
+               pressed trigger must not scale its own open menu, and a card
+               nested in a <button> puts interactive content inside one. -->
+          <span id="status-card" class="pill-expand-content pill-status-content hidden">
+            <span class="pill-detail" id="st-ws">-</span>
+            <span class="pill-sep"></span>
+            <span class="pill-detail" id="st-kiro">-</span>
+            <!-- The auth row is an ERROR row now: "signed in" said what the address
+                 above already says, and the two arms left are exactly the ones that
+                 leave that address EMPTY, so this row is what explains the blank.
+                 Its separator hides with it, or a hidden row leaves a dangling rule. -->
+            <span class="pill-sep" id="st-auth-sep" hidden></span>
+            <span class="pill-detail" id="st-auth" hidden></span>
+            <!-- How the account signed in: the method, start URL, region and Kiro profile. -->
+            <span class="pill-sep" id="st-signin-sep" hidden></span>
+            <span class="pill-detail" id="st-signin-method" hidden></span>
+            <span class="pill-detail" id="st-signin-url" hidden></span>
+            <span class="pill-detail" id="st-signin-region" hidden></span>
+            <span class="pill-detail" id="st-signin-profile" hidden></span>
+            <a class="pill-account" id="st-account" hidden
+               href="https://app.kiro.dev/account/usage" target="_blank" rel="noopener">
+              <span class="pill-account-lines">
+                <span class="pill-account-plan" id="acct-plan"></span>
+                <span class="pill-account-meter" id="acct-meter"></span>
+                <!-- The overage state, READ-ONLY: there is no programmatic setter
+                     for it anywhere in kiro-cli (the live 2.21.4 sidecar carries one
+                     `_kiro/account/*` string and it is `getUsage`), so the state is
+                     displayed and the row's own link is what routes the reader to
+                     the page that can change it. A THIRD LINE inside this stack
+                     rather than a control: it inherits the enclosing `<a>`, so
+                     "link out" costs no second interactive element and cannot trip
+                     axe's `nested-interactive`.
+
+                     NO CLASS, for the same reason the mark below carries none: it
+                     needs no rule. `.pill-account-lines` is a flex column, so the
+                     stack and its gap are already right, and leaving `color`
+                     undeclared inherits the row's own ink ladder — secondary at
+                     rest exactly like the plan line above, lifted to
+                     `--c-text-primary` by `.pill-account`'s hover and press arms.
+                     That is the ink 15-input.css already measures for this row on
+                     all three status tints, so it introduces none. A class with no
+                     rule would be dead weight, and a rule would be empty. -->
+                <span id="acct-overage"></span>
+                <!-- Credits beside the plan's, a line each. -->
+                <span id="acct-extras" hidden></span>
+              </span>
+              <!-- No class beyond `.ic-ui`, and that is a decision rather than an
+                   omission: the mark must declare NO `color` (measured — every
+                   named ink that fits the row's hierarchy fails 3:1 on one of the
+                   two washes), and 03-base.css's
+                   `:where(.ic-inline, .ic-ui, .ic-lg, .ic-hero)` already declares
+                   the only other thing it needs, `flex-shrink: 0`. A
+                   `.pill-account-out` rule would therefore be empty, which
+                   stylelint's `block-no-empty` rejects outright. -->
+              <svg class="ic-ui" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              <span class="sr-only">Open account usage at app.kiro.dev</span>
+            </a>
+          </span>
+        </div>
+        <div class="sidebar-footer-actions">
+          <button type="button" id="logout-btn" class="icon-btn" data-tooltip="Log out" aria-label="Log out">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="sidebar-resize" class="sidebar-resize"></div>
+    </nav>
+
+    <main id="chat-area">
+      <div class="chat-toolbar">
+        <!-- The page's heading, for every view, written by page-title.ts. Left
+             aligned, and the bar's only non-action content; the actions take the
+             row's other end because this takes its slack. ONE row at every width:
+             a title wider than its room ellipsizes, and when the actions leave it
+             less than ten characters page-title.ts clips this whole heading to
+             screen-reader-only rather than wrapping it onto a second row or
+             showing a stub. The id is that module's handle; the styling is by class. -->
+        <div id="titlebar-heading" class="titlebar-heading">
+          <h1 id="titlebar-title" class="titlebar-title">Marotte</h1>
+          <span class="titlebar-sep" aria-hidden="true"></span>
+          <span id="titlebar-subtitle" class="titlebar-subtitle"></span>
+        </div>
+        <!-- A created Bot's one pause control (bot-pause.ts); hidden in every other view. -->
+        <button type="button" id="bot-pause-btn" class="icon-btn hidden" data-tooltip="Pause Bot" aria-label="Pause Bot"></button>
+        <!-- One button, five destinations: find-dispatch.ts routes it by the
+             active tab, so the label cannot name one view. It said "Search this
+             chat" on every view, including the two where the click did nothing. -->
+        <!-- ONE GRID FOR THE WHOLE BAR: 24-unit viewBox, stroke 2, round caps and
+             joins, and every glyph's ink box 2..22 x 2..22 centred on (12,12) —
+             the hamburger's 3..21 is the one deliberate exception. Check a new
+             glyph with `getBBox()`, which returns the box WITHOUT the stroke, so
+             the ink is 1 unit wider on every side. -->
+        <button type="button" id="find-btn" class="icon-btn" data-tooltip="Search (Ctrl+F)" aria-label="Search" aria-pressed="false">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+        </button>
+        <button type="button" id="files-btn" class="icon-btn toolbar-global" data-tooltip="File browser" aria-label="File browser" aria-pressed="false" aria-keyshortcuts="Control+Shift+F">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h3l3 3h6a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z"/></svg>
+        </button>
+        <button type="button" id="git-btn" class="icon-btn toolbar-global" data-tooltip="Toggle git" aria-label="Toggle git" aria-pressed="false" aria-keyshortcuts="Control+Shift+G">
+          <svg class="git-btn-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 009 9"/></svg>
+          <span id="git-badge" class="git-badge hidden"></span>
+        </button>
+        <button type="button" id="shell-btn" class="icon-btn toolbar-global" data-tooltip="Toggle shell" aria-label="Toggle shell" aria-pressed="false" aria-keyshortcuts="Control+/">
+          <!-- Boxed prompt, DELIBERATELY not the bare `>_` on the shell panel's own
+               header and on tool cards: a bare prompt reaches 12 of the grid's 15
+               units, so in this row it reads short against its boxed neighbours.
+               menu-icons.test.ts pins the divergence and the frame's 3-unit grid.
+
+               Only the FRAME and the underscore's y are on that grid: a diagonal's
+               endpoints and a round cap's end have no crisp phase, so the mark is
+               placed for equal clearance instead (3 units each side of the frame's
+               inner ink) and sized to 3.75x7.5 to fill the box. -->
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7.5 7.5l3.75 3.75-3.75 3.75"/><path d="M12.75 15h3.75"/></svg>
+        </button>
+        <button type="button" id="docs-btn" class="icon-btn toolbar-global" data-tooltip="Kiro docs" aria-label="Kiro docs" aria-pressed="false">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="18" x="3" y="3" rx="1"/><path d="M7 3v18"/><path d="M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z"/></svg>
+        </button>
+        <!-- LAST of the app-wide tools (`.toolbar-global`), and deliberately not
+             last child: the hamburger below is `display: none` outside the phone
+             layout (screen-shape.ts `PHONE_LAYOUT_QUERY`), so Settings IS the
+             visually last item on a desktop, while on a phone the rightmost slot
+             belongs to the menu by platform convention and is the only reason that
+             button exists. It stays a direct child of `.chat-toolbar`: 12-chat.css
+             and toolbar-more.ts select `.chat-toolbar > .toolbar-global`, so a
+             wrapped button would stay on a narrow bar and leave More's menu. -->
+        <button type="button" id="settings-btn" class="icon-btn toolbar-global" data-tooltip="Settings" aria-label="Settings" aria-pressed="false" aria-keyshortcuts="Control+,">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <!-- Stands in for every `.toolbar-global` button where the chat area is
+             too narrow for them and a title (12-chat.css); toolbar-more.ts builds
+             its menu from those buttons, which stay in the page, hidden. -->
+        <button type="button" id="toolbar-more" class="icon-btn toolbar-more" data-tooltip="More tools" aria-label="More tools" aria-haspopup="menu" aria-expanded="false">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+        </button>
+        <button type="button" id="menu-toggle" class="icon-btn mobile-only" data-tooltip="Menu" aria-label="Menu">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18M3 12h18M3 20h18"/></svg>
+        </button>
+      </div>
+
+      <div id="page-line" class="page-line" hidden>
+        <span id="page-line-text" role="status"></span>
+        <button type="button" id="page-line-btn" class="btn-small"></button>
+      </div>
+
+      <!-- Chat view -->
+      <div id="chat-view" data-tab-view>
+        <!-- A FLEX CHILD of the chat view, not a child of #messages-wrap-outer.
+             It sat inside that wrapper beside `#messages-wrap`, which is
+             `position: absolute; inset: 0` — so the scroller covered the whole
+             wrapper INCLUDING the banner band, and every pointer event over a
+             banner landed on the transcript instead. The measured consequence was
+             an `agent_config_error` whose "Open custom instructions" button could
+             not be clicked at all. Here the band takes real height and the
+             transcript starts below it. -->
+        <div id="banner-stack" class="banner-stack"></div>
+        <div id="messages-wrap-outer">
+          <div id="messages-wrap" tabindex="-1">
+            <div id="messages"></div>
+            <div id="empty-chat-logo" class="empty-chat-logo hidden">
+              <svg aria-hidden="true"><use href="#vk-logo"/></svg>
+            </div>
+          </div>
+          <button type="button" id="scroll-bottom" class="scroll-resume hidden" data-tooltip="Scroll to bottom" aria-label="Scroll to bottom">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13l5 5 5-5M7 6l5 5 5-5"/></svg>
+            <span>Latest</span>
+          </button>
+          <div id="bot-setup" class="bot-setup hidden" role="region" aria-labelledby="bot-setup-name"></div>
+          <div id="bot-advanced" class="bot-advanced hidden" role="region" aria-label="Advanced setup"></div>
+        </div>
+        <!-- The three decision dialogs used to live here as centered <dialog>
+             modals with a backdrop. They are one dock region now, inside the
+             bottom bar below (#decision-dock): a permission ask, an MCP
+             elicitation form and an agent question all render there, above the
+             message box and never inside it. decision-dock.ts owns the queue. -->
+        <!-- method="dialog" is the native-submission backstop: if a dynamically
+             added button ever lands in this form without type="button", or the
+             submit handler throws before preventDefault, the browser would
+             otherwise perform a GET navigation to the current URL — the
+             "sending a message reloads the whole page" failure. A dialog-method
+             submission on a form with no ancestor <dialog> is specified to do
+             NOTHING (HTML, form submission algorithm), so the failure mode is
+             silence. It replaced action="javascript:void 0", which reached the
+             same place through a CSP form-action violation: same protection,
+             plus an invalid attribute value and a console error on every
+             occurrence. The submit EVENT is unaffected — it fires before the
+             method is consulted, so prompt-input.ts still owns sending. -->
+        <form id="prompt-form" class="bottom-bar" method="dialog">
+          <!-- The interaction dock. A sibling of .prompt-box, not a child: it
+               shares the bar's background but is not part of the text input,
+               and the bar grows upward to expose it. A bottom-bar region rather
+               than a composer feature because a workflow-run tab has no
+               composer and still has to be able to ask. -->
+          <div id="decision-dock" class="decision-dock hidden" role="group" aria-label="Waiting for your decision"></div>
+          <!-- The holding area: the run bar, then the waiting messages, under one
+               cap (holding-area.ts, 26-dock.css), so however many there are the
+               composer stays on screen. -->
+          <div id="holding-area" class="holding-area">
+            <!-- The live workflow runs this chat launched, one line each. Between
+                 the dock and the steer stack because the ordering rule is by scope:
+                 the dock blocks the turn, the run bar spans turns, the steer stack
+                 is scoped to the current turn, the box is what comes next. A run
+                 outlives the turn that started it (run_workflow returns as soon as
+                 the run is created), so this is the surface that persists across
+                 turns and across a reload while the invocation card scrolls away. -->
+            <!-- The host is the rows' container, so a container query can change the list's own columns. -->
+            <div class="tracker-host">
+              <div id="run-bar-fold" class="tracker-fold" hidden></div>
+              <ul id="run-bar" class="run-bar hidden" aria-label="Workflow runs from this chat"></ul>
+            </div>
+            <!-- The chat's running background jobs (jobs-tracker.ts), folding as the runs do: below
+                 them, since a job is a command of this chat's own turns, hidden while none runs. -->
+            <div id="jobs-tracker" class="tracker-host" hidden>
+              <div id="jobs-tracker-fold" class="tracker-fold" hidden></div>
+              <ul id="jobs-tracker-list" class="jobs-tracker-list" aria-label="Background jobs in this chat"></ul>
+            </div>
+            <!-- Messages waiting for the running turn or behind it, oldest at the
+                 top: a new one appears at the bottom and pushes the older ones up.
+                 Beside .prompt-box rather than inside it, because these are
+                 messages already SENT. Below the run bar on purpose: a run spans
+                 turns, so it outranks a record of what has already gone in THIS
+                 turn. -->
+            <ul id="steer-stack" class="steer-stack hidden" aria-label="Messages sent to the running turn"></ul>
+          </div>
+          <!-- The `/` menu, above the box it completes into (slash-menu.ts). -->
+          <ul id="slash-menu" class="slash-menu" role="listbox" aria-label="Commands" hidden></ul>
+          <div id="prompt-box" class="prompt-box">
+            <!-- No top-edge drag handle here. The message box sizes itself:
+                 `field-sizing: content` grows it with what is typed, up to a
+                 fixed ceiling. A drag handle on this edge reads as the shell
+                 panel's resizer (same 3px accent bar, same ns-resize cursor) on
+                 a box that does not need one. The shell panel keeps its handle,
+                 which is the one place a height IS the user's to choose. -->
+            <p id="composer-source" class="composer-source" hidden></p>
+            <textarea id="prompt-input" dir="auto" placeholder="Message Kiro…" rows="1" aria-label="Message" autofocus></textarea>
+            <ul id="attachment-row" class="attachment-row hidden" aria-label="Attachments"></ul>
+            <div class="prompt-pills">
+              <!-- Each expandable pill sits in a .pill-slot with its card as a
+                   SIBLING, never a child: a pressed pill must not scale its own
+                   open menu, and a card nested in the trigger would put
+                   interactive content inside a <button>. -->
+              <span class="pill-slot">
+                <button id="context-indicator" class="pill pill-context pill-expandable" type="button" data-tooltip="Context usage: tokens, credits and turns for this chat. Compacts at 80%." aria-label="Context usage">
+                  <span id="context-label">-</span>
+                </button>
+                <span id="context-card" class="pill-expand-content pill-context-content hidden">
+                  <span class="pill-ctx-row"><span class="pill-ctx-label">Tokens used</span><span id="ctx-tokens" class="pill-detail">-</span></span>
+                  <span class="pill-ctx-row"><span class="pill-ctx-label">Credits this chat</span><span id="ctx-credits" class="pill-detail">0.00 cr</span></span>
+                  <span class="pill-ctx-row"><span class="pill-ctx-label">Turns</span><span id="ctx-turns" class="pill-detail">0</span></span>
+                  <span class="pill-ctx-row"><span class="pill-ctx-label">Last turn</span><span id="ctx-last-turn" class="pill-detail">-</span></span>
+                  <span class="pill-ctx-row"><span class="pill-ctx-label">Entries</span><span id="ctx-entries" class="pill-detail">0</span></span>
+                  <span class="pill-ctx-row"><span class="pill-ctx-label">Tool calls</span><span id="ctx-tools" class="pill-detail">0</span></span>
+                  <span id="ctx-compact-row" class="pill-ctx-row"><span class="pill-ctx-label">Compacts at</span><span id="ctx-compact-at" class="pill-detail">80%</span></span>
+                  <span id="ctx-metering" class="pill-metering hidden" role="group"></span>
+                </span>
+              </span>
+              <span class="pill-slot">
+                <button id="switch-model-btn" class="pill pill-model pill-expandable" type="button" data-tooltip="Switch model" aria-label="Switch model">
+                  <!-- icons.ts ICON_MODEL, prepended by model-switcher.ts's
+                       init(). -->
+                  <span id="ctx-model-pill">auto</span>
+                  <!-- The reasoning tier the chat runs at, written by status.ts.
+                       Its own span so the model name above ellipsizes first. -->
+                  <span id="ctx-effort-pill" class="pill-model-effort hidden"></span>
+                </button>
+                <span id="model-switch-list" class="pill-expand-content pill-model-list hidden"></span>
+              </span>
+              <!-- The chat's security profile (profile-pill.ts), drawn with the mode pill's classes. -->
+              <span class="pill-slot pill-slot-profile">
+                <button id="profile-pill" class="pill pill-role pill-expandable hidden" type="button" data-tooltip="Security profile" aria-label="Security profile">
+                  <span id="profile-pill-icon" class="pill-role-icon"></span>
+                  <span id="profile-pill-label" class="pill-role-label"></span>
+                </button>
+                <span id="profile-list" class="pill-expand-content pill-role-list hidden"></span>
+              </span>
+              <span class="pill-slot pill-slot-mode">
+                <button id="role-pill" class="pill pill-role pill-expandable" type="button" data-tooltip="Switch mode" aria-label="Switch mode">
+                  <span id="role-pill-icon" class="pill-role-icon"></span>
+                  <span id="role-pill-label" class="pill-role-label">Default</span>
+                </button>
+                <span id="role-list" class="pill-expand-content pill-role-list hidden"></span>
+                <!-- A Bot's chat draws this in the mode pill's place (bot-pill.ts): a press opens the Bot's setup. -->
+                <button id="bot-pill" class="pill pill-bot hidden" type="button" aria-expanded="false" aria-controls="bot-setup"></button>
+              </span>
+              <!-- Chat options: the composer's tray for everything that acts on
+                   THIS chat without changing per message — attach a file, start
+                   a goal run, branch a tangent, and the supervised switch. A
+                   menu rather than four more pills: a pill earns its slot by
+                   changing per message (model, mode), and four that do not
+                   would grow the row without bound on a phone.
+
+                   Sliders, not `+`: the menu holds settings and actions alike,
+                   and a `+` reads as attach. The tooltip and the aria-label say
+                   "Chat options" — one wording for both, so the accessible name
+                   cannot drift from the visible one.
+
+                   Every row is appended by chat-options.ts; the card is
+                   deliberately empty here. -->
+              <span class="pill-slot">
+                <button id="chat-options-btn" class="pill pill-expandable" type="button" data-tooltip="Chat options" aria-label="Chat options">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+                </button>
+                <span id="chat-options-card" class="pill-expand-content chat-options-card hidden"></span>
+              </span>
+              <span class="pill-slot">
+                <button id="task-list-pill" class="pill pill-task-list pill-expandable hidden" type="button" data-tooltip="Task list" aria-label="Task list">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                  <span id="task-list-badge" class="pill-badge hidden">0</span>
+                </button>
+                <span id="task-list-popover" class="pill-expand-content hidden">
+                  <span class="pill-sep"></span>
+                  <span id="task-list-items" class="task-list-items"></span>
+                </span>
+              </span>
+              <div class="pill-spacer"></div>
+              <!-- Mid-turn send (prompt-input.ts): the default action, then the other as a glyph. Left of Cancel, which
+                   keeps the row's end and its corner. -->
+              <div id="midturn-send" class="send-split" role="group" aria-label="Send mid-turn" hidden>
+                <button type="button" id="midturn-send-btn" class="send-btn" hidden></button>
+                <button type="button" id="midturn-alt-btn" class="send-btn" hidden></button>
+              </div>
+              <!-- ONE activity button: Send when nothing runs, Cancel while a
+                   turn streams (prompt-input.ts flips its type so a streaming
+                   click can never submit). The 4-state split button it
+                   replaces is gone. -->
+              <button type="submit" id="send-btn" class="send-btn" data-tooltip="Send" aria-label="Send"></button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Settings view (tabbed: General / Tools / Permissions / Custom instructions / Integrations) -->
+      <div id="settings-view" class="hidden" data-tab-view>
+        <div class="page-shell">
+          <header class="page-header">
+
+            <nav id="settings-tab-bar" class="seg-bar" role="tablist" aria-label="Settings tabs">
+              <button type="button" class="seg" role="tab" data-settings-tab="general" aria-label="General">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                <span class="seg-label">General</span>
+              </button>
+              <button type="button" class="seg" role="tab" data-settings-tab="tools" aria-label="Tools">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
+                <span class="seg-label">Tools</span>
+              </button>
+              <button type="button" class="seg" role="tab" data-settings-tab="permissions" aria-label="Permissions">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span class="seg-label">Permissions</span>
+              </button>
+              <button type="button" class="seg" role="tab" data-settings-tab="instructions" aria-label="Custom instructions">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                <span class="seg-label">Custom instructions</span>
+              </button>
+              <button type="button" class="seg" role="tab" data-settings-tab="integrations" aria-label="Integrations">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+                <span class="seg-label">Integrations</span>
+              </button>
+            </nav>
+          </header>
+
+          <div class="settings-panel" data-settings-panel="general">
+            <div class="page-section" id="general-about-section">
+              <h2 class="section-title">About</h2>
+              <p class="section-hint">The Marotte and kiro-cli versions running here, which are updated together.</p>
+              <dl class="about-grid">
+                <dt>Marotte</dt>
+                <dd id="about-marotte">—</dd>
+                <dt>kiro-cli</dt>
+                <dd id="about-kirocli">—</dd>
+              </dl>
+              <div class="section-option">
+                <button type="button" id="diagnostics-run" class="btn">Run diagnostics</button>
+                <p class="section-hint">Copies a kiro-cli diagnostic report to your clipboard, ready to paste into a bug report.</p>
+                <p id="diagnostics-status" class="section-hint" role="status" aria-live="polite" hidden></p>
+              </div>
+            </div>
+
+            <!-- Organization policy: read-only governance disclosure, rendered by governance.ts when known. -->
+            <div class="page-section" id="general-governance-section" hidden></div>
+
+            <div class="page-section">
+              <h2 class="section-title">Notifications</h2>
+              <p class="section-hint">Get pinged on any of your devices when an agent needs you or finishes a turn. Push requires your browser's permission.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="notify-toggle" aria-label="Push notifications">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Push notifications</span>
+                    <span class="settings-save-status sr-only" data-save-status="notifications_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Get notified on your devices even when Marotte is closed. Nothing pops up for the chat or run on your screen.</p>
+                  <p id="notify-hint" class="section-hint hidden"></p>
+                </div>
+              </div>
+              <div id="notify-sub-options" class="hidden">
+                <div class="section-option">
+                  <label class="toggle">
+                    <input type="checkbox" id="notify-finished-toggle" aria-label="Agent finished" checked>
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div>
+                    <div class="section-title-status-row">
+                      <span class="section-option-label">Agent finished</span>
+                      <span class="settings-save-status sr-only" data-save-status="notify_agent_finished" aria-live="polite"></span>
+                    </div>
+                    <p class="section-hint">When the agent finishes a reply and you are not looking at Marotte on any device.</p>
+                  </div>
+                </div>
+                <div class="section-option">
+                  <label class="toggle">
+                    <input type="checkbox" id="notify-pr-status-toggle" aria-label="Pull request checks">
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div>
+                    <div class="section-title-status-row">
+                      <span class="section-option-label">Pull request checks</span>
+                      <span class="settings-save-status sr-only" data-save-status="notify_pr_status" aria-live="polite"></span>
+                    </div>
+                    <p class="section-hint">When CI on a pull request you opened passes or fails, on any forge you connect, once its CI reports a result.</p>
+                  </div>
+                </div>
+                <div class="section-option">
+                  <label class="toggle">
+                    <input type="checkbox" id="notify-run-outcome-toggle" aria-label="Workflow runs" checked>
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div>
+                    <div class="section-title-status-row">
+                      <span class="section-option-label">Workflow runs</span>
+                      <span class="settings-save-status sr-only" data-save-status="notify_run_outcome" aria-live="polite"></span>
+                    </div>
+                    <p class="section-hint">When a workflow run finishes, fails or is stopped, whether you or the agent started it.</p>
+                  </div>
+                </div>
+                <div class="section-option">
+                  <label class="toggle">
+                    <input type="checkbox" id="notify-sign-in-toggle" aria-label="Kiro sign-in" checked>
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div>
+                    <div class="section-title-status-row">
+                      <span class="section-option-label">Kiro sign-in</span>
+                      <span class="settings-save-status sr-only" data-save-status="notify_sign_in" aria-live="polite"></span>
+                    </div>
+                    <p class="section-hint">When marotte cannot renew your Kiro sign-in for 2 minutes, or the sign-in ends. Once per problem, until it works again.</p>
+                  </div>
+                </div>
+                <div class="section-option">
+                  <label class="toggle">
+                    <input type="checkbox" id="notify-bot-rule-toggle" aria-label="Bot turns">
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div>
+                    <div class="section-title-status-row">
+                      <span class="section-option-label">Bot turns</span>
+                      <span class="settings-save-status sr-only" data-save-status="notify_bot_rule" aria-live="polite"></span>
+                    </div>
+                    <p class="section-hint">When a Bot finishes a turn one of its rules started, or the turn after a run it launched. Off by default, because a Bot's rules can start a turn every few minutes.</p>
+                  </div>
+                </div>
+                <div class="section-option section-option-fixed">
+                  <div>
+                    <span class="section-option-label">Permission needed</span>
+                    <p class="section-hint">Always on, because the agent waits until you answer an approval. To be asked less often, choose a looser profile in <strong>Permissions</strong>.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Display: this device's choices, kept in the browser, never in config.json. -->
+            <div class="page-section" id="general-display-section">
+              <h2 class="section-title">Display</h2>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <label class="section-option-label" for="clock-choice">Clock</label>
+                  <select id="clock-choice" class="rf-select" aria-describedby="clock-choice-hint">
+                    <option value="auto" selected>Automatic</option>
+                    <option value="h23">24-hour</option>
+                    <option value="h12">12-hour</option>
+                  </select>
+                  <p class="section-hint" id="clock-choice-hint">How times of day are shown, on this device only. Automatic follows your browser's language and time format.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-chat-section">
+              <h2 class="section-title">Chat</h2>
+              <div class="section-option section-option-fixed" id="default-model-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="default-model">Default model</label>
+                    <span class="settings-save-status sr-only" data-save-status="chat.defaultModel" aria-live="polite"></span>
+                  </div>
+                  <select id="default-model" class="rf-select" aria-describedby="default-model-hint default-model-pin">
+                    <option value="" selected>Kiro default</option>
+                  </select>
+                  <p class="section-hint" id="default-model-hint">The model a new chat opens on, the same default the kiro-cli terminal app uses. Picking a model in a chat changes only that chat. Kiro default lets Kiro choose.</p>
+                  <p class="section-hint" id="default-model-pin" hidden></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-composer-section">
+              <h2 class="section-title">Composer</h2>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="interrupt-mode">Sending while a turn runs</label>
+                    <span class="settings-save-status sr-only" data-save-status="interrupt_mode" aria-live="polite"></span>
+                  </div>
+                  <select id="interrupt-mode" class="rf-select" aria-describedby="interrupt-mode-hint">
+                    <option value="steer" selected>Steer the running turn</option>
+                    <option value="queue">Queue for after the turn</option>
+                  </select>
+                  <p class="section-hint" id="interrupt-mode-hint">What the first half of the send button does with a message you send while the agent works, in every chat, and what Enter does where Enter sends. Steer lets the agent read it mid-turn. Queue holds it until the turn ends, and queued messages go one per turn. When both halves show, the second does the other. Steer is the default.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-retention-section">
+              <div class="section-title-status-row">
+                <h2 class="section-title">Chat and run retention</h2>
+                <span class="settings-save-status sr-only" data-save-status="chat_retention_days" aria-live="polite"></span>
+              </div>
+              <p class="section-hint">Closed chats stay in <strong>History</strong> for the <strong>Days kept</strong>, or for good with <strong>Keep forever</strong>. Finished workflow runs and their step logs are deleted the same number of days after they end, unless a tab shows them. <strong>Keep forever</strong> keeps runs too, but not their oldest step logs while <strong>Prune old workflow logs when they slow marotte down</strong> is on. With <strong>0</strong>, a chat is deleted as soon as you close it, and a finished run soon after it ends, unless a tab shows it.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="chat-retention-forever" aria-label="Keep chats and workflow runs forever">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <span class="section-option-label">Keep forever</span>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="chat-retention-days-row">
+                <div class="section-field">
+                  <label for="chat-retention-days" class="section-option-label">Days kept</label>
+                  <input type="number" id="chat-retention-days" class="rf-input rf-number" autocomplete="off" min="0" max="90" aria-label="Days kept for chats and workflow runs">
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="history-window-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="history-window-hours">History in the sidebar</label>
+                    <span class="settings-save-status sr-only" data-save-status="history_window_hours" aria-live="polite"></span>
+                  </div>
+                  <select id="history-window-hours" class="rf-select" aria-describedby="history-window-hours-hint history-window-hours-cap"></select>
+                  <p class="section-hint" id="history-window-hours-hint">How long a chat you close stays in the sidebar's <strong>History</strong>, up to the 10 most recent. 24 hours is the default, and the History page keeps a closed chat for as long as <strong>Chat and run retention</strong> does.</p>
+                  <p class="section-hint" id="history-window-hours-cap" hidden></p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-prune-step-logs" aria-label="Prune old workflow logs when they slow marotte down" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Prune old workflow logs when they slow marotte down</span>
+                    <span class="settings-save-status sr-only" data-save-status="prune_step_logs" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">On by default. marotte watches how long kiro-cli takes to update its list of step logs, and when that passes about half a second, it removes the step logs of the oldest finished workflow runs, a batch at a time. Those runs stay in <strong>History</strong> with their status and result. Runs that ended in the last 24 hours, running or paused runs, and a run whose tab is open are never touched. With <strong>Keep forever</strong> the runs are kept, but their oldest step logs can still go. Turn it off to keep every step log.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-backup-section">
+              <h2 class="section-title">Backup of the chats</h2>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-nightly-backup" aria-label="Back up every night" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Back up every night</span>
+                    <span class="settings-save-status sr-only" data-save-status="nightly_backup" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="chat-backups-status" aria-live="polite">Checking the backups.</p>
+                  <p class="section-hint">On by default. At 2 in the morning marotte saves all chats, workflow logs, open tabs and what Bots remember, while everything goes on. It keeps the last two nights, and a night without a change takes the place of the one before. These settings, the files Kiro keeps itself and your projects are not in it. A chat you delete stays in the backups until both nights have passed, and in one made with the command until two newer ones have taken its place. To bring a backup back, stop marotte and use its command <code>store</code> on the server.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-links-section">
+              <h2 class="section-title">Links</h2>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-guard-payload-links" aria-label="Guard links with encoded payloads" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Guard links with encoded payloads</span>
+                    <span class="settings-save-status sr-only" data-save-status="guard_payload_links" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">A link in the agent's replies whose address carries a lot of encoded data, a common way to leak information, becomes a button that copies the link instead of opening it. On by default, and unsafe links stay blocked either way.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-agent-section">
+              <h2 class="section-title">Agent capabilities</h2>
+              <p class="section-hint">What the agent can use. Changes reach new chats, and open chats at their next message, or once their background jobs have ended, except a row that says it applies after the agent engine restarts.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-knowledge" aria-label="Knowledge base search" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Knowledge base search</span>
+                    <span class="settings-save-status sr-only" data-save-status="knowledge_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Lets the agent search the folders you have indexed in Custom instructions. On by default, and turning it off keeps the indexes.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="knowledge-index-type">Knowledge index type</label>
+                    <span class="settings-save-status sr-only" data-save-status="knowledge_index_type" aria-live="polite"></span>
+                  </div>
+                  <select id="knowledge-index-type" class="rf-select" aria-describedby="knowledge-index-type-hint">
+                    <option value="" selected>Default</option>
+                    <option value="best">Best</option>
+                    <option value="fast">Fast</option>
+                  </select>
+                  <p class="section-hint" id="knowledge-index-type-hint">Best finds passages by meaning; Fast matches words only and indexes faster. Default follows Kiro, which uses Best, and a knowledge base keeps the type it was added with.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="knowledge-include-patterns">Knowledge files to include</label>
+                    <span class="settings-save-status sr-only" data-save-status="knowledge_include_patterns" aria-live="polite"></span>
+                  </div>
+                  <input type="text" id="knowledge-include-patterns" class="rf-input rf-mono rf-glob-list" autocomplete="off" spellcheck="false" placeholder="docs/**, **/*.md" aria-describedby="knowledge-include-patterns-hint">
+                  <p class="section-hint" id="knowledge-include-patterns-hint">Indexes only the files whose path in the folder matches one of these patterns, separated by commas. Empty, the default, indexes every file Kiro can read, and a knowledge base keeps the patterns it was added with.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="knowledge-exclude-patterns">Knowledge files to skip</label>
+                    <span class="settings-save-status sr-only" data-save-status="knowledge_exclude_patterns" aria-live="polite"></span>
+                  </div>
+                  <input type="text" id="knowledge-exclude-patterns" class="rf-input rf-mono rf-glob-list" autocomplete="off" spellcheck="false" placeholder="**/test/**" aria-describedby="knowledge-exclude-patterns-hint">
+                  <p class="section-hint" id="knowledge-exclude-patterns-hint">Leaves out the files whose path in the folder matches one of these patterns, separated by commas. Hidden folders and folders such as node_modules and build are always left out, and a knowledge base keeps the patterns it was added with.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="knowledge-max-files">Knowledge file limit</label>
+                    <span class="settings-save-status sr-only" data-save-status="knowledge_max_files" aria-live="polite"></span>
+                  </div>
+                  <input type="number" id="knowledge-max-files" class="rf-input rf-number" autocomplete="off" min="1" step="1" inputmode="numeric" placeholder="10000" aria-describedby="knowledge-max-files-hint">
+                  <p class="section-hint" id="knowledge-max-files-hint">The most files Kiro indexes from one folder when you add or reindex a knowledge base; it skips the rest. 10000 by default; raise it for a larger folder.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="knowledge-chunk-size">Knowledge passage size</label>
+                    <span class="settings-save-status sr-only" data-save-status="knowledge_chunking" aria-live="polite"></span>
+                  </div>
+                  <input type="number" id="knowledge-chunk-size" class="rf-input rf-number" autocomplete="off" min="64" step="1" inputmode="numeric" placeholder="512" aria-describedby="knowledge-chunking-hint">
+                  <label class="section-option-label" for="knowledge-chunk-overlap">Overlap</label>
+                  <input type="number" id="knowledge-chunk-overlap" class="rf-input rf-number" autocomplete="off" min="0" step="1" inputmode="numeric" placeholder="128" aria-describedby="knowledge-chunking-hint">
+                  <p class="section-hint" id="knowledge-chunking-hint">When you add or reindex a knowledge base, Kiro splits each file into passages of this many words, each starting with the last Overlap words of the one before. 512 and 128 by default; smaller passages make each search result shorter.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-code-intelligence" checked aria-label="Code intelligence" aria-describedby="code-intel-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Code intelligence</span>
+                    <span class="settings-save-status sr-only" data-save-status="code_intelligence_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="code-intel-hint"><span id="code-intel-status" aria-live="polite">Checking the installed language servers.</span> Gives the agent symbol search, file outlines and structural search and rewrite, plus navigation, references, rename and error checks for each language with a language server. On by default, as in Kiro; a change applies after the agent engine restarts.</p>
+                  <button type="button" id="code-intel-action" class="btn-small" aria-describedby="code-intel-hint">Install</button>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-model-fallback" checked aria-label="Model fallback" aria-describedby="flag-model-fallback-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Model fallback</span>
+                    <span class="settings-save-status sr-only" data-save-status="model_fallback_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-model-fallback-hint">When a model declines a request or is unavailable, Kiro retries the turn on another model from its fallback chain, and the chat may move to that model unless you picked one. On by default, as in Kiro.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-rate-limit-retry" checked aria-label="Retry after the rate limit" aria-describedby="flag-rate-limit-retry-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Retry after the rate limit</span>
+                    <span class="settings-save-status sr-only" data-save-status="rate_limit_retry_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-rate-limit-retry-hint">When a chat turn stops on a rate limit, a busy service or a model out of capacity, continue it automatically, up to 6 times over about two hours.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="memory-mode">Memory</label>
+                  </div>
+                  <select id="memory-mode" class="rf-select" aria-describedby="memory-mode-hint memory-mode-state">
+                    <option value="learn">Use and create new memories</option>
+                    <option value="read_only">Use but don't create</option>
+                    <option value="off" selected>Off</option>
+                  </select>
+                  <p class="section-hint" id="memory-mode-hint">Belongs to the Kiro account signed in on this machine, shared with kiro-cli. Off stops open chats adding memories at once, and reloads them so they read none. Use but don't create reloads open chats, though one started while memories were being created can still save memories on its own. A choice that creates memories applies to new chats.</p>
+                  <p class="section-hint hidden" id="memory-mode-state" aria-live="polite"><span id="memory-mode-reason"></span> <button type="button" id="memory-mode-sign-in" class="btn-small hidden">Sign in</button></p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-auto-compaction" aria-label="Compact automatically" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Compact automatically</span>
+                    <span class="settings-save-status sr-only" data-save-status="auto_compaction_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Summarizes a long chat's older messages before it runs out of context. Off, compaction happens only when you ask.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="auto-compact-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="auto-compact-pct">Compact at</label>
+                    <output id="auto-compact-pct-value" for="auto-compact-pct">80%</output>
+                    <span class="settings-save-status sr-only" data-save-status="auto_compact_pct" aria-live="polite"></span>
+                  </div>
+                  <input type="range" id="auto-compact-pct" min="50" max="80" step="5" value="80" aria-describedby="auto-compact-hint auto-compact-rejected">
+                  <p class="section-hint" id="auto-compact-hint">kiro-cli summarizes the older messages during the turn that reaches this point, and the turn goes on. An open chat takes a change at its next message.</p>
+                  <p class="section-hint field-error hidden" id="auto-compact-rejected" role="alert"></p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="spec-planning">Spec planning</label>
+                    <span class="settings-save-status sr-only" data-save-status="spec_planning" aria-live="polite"></span>
+                  </div>
+                  <select id="spec-planning" class="rf-select" aria-describedby="spec-planning-hint">
+                    <option value="off" selected>Off</option>
+                    <option value="quick">Quick spec</option>
+                    <option value="full">Full spec</option>
+                  </select>
+                  <p class="section-hint" id="spec-planning-hint">In Autonomous mode, the agent writes a spec before a larger task (Quick spec a short one, Full spec a complete one) that you can follow in the spec tab. Off by default, so it starts working right away.</p>
+                </div>
+              </div>
+              <div class="section-option hidden" id="spec-planning-ask-row">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-spec-ask-first" aria-label="Ask clarifying questions first">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Ask clarifying questions first</span>
+                    <span class="settings-save-status sr-only" data-save-status="spec_planning_ask_first" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">The agent asks you about anything unclear before it writes the spec. Off by default.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-steering-reminders" aria-label="Steering reminders">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Steering reminders</span>
+                    <span class="settings-save-status sr-only" data-save-status="steering_reminders_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">In a long chat, reminds the agent of your steering docs so it keeps following them, at the cost of some context. Off by default.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-code-analysis" aria-label="Kiro Code Analysis" aria-describedby="flag-code-analysis-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Kiro Code Analysis</span>
+                    <span class="settings-save-status sr-only" data-save-status="code_analysis_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-code-analysis-hint">Gives the agent a searchable index of the workspace's code. Adds about 3,000 tokens to every request in every chat while on.</p>
+                </div>
+              </div>
+              <div id="code-index-status" hidden>
+                <div class="section-option section-option-fixed">
+                  <div class="section-field">
+                    <span class="section-option-label">Code index</span>
+                    <p class="section-hint"><span id="code-index-status-text" aria-live="polite"></span></p>
+                    <p class="section-hint" id="code-index-status-detail" hidden></p>
+                    <ul id="code-index-status-folders" class="section-hint code-index-folders" aria-label="Other workspace folders" hidden></ul>
+                  </div>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-background-jobs" aria-label="Background jobs" aria-describedby="flag-background-jobs-hint flag-background-jobs-note">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Background jobs</span>
+                    <span class="settings-save-status sr-only" data-save-status="background_jobs" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-background-jobs-hint">A command still running after a minute moves to the background, except one that starts with sleep, and the chat is woken when it ends. While on, commands run inside kiro-cli, not marotte's terminal: they get kiro-cli's screened environment and the process tools go away.</p>
+                  <p class="section-hint" id="flag-background-jobs-note">Open chats switch at their next message.</p>
+                </div>
+              </div>
+              <div class="section-option" id="background-jobs-auto-move-row">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-background-jobs-auto-move" aria-label="Move long commands automatically" aria-describedby="flag-background-jobs-auto-move-hint" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Move long commands automatically</span>
+                    <span class="settings-save-status sr-only" data-save-status="background_jobs_auto_move" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-background-jobs-auto-move-hint">Off, a command stays in the chat until it ends, and the agent cannot start one in the background. On by default, as in kiro-cli.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div>
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="default-v2">Default v2</label>
+                    <span class="settings-save-status sr-only" data-save-status="default_v2" aria-live="polite"></span>
+                  </div>
+                  <select id="default-v2" class="rf-select" aria-describedby="default-v2-hint default-v2-note">
+                    <option value="" selected>Default</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <p class="section-hint" id="default-v2-hint">Chats in the Default mode run Kiro's Default v2 agent, which plans its work, checks the result and loads tools on demand. Custom agents and Bots keep their own instructions and only load tools on demand. Kiro calls it experimental and turned it on with kiro-cli 3.14: Default follows Kiro, Off keeps the earlier agent.</p>
+                  <p class="section-hint" id="default-v2-note">Open chats switch at their next message.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div>
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="work-validation">Work validation</label>
+                    <span class="settings-save-status sr-only" data-save-status="work_validation" aria-live="polite"></span>
+                  </div>
+                  <select id="work-validation" class="rf-select" aria-describedby="work-validation-hint work-validation-default">
+                    <option value="" selected>Default</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <p class="section-hint" id="work-validation-hint">Gives the agent a reviewer it can call to challenge a large change before calling it done. Default follows Kiro; choose On to have larger changes checked.</p>
+                  <p class="section-hint hidden" id="work-validation-default"></p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-code-review" aria-label="Kiro reviewer" aria-describedby="flag-code-review-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Kiro reviewer</span>
+                    <span class="settings-save-status sr-only" data-save-status="code_review_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-code-review-hint">Lets the agent send the chat's git changes, with secrets removed, to Kiro reviewer, Kiro's hosted review service, once you approve, and shows the findings on the files and lines they name. Work validation stays inside the chat; this sends your changes to Kiro. Off by default, as in kiro-cli.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="code-review-launch-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="code-review-launch">When to review</label>
+                    <span class="settings-save-status sr-only" data-save-status="code_review_launch" aria-live="polite"></span>
+                  </div>
+                  <select id="code-review-launch" class="rf-select" aria-describedby="code-review-launch-hint">
+                    <option value="when-asked" selected>Only when asked</option>
+                    <option value="before-pr">All pull requests</option>
+                    <option value="autofix">Fix until clean</option>
+                  </select>
+                  <p class="section-hint" id="code-review-launch-hint">When the agent starts a review on its own. Only when asked: only when you ask, and it fixes nothing until you say which findings. All pull requests: also before it pushes a branch or opens a pull request, which it opens once you have seen the findings. Fix until clean: before a pull request it fixes every finding and reviews again until none block, then opens it. Only when asked by default.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div>
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="auto-routing">Auto model routing</label>
+                    <span class="settings-save-status sr-only" data-save-status="auto_routing" aria-live="polite"></span>
+                  </div>
+                  <select id="auto-routing" class="rf-select" aria-describedby="auto-routing-hint">
+                    <option value="" selected>Default</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <p class="section-hint" id="auto-routing-hint">In a chat on Auto, Kiro may move to a stronger model partway through when a task needs it, and the chat notes where it did. Default follows Kiro; choose Off to keep a chat on the model it started with. Choosing On or Off also replaces Kiro's server-tuned context hand-off wording with its built-in one.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div>
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="auto-delegation">Smart helper models</label>
+                    <span class="settings-save-status sr-only" data-save-status="auto_delegation" aria-live="polite"></span>
+                  </div>
+                  <select id="auto-delegation" class="rf-select" aria-describedby="auto-delegation-hint">
+                    <option value="" selected>Default</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <p class="section-hint" id="auto-delegation-hint">In a chat on Auto, Kiro may run a helper agent or workflow step on a cheaper or stronger Auto model to suit its task. Default follows Kiro; choose Off to stop it.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div>
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="cloudformation-safety">AWS CloudFormation safety check</label>
+                    <span class="settings-save-status sr-only" data-save-status="cloudformation_safety_check" aria-live="polite"></span>
+                  </div>
+                  <select id="cloudformation-safety" class="rf-select" aria-describedby="cloudformation-safety-hint">
+                    <option value="" selected>Default</option>
+                    <option value="on">Warn</option>
+                    <option value="enforce">Block until you allow</option>
+                    <option value="off">Off</option>
+                  </select>
+                  <p class="section-hint" id="cloudformation-safety-hint">When the agent edits a CloudFormation template or runs a CDK deploy or destroy, Kiro checks the change against your account's safety rules. Warn tells you when it breaks one; Block until you allow also stops the change until you choose, and an automatic Bot turn keeps it blocked. Default follows Kiro. The check sends the template and recent chat to Kiro's service.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-workflows" aria-label="Workflows" aria-describedby="flag-workflows-hint" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Workflows</span>
+                    <span class="settings-save-status sr-only" data-save-status="workflows_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-workflows-hint">On: the agent can start workflows that run in the background while you keep chatting, and Workflow use says when. Off: it uses subagents instead and waits for each to finish before it continues. Runs you start from Docs &gt; Workflows work either way. On by default.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="workflow-launch-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="workflow-launch">Workflow use</label>
+                    <span class="settings-save-status sr-only" data-save-status="workflow_launch" aria-live="polite"></span>
+                  </div>
+                  <select id="workflow-launch" class="rf-select" aria-describedby="workflow-launch-hint">
+                    <option value="when-asked" selected>Only when asked</option>
+                    <option value="large-tasks">Only for large tasks</option>
+                    <option value="delegate-all">As much as possible</option>
+                  </select>
+                  <p class="section-hint" id="workflow-launch-hint">When the agent starts a workflow on its own. Only when asked: it does the work in the chat unless you ask for a workflow. Only for large tasks: it starts one for multi-step work or work that would fill the chat's context. As much as possible: it hands reading code, writing it, testing and review to workflows. Chats started on an older kiro-cli keep handing all work to workflows. Only when asked by default.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="workflow-creator-effort-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="workflow-creator-effort">Workflow planning effort</label>
+                    <span class="settings-save-status sr-only" data-save-status="workflow_creator_effort" aria-live="polite"></span>
+                  </div>
+                  <select id="workflow-creator-effort" class="rf-select" aria-describedby="workflow-creator-effort-hint">
+                    <option value="" selected>Default</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="xhigh">X-high</option>
+                    <option value="max">Max</option>
+                  </select>
+                  <p class="section-hint" id="workflow-creator-effort-hint">How much reasoning Kiro spends planning a workflow the agent starts from a description rather than a saved workflow. Default lets Kiro decide; raise it if those workflows miss steps.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-chat-messaging" aria-label="Messages between chats" aria-describedby="flag-chat-messaging-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Messages between chats</span>
+                    <span class="settings-save-status sr-only" data-save-status="chat_messaging_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-chat-messaging-hint">On: the agent in one chat can message another chat, for example to say an API changed, and that chat's agent replies; sending needs Workflows on and a mode other than Plan, Autonomous, Spec, Quick Spec or Bug Fix. Turn it on when your chats work on related tasks; off by default. While it is on, each chat can turn it off for itself in Chat options.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed" id="chat-message-limit-row">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="chat-message-delivery-limit">Messages per exchange</label>
+                    <span class="settings-save-status sr-only" data-save-status="chat_message_delivery_limit" aria-live="polite"></span>
+                  </div>
+                  <input type="number" id="chat-message-delivery-limit" class="rf-input rf-number" autocomplete="off" min="1" max="500" step="1" inputmode="numeric" placeholder="50" aria-describedby="chat-message-delivery-limit-hint">
+                  <p class="section-hint" id="chat-message-delivery-limit-hint">How many messages two chats' agents can pass back and forth in one exchange before Kiro stops delivering them, from 1 to 500. It keeps two agents from replying to each other forever. 50 by default.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-chat-awareness" aria-label="Search other chats" aria-describedby="flag-chat-awareness-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Search other chats</span>
+                    <span class="settings-save-status sr-only" data-save-status="chat_awareness_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-chat-awareness-hint">On: the agent gets tools that list and search your other chats and read each one's saved summary, so it can build on earlier work or find a chat to message. It also gets a tool that asks a hidden helper a question about them, which spends extra model calls. Off by default.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-chat-local-sessions" aria-label="Chats can start chats" aria-describedby="flag-chat-local-sessions-hint">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Chats can start chats</span>
+                    <span class="settings-save-status sr-only" data-save-status="chat_local_sessions_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint" id="flag-chat-local-sessions-hint">On: the agent can start a new chat in this workspace with a task, after you approve it. The new chat opens in its own tab, its first message names the chat that started it, and the two can message each other even with Messages between chats off. Not in Plan, Autonomous or spec modes, and not from a workflow step. Off by default.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="output-style">Output style</label>
+                    <span class="settings-save-status sr-only" data-save-status="output_style" aria-live="polite"></span>
+                  </div>
+                  <select id="output-style" class="rf-select" aria-describedby="output-style-hint">
+                    <option value="default" selected>Default</option>
+                  </select>
+                  <p class="section-hint" id="output-style-hint">Default uses Kiro's standard response style.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="shell-command-timeout">Shell command timeout</label>
+                    <span class="settings-save-status sr-only" data-save-status="terminal_command_timeout_ms" aria-live="polite"></span>
+                  </div>
+                  <input type="number" id="shell-command-timeout" class="rf-input rf-number" autocomplete="off" min="1" max="1800" step="1" inputmode="numeric" placeholder="120" aria-describedby="shell-command-timeout-hint">
+                  <p class="section-hint" id="shell-command-timeout-hint">How many seconds a shell command may run when the agent sets no limit of its own: empty means 2 minutes, at most 30 minutes. Raise it if your builds or tests often take longer than 2 minutes.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-engine-section">
+              <h2 class="section-title">Agent engine</h2>
+              <p class="section-hint">One kiro-cli agent engine runs every chat and workflow. It restarts by itself when a setting below needs it and nothing is running.</p>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <span class="section-option-label">Restart the agent engine</span>
+                  <button type="button" id="engine-restart" class="btn-small" aria-describedby="engine-restart-hint">Restart now</button>
+                  <p class="section-hint" id="engine-restart-hint">Applies any pending setting at once, or recovers an engine that stopped answering. Running replies stop, and running workflows pause and resume by themselves. Restarting also stops a signed-out account at once.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="workspace-trust">Workspace trust</label>
+                    <span class="settings-save-status sr-only" data-save-status="workspace_trust" aria-live="polite"></span>
+                  </div>
+                  <select id="workspace-trust" class="rf-select" aria-describedby="workspace-trust-hint workspace-trust-applied">
+                    <option value="trusted" selected>Trusted</option>
+                    <option value="untrusted">Untrusted</option>
+                  </select>
+                  <p class="section-hint" id="workspace-trust-hint">Untrusted starts the agent engine without loading anything from your workspace folders: no steering, skills, custom agents, MCP servers from .kiro/settings/mcp.json, prompts, workflow recipes or language servers. No hook runs, including those in ~/.kiro, and Agent Plugins that declare hooks do not load. .kiroignore and the other ignore files stop hiding files. The steering in ~/.kiro/steering and the MCP servers you add in marotte still load. Every agent shell, MCP and power call asks first, and so do writes to .kiro steering and skills folders unless your kiro-cli permissions allow every file write. Kiro's safety check is off. Bots cannot approve any request themselves, and those that use a repository workflow recipe stop launching until you switch back. It applies to every chat and workflow. Switching does not clear what an open chat already read, so start a new chat for a repository you do not trust. The browser Shell and marotte's own file operations are not affected. Trusted is kiro-cli's default.</p>
+                  <p class="section-hint hidden" id="workspace-trust-applied"></p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="engine-heap-mib">Agent engine memory limit</label>
+                    <span class="settings-save-status sr-only" data-save-status="engine_heap_mib" aria-live="polite"></span>
+                  </div>
+                  <input type="number" id="engine-heap-mib" class="rf-input rf-number" autocomplete="off" min="1024" max="65536" step="256" inputmode="numeric" placeholder="Default" aria-describedby="engine-heap-mib-hint">
+                  <p class="section-hint" id="engine-heap-mib-hint">The most memory, in MiB, the agent engine's JavaScript heap may use, from 1024 to 65536 and at most the container's memory limit minus 512. Empty keeps kiro-cli's default, about 4 GB. It bounds the JavaScript heap only, not the engine's native memory.</p>
+                </div>
+              </div>
+              <div class="section-option section-option-fixed">
+                <div class="section-field">
+                  <div class="section-title-status-row">
+                    <label class="section-option-label" for="agent-command-memory-mib">Agent command memory limit</label>
+                    <span class="settings-save-status sr-only" data-save-status="agent_command_memory_mib" aria-live="polite"></span>
+                  </div>
+                  <input type="number" id="agent-command-memory-mib" class="rf-input rf-number" autocomplete="off" min="0" max="4194304" step="1024" inputmode="numeric" placeholder="Default" aria-describedby="agent-command-memory-mib-hint">
+                  <p class="section-hint" id="agent-command-memory-mib-hint">The most memory, in MiB, each process of an agent's shell command may use, from 1024 to 4194304. A process that reaches it stops with an out-of-memory error, and the agent is told. 0 turns the limit off. Empty sets the default: 16384, or half the memory the container may use when that is less, and never below 1024. A command can raise its own limit with ulimit -S -d.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-data-section">
+              <h2 class="section-title">Data sharing</h2>
+              <p class="section-hint">What Marotte and kiro-cli share with AWS. Both are on by default, as in kiro-cli.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-content-collection" aria-label="Share content with AWS for service improvement" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Share content with AWS for service improvement</span>
+                    <span class="settings-save-status sr-only" data-save-status="content_collection_enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Lets AWS use what Marotte sends the model to improve its service: your chats and workflow runs. On by default, as in kiro-cli. It covers what Marotte sends; kiro-cli run in the Shell panel follows its own setting. A change applies at the next model request.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-telemetry" aria-label="kiro-cli telemetry" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">kiro-cli telemetry</span>
+                    <span class="settings-save-status sr-only" data-save-status="telemetry.enabled" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Covers both kinds of kiro-cli telemetry: its usage telemetry, which sends usage data from kiro-cli and the chats it runs to the Kiro team, linked to your signed-in account, and its legacy toolkit telemetry. On by default, as in kiro-cli.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-experimental-section">
+              <h2 class="section-title">Experimental features</h2>
+              <p class="section-hint">Optional kiro-cli features.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-hooks-status" aria-label="Show hook status" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Show hook status in chat</span>
+                    <span class="settings-save-status sr-only" data-save-status="hooks.showStatus" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Shows a card in the chat each time a hook runs. Hooks run either way.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-disable-inherit-resources" aria-label="Exclude default resources from custom agents">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Exclude default resources from custom agents</span>
+                    <span class="settings-save-status sr-only" data-save-status="chat.disableInheritingDefaultResources" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">When on, custom agents in kiro-cli's v2 engine stop loading the default steering docs, skills and <code>AGENTS.md</code>, and start with only what their own definition includes. The v2 engine runs <code>kiro-cli chat --v2</code> and non-interactive runs, which still default to it. kiro-cli's default terminal chat and Marotte chats do not read this setting.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-debug-logs" aria-label="Debug logs">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Debug logs</span>
+                    <span class="settings-save-status sr-only" data-save-status="debug_logs" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Writes more detailed logs for troubleshooting. marotte's own log, read with <code>docker logs marotte</code>, switches at once. The agent engine's log under <code>/config/home/.kiro/logs</code> switches when the engine restarts.</p>
+                </div>
+              </div>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="flag-high-throughput" aria-label="High throughput optimizations" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">High throughput optimizations</span>
+                    <span class="settings-save-status sr-only" data-save-status="high_throughput_optimizations" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">Starts the agent engine with Node.js memory and async-context settings that let it carry many chats and workflow steps at once. Turn it off for kiro-cli's stock engine.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section" id="general-advanced-section">
+              <h2 class="section-title">Advanced</h2>
+              <div class="section-option">
+                <button type="button" id="settings-open-config" class="btn btn-small" aria-label="Open config.json in the editor">config.json</button>
+                <p class="section-hint">Every setting on these pages except Clock, which each device keeps, as one file. Reload the page after editing it.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel hidden" data-settings-panel="tools">
+
+            <div class="page-section">
+              <h2 class="section-title">Tools &amp; runtimes</h2>
+              <p class="section-hint">Languages, language servers and CLIs the agent can use, installed into persistent storage. The pin keeps a tool at its current version.</p>
+              <div class="page-toolbar">
+                <button type="button" id="tool-update-btn" class="action-pill" aria-label="Update all tools">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+                  <span>Update all</span>
+                </button>
+                <button type="button" id="tool-add-btn" class="action-pill" aria-label="Add tool">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>Add tool</span>
+                </button>
+                <button type="button" id="tool-catalog-refresh-btn" class="action-pill" aria-label="Refresh the tool catalog">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+                  <span>Refresh catalog</span>
+                </button>
+                <button type="button" id="tool-cancel-btn" class="action-pill hidden" aria-label="Cancel the running tool job">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                  <span>Cancel</span>
+                </button>
+              </div>
+              <p id="tool-catalog-meta" class="section-hint hidden" aria-live="polite"></p>
+              <div id="tools-lsp-filter" class="section-option hidden">
+                <button type="button" id="tools-lsp-filter-clear" class="btn btn-small">Show all tools</button>
+                <p class="section-hint">Showing language servers only. Installing one gives the agent code intelligence for its language.</p>
+              </div>
+              <div id="tool-update-output" class="rolling-output hidden" role="log" aria-live="polite" aria-label="Tool install output"></div>
+              <div id="tools-list" class="list-container"><div class="skeleton-list-row"></div><div class="skeleton-list-row"></div><div class="skeleton-list-row"></div></div>
+            </div>
+
+            <div class="page-section">
+              <h2 class="section-title">Advanced configuration</h2>
+              <div class="section-option">
+                <button type="button" id="tool-open-manifest" class="btn btn-small" aria-label="Open tools.json in the editor">tools.json</button>
+                <p class="section-hint">Changes install or remove tools when you save. An invalid file is refused.</p>
+              </div>
+            </div>
+
+            <div class="page-section" id="mcp-section">
+              <!-- MCP integrations section body is rendered by mcp.ts at startup. -->
+            </div>
+
+            <div class="page-section" id="mcp-wait-section">
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="mcp-wait-for-ready" aria-label="Wait for MCP servers before a prompt">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <div class="section-title-status-row">
+                    <span class="section-option-label">Wait for MCP servers before a prompt</span>
+                    <span class="settings-save-status sr-only" data-save-status="mcp_wait_for_ready" aria-live="polite"></span>
+                  </div>
+                  <p class="section-hint">When on, a message waits until your MCP servers have connected, so their tools work from the first message. Off by default. Each server gets its connect timeout, 60 seconds unless its config sets another, up to 10 minutes. A server still connecting after that makes the message fail and names the server. A Power's server is the exception, and the message goes on without its tools and shows a warning.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Permissions: active (Cedar) policy + supervised mode + agent ignore files -->
+          <div class="settings-panel hidden" data-settings-panel="permissions">
+            <p class="settings-panel-intro">The <strong>Active policy</strong> below is the permission policy a new chat starts with, including shell commands; a chat whose shield pill names another profile runs that profile's presets with the same saved rules. Supervised mode and agent ignore files are separate layers under it. The review gate is kiro-cli's own, and marotte only sets a value for it. Defaults here apply to new conversations, and the pills and the chat-options menu next to the prompt change the conversation you are in.</p>
+
+            <div class="page-section" id="security-profile-section">
+              <h2 class="section-title">Security profile</h2>
+              <p class="section-hint">How much the agent may do here without asking. New chats start on this profile, Approve for me unless you pick another, and the shield pill beside the model pill changes it for one chat. Outside Custom the table below is read-only. Rules <em>you</em> added stay in the table and keep applying alongside the profile.</p>
+              <p id="security-profile-admin" class="section-hint governance-reason hidden">Your administrator has rules on this machine that apply under every profile and win over it.</p>
+              <div id="security-profile-list" class="profile-list" role="radiogroup" aria-label="Security profile"></div>
+              <div class="profile-actions">
+                <button id="security-profile-customize" class="btn btn-small hidden" type="button">Customize</button>
+                <p id="security-profile-customize-hint" class="section-hint hidden">Customize copies this profile's rules into your saved rules. Saved rules apply in every chat, whatever its shield pill says.</p>
+                <p id="security-profile-status" class="section-hint hidden"></p>
+              </div>
+            </div>
+
+            <div class="page-section" id="native-policy-section">
+              <h2 class="section-title">Active policy</h2>
+              <p class="section-hint">The rules kiro-cli enforces, allow, ask or deny, where deny beats ask and ask beats allow. Edits apply immediately.</p>
+              <p id="native-policy-status" class="section-hint hidden"></p>
+              <div id="native-policy-list" class="native-policy-list"></div>
+              <p id="native-policy-empty-hint" class="section-hint hidden">No policy rules loaded yet.</p>
+
+              <h3 class="section-subtitle">Add a rule</h3>
+              <form class="add-form" aria-label="Add a policy rule">
+                <div class="add-form-fields">
+                <label class="rf-field rf-compact">
+                  <span class="rf-label">Scope</span>
+                  <select id="native-rule-scope" class="rf-select">
+                    <option value="workspace">Workspace</option>
+                    <option value="user">User, global</option>
+                  </select>
+                </label>
+                <label class="rf-field">
+                  <span class="rf-label">Capability</span>
+                  <select id="native-rule-capability" class="rf-select" required aria-describedby="native-rule-error"></select>
+                </label>
+                <label class="rf-field rf-compact">
+                  <span class="rf-label">Effect</span>
+                  <select id="native-rule-effect" class="rf-select">
+                    <option value="ask" selected>Ask</option>
+                    <option value="allow">Allow</option>
+                    <option value="evaluate">Kiro's safety check decides</option>
+                    <option value="deny">Deny</option>
+                  </select>
+                </label>
+                <label class="rf-field rf-grow">
+                  <span class="rf-label">Match globs <span class="rf-optional">(optional)</span></span>
+                  <input id="native-rule-match" class="rf-input rf-mono" type="text" autocomplete="off" placeholder="src/**, docs/**…">
+                </label>
+                <label class="rf-field rf-grow">
+                  <span class="rf-label">Exclude globs <span class="rf-optional">(optional)</span></span>
+                  <input id="native-rule-exclude" class="rf-input rf-mono" type="text" autocomplete="off" placeholder="**/secrets/**…">
+                </label>
+                </div>
+                <button id="native-rule-add" class="btn" type="submit" disabled>Add rule</button>
+                <output id="native-rule-error" class="rf-error"></output>
+              </form>
+              <p class="section-hint">Leave Match empty to cover the whole capability. Use Exclude to carve out exceptions.</p>
+
+              <details id="native-policy-explain-box">
+                <summary class="section-subtitle native-explain-summary">Test a decision (why?)</summary>
+                <p class="section-hint">Check what would happen for an action, without running it.</p>
+                <form class="add-form" aria-label="Test a policy decision">
+                  <div class="add-form-fields">
+                  <label class="rf-field">
+                    <span class="rf-label">Capability</span>
+                    <select id="native-explain-capability" class="rf-select" required aria-describedby="native-explain-error"></select>
+                  </label>
+                  <label class="rf-field rf-grow">
+                    <span class="rf-label">Resource</span>
+                    <input id="native-explain-resource" class="rf-input rf-mono" type="text" autocomplete="off" placeholder="a path or shell command…">
+                  </label>
+                  </div>
+                  <button id="native-explain-run" class="btn" type="submit" disabled>Test</button>
+                  <output id="native-explain-error" class="rf-error"></output>
+                </form>
+                <p id="native-explain-result" class="section-hint"></p>
+              </details>
+            </div>
+
+
+            <div class="page-section">
+              <div class="section-title-status-row">
+                <h2 class="section-title">Supervised mode, the default for new chats</h2>
+                <span class="settings-save-status sr-only" data-save-status="supervised_default" aria-live="polite"></span>
+              </div>
+              <p class="section-hint">Pauses each turn so you can review its file changes: every file starts ticked, and any you untick is undone. This sets the default for new chats, which you can change per chat from the chat-options menu, and the changes are already on disk during review, so a running dev server may pick them up.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="supervised-default-checkbox" aria-label="Turn on Supervised mode for new conversations">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <span class="section-option-label">Turn on Supervised mode for new conversations</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section">
+              <div class="section-title-status-row">
+                <h2 class="section-title">Unattended Bot turns</h2>
+                <span class="settings-save-status sr-only" data-save-status="bot_auto_approve" aria-live="polite"></span>
+              </div>
+              <p class="section-hint">A rule's prompt starts a turn nobody is watching. By default a request that needs approval waits 3 minutes, then is refused. On approves it once instead; a Bot can read text from outside, such as issues and web pages, during such a turn.</p>
+              <div class="section-option">
+                <label class="toggle">
+                  <input type="checkbox" id="bot-auto-approve-checkbox" aria-label="Approve tool requests in automatic Bot turns instead of refusing them">
+                  <span class="toggle-slider"></span>
+                </label>
+                <div>
+                  <span class="section-option-label">Approve tool requests in automatic Bot turns instead of refusing them</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="page-section">
+              <div id="agent-ignore-section">
+                <div class="section-title-status-row">
+                  <h2 class="section-title">Agent ignore files</h2>
+                  <span class="settings-save-status sr-only" data-save-status="agent_ignore_files" aria-live="polite"></span>
+                </div>
+                <p class="section-hint">Files the agent's file tools cannot read while the agent engine is Trusted: <code>.kiroignore</code> is always used, and you can add others such as <code>.gitignore</code>. Shell commands can still read them, so this does not hide secrets.</p>
+                <p id="agent-ignore-untrusted-hint" class="section-hint" hidden>The agent engine is Untrusted (Workspace trust on the General tab), so none of these files is enforced, <code>.kiroignore</code> included, until you switch back to Trusted.</p>
+                <div id="agent-ignore-floor" class="chip-list"></div>
+                <div id="agent-ignore-chips" class="chip-list"></div>
+                <p id="agent-ignore-empty-hint" class="section-hint hidden">
+                  Nothing added. The common choice is .gitignore, which keeps every gitignored path away from the file tools.
+                </p>
+                <form class="add-form" aria-label="Add an agent ignore file">
+                  <div class="add-form-fields">
+                  <label class="rf-field">
+                    <span class="rf-label">Path</span>
+                    <input id="agent-ignore-input" class="rf-input rf-mono" type="text" autocomplete="off" placeholder="e.g. .gitignore" required aria-describedby="agent-ignore-error">
+                  </label>
+                  </div>
+                  <button id="agent-ignore-add" class="btn" type="submit" disabled>Add file</button>
+                  <output id="agent-ignore-error" class="rf-error"></output>
+                </form>
+              </div>
+            </div>
+
+            <div class="page-section">
+              <div id="agent-dirs-section">
+                <div class="section-title-status-row">
+                  <h2 class="section-title">Additional directories</h2>
+                  <span class="settings-save-status sr-only" data-save-status="additional_directories" aria-live="polite"></span>
+                </div>
+                <p class="section-hint">Directories outside the workspace that the agent can read, write and start shell commands in; the workspace and marotte's config directory cannot be added. A change reaches the file tools, the folder a shell command may start in and the file browser at once, and kiro-cli whenever a chat's session opens or reloads: at its next message, or when you fork or rewind it. A running workflow keeps the list it started with.</p>
+                <div id="agent-dirs-chips" class="chip-list"></div>
+                <ul id="agent-dirs-refused" class="section-hint agent-dirs-refused hidden"></ul>
+                <p id="agent-dirs-empty-hint" class="section-hint hidden">Nothing added. Agents reach only the workspace.</p>
+                <form class="add-form" aria-label="Add an additional directory">
+                  <div class="add-form-fields">
+                  <label class="rf-field">
+                    <span class="rf-label">Directory</span>
+                    <input id="agent-dirs-input" class="rf-input rf-mono" type="text" autocomplete="off" placeholder="/data" required aria-describedby="agent-dirs-error">
+                  </label>
+                  </div>
+                  <button id="agent-dirs-add" class="btn" type="submit" disabled>Add directory</button>
+                  <output id="agent-dirs-error" class="rf-error"></output>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <!-- Instructions: global textarea + steering docs + skills + agents -->
+          <div class="settings-panel hidden" data-settings-panel="instructions">
+
+            <div class="page-section">
+              <div class="section-title-status-row">
+                <label for="steering-input" class="section-title">Global instructions</label>
+                <span class="settings-save-status sr-only" data-save-status="steering" aria-live="polite"></span>
+              </div>
+              <p class="section-hint">Prepended to every conversation, on every device. Good for always-on preferences like "respond in French" or "prefer concise answers".</p>
+              <div class="textarea-wrap">
+                <textarea id="steering-input" class="page-textarea" rows="5" placeholder="For example: Always respond in French. Prefer concise answers. Do not explain unless asked."></textarea>
+              </div>
+            </div>
+
+            <div class="page-section">
+              <div class="section-title-status-row">
+                <label for="compaction-instructions" class="section-title">Compaction instructions</label>
+                <output id="compaction-instructions-count" for="compaction-instructions">0 / 4000</output>
+                <span class="settings-save-status sr-only" data-save-status="compaction_instructions" aria-live="polite"></span>
+              </div>
+              <p class="section-hint" id="compaction-instructions-hint">What kiro-cli keeps every time it summarizes a chat, when it compacts automatically or when you press Compact the context. An open chat takes a change at its next message.</p>
+              <div class="textarea-wrap">
+                <textarea id="compaction-instructions" class="page-textarea" rows="4" maxlength="4000" aria-describedby="compaction-instructions-hint compaction-instructions-rejected" placeholder="For example: Keep file paths, open questions and the decisions made."></textarea>
+              </div>
+              <p class="section-hint field-error hidden" id="compaction-instructions-rejected" role="alert"></p>
+            </div>
+
+            <div class="page-section" id="knowledge-section">
+              <h2 class="section-title">Knowledge bases</h2>
+              <p class="section-hint">Folders indexed so the agent can search them, which needs <strong>Knowledge base search</strong> on in <strong>General</strong>. Indexing runs in the background.</p>
+              <div class="page-toolbar">
+                <button type="button" id="knowledge-add-btn" class="action-pill" data-tooltip="Add knowledge base" aria-label="Add knowledge base"></button>
+                <button type="button" id="knowledge-clear-btn" class="action-pill hidden" data-tooltip="Remove all" aria-label="Remove all knowledge bases"></button>
+              </div>
+              <p id="knowledge-hint" class="section-hint knowledge-hint" hidden>Knowledge is turned off. Enable it in <strong>General</strong> for the agent to use these bases during chats.</p>
+              <div id="knowledge-list" class="list-container"><div class="list-empty">No knowledge bases yet. Add your own <code>docs/</code> folder, or a documentation repository cloned into the workspace, such as <code>refs/rust-book/src</code> from rust-lang/book.</div></div>
+            </div>
+
+          </div>
+
+          <!-- Integrations: forge accounts and their repositories, SSH hosts, then Remote environments -->
+          <div class="settings-panel hidden" data-settings-panel="integrations">
+
+            <div class="page-section" id="integrations-forges-section">
+              <h2 class="section-title">Forge accounts</h2>
+              <p class="section-hint">GitHub, GitLab, Codeberg, Gitea and Forgejo accounts. Each signs in git over HTTPS and lists its repositories to clone.</p>
+              <div class="page-toolbar">
+                <button type="button" id="integrations-refresh-forges-btn" class="action-pill" data-tooltip="Refresh accounts and repositories" aria-label="Refresh accounts and repositories"></button>
+              </div>
+              <div id="integrations-forges-mount" class="integrations-forges-mount"></div>
+            </div>
+
+            <!-- SSH hosts: ssh-hosts.ts fills the lists and wires the forms -->
+            <div class="page-section" id="integrations-ssh-section">
+              <h2 class="section-title">SSH hosts</h2>
+              <p class="section-hint">Machines the agent reaches with plain <code>ssh &lt;alias&gt;</code>. An agent can use a host's key to run anything on that host with that user's rights.</p>
+              <ul id="ssh-problems" class="section-hint ssh-problems" hidden></ul>
+              <p id="ssh-read-error" class="section-hint ssh-read-error" role="status" hidden></p>
+              <ul id="ssh-backups" class="section-hint ssh-problems" aria-label="Copies of ~/.ssh/config marotte moved aside" hidden></ul>
+
+              <h3 class="section-subtitle">Keys</h3>
+              <div id="ssh-keys-list" class="ssh-list"></div>
+              <p id="ssh-keys-hint" class="section-hint">To remove a key made here, delete its folder in the shell: <code>rm -r ~/.ssh/marotte-keys/&lt;name&gt;</code>. A key made outside marotte is two files: <code>rm ~/.ssh/&lt;name&gt; ~/.ssh/&lt;name&gt;.pub</code>. Keys made outside marotte are listed from <code>~/.ssh</code> and removed the same way.</p>
+              <form id="ssh-generate-form" class="add-form" aria-label="Generate an SSH key">
+                <div class="add-form-fields">
+                  <label class="rf-field">
+                    <span class="rf-label">Name</span>
+                    <input id="ssh-generate-name" data-field="name" class="rf-input rf-mono" type="text" autocomplete="off" spellcheck="false" placeholder="web1_ed25519" required aria-describedby="ssh-generate-error">
+                  </label>
+                </div>
+                <button class="btn" type="submit" disabled>Generate key</button>
+                <output id="ssh-generate-error" class="rf-error"></output>
+              </form>
+              <details class="ssh-import">
+                <summary class="ssh-import-summary">Import a key</summary>
+                <form id="ssh-import-form" class="add-form" aria-label="Import an SSH key">
+                  <div class="add-form-fields">
+                    <label class="rf-field rf-grow">
+                      <span class="rf-label">Private key</span>
+                      <textarea id="ssh-import-key" data-field="private_key" class="rf-input rf-mono ssh-import-key" rows="6" autocomplete="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" required aria-describedby="ssh-import-error"></textarea>
+                    </label>
+                    <label class="rf-field rf-compact">
+                      <span class="rf-label">Name</span>
+                      <input id="ssh-import-name" data-field="name" class="rf-input rf-mono" type="text" autocomplete="off" spellcheck="false" required aria-describedby="ssh-import-error">
+                    </label>
+                  </div>
+                  <button class="btn" type="submit" disabled>Import key</button>
+                  <output id="ssh-import-error" class="rf-error"></output>
+                </form>
+              </details>
+
+              <h3 class="section-subtitle">Hosts</h3>
+              <div id="ssh-hosts-list" class="ssh-list"></div>
+              <form id="ssh-host-form" class="add-form ssh-host-form" aria-label="Add an SSH host">
+                <div class="add-form-fields">
+                  <label class="rf-field rf-compact">
+                    <span class="rf-label">Alias</span>
+                    <input id="ssh-host-alias" data-field="alias" class="rf-input rf-mono" type="text" autocomplete="off" spellcheck="false" placeholder="web1" required aria-describedby="ssh-host-error">
+                  </label>
+                  <label class="rf-field">
+                    <span class="rf-label">Host</span>
+                    <input id="ssh-host-hostname" data-field="hostname" class="rf-input rf-mono" type="text" autocomplete="off" spellcheck="false" placeholder="10.0.0.5" required aria-describedby="ssh-host-error">
+                  </label>
+                  <label class="rf-field rf-compact">
+                    <span class="rf-label">User</span>
+                    <input id="ssh-host-user" data-field="user" class="rf-input rf-mono" type="text" autocomplete="off" spellcheck="false" placeholder="deploy" required aria-describedby="ssh-host-error">
+                  </label>
+                  <label class="rf-field rf-compact">
+                    <span class="rf-label">Port</span>
+                    <input id="ssh-host-port" data-field="port" class="rf-input rf-number" type="number" min="1" max="65535" value="22" autocomplete="off" required aria-describedby="ssh-host-error">
+                  </label>
+                  <label class="rf-field rf-compact">
+                    <span class="rf-label">Key</span>
+                    <select id="ssh-host-key" data-field="key" class="rf-select" required aria-describedby="ssh-host-error"></select>
+                  </label>
+                  <label class="rf-field rf-compact">
+                    <span class="rf-label">Jump host <span class="rf-optional">(optional)</span></span>
+                    <select id="ssh-host-jump" data-field="proxy_jump" class="rf-select"><option value="">None</option></select>
+                  </label>
+                  <label class="rf-field rf-grow">
+                    <span class="rf-label">Note <span class="rf-optional">(optional)</span></span>
+                    <input id="ssh-host-note" data-field="note" class="rf-input" type="text" autocomplete="off" maxlength="200" placeholder="Staging box">
+                  </label>
+                </div>
+                <button class="btn" type="submit" disabled>Add host</button>
+                <output id="ssh-host-error" class="rf-error"></output>
+              </form>
+              <button id="ssh-host-cancel" class="btn-small ssh-host-cancel" type="button" hidden>Cancel</button>
+            </div>
+
+            <!-- Remote environments: settings-environments.ts builds it, hidden until kiro-cli lists sandboxes -->
+            <div class="page-section" id="environments-mount" hidden></div>
+
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Kiro configuration browser: one page over everything in .kiro/.
+           Five sub-tabs, because the categories are not one kind of thing —
+           steering leads with its inclusion mode, an agent with its model, a
+           spec has no front-matter at all. Replaces the deleted spec board
+           (whose toolbar slot it took) and the duplicate list that used to sit
+           in Settings -> Custom instructions. -->
+      <div id="docs-view" class="hidden" data-tab-view>
+        <div class="page-shell">
+          <header id="docs-header" class="page-header">
+
+            <nav id="docs-tab-bar" class="seg-bar" role="tablist" aria-label="Kiro document categories">
+              <button type="button" class="seg active" role="tab" aria-selected="true" data-docs-tab="steering" aria-label="Steering">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                <span class="seg-label">Steering</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="skills" aria-label="Skills">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>
+                <span class="seg-label">Skills</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="prompts" aria-label="Prompts">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg>
+                <span class="seg-label">Prompts</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="agents" aria-label="Agents">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8.66 5v10L12 22l-8.66-5V7z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                <span class="seg-label">Agents</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="specs" aria-label="Specs">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
+                <span class="seg-label">Specs</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="hooks" aria-label="Hooks">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="translate(0.25 1)"><circle cx="15" cy="4" r="2.5"/><path d="M15 6.5V14a4.5 4.5 0 0 1-9 0V8.5l3 3"/></g></svg>
+                <span class="seg-label">Hooks</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="workflows" aria-label="Workflows">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="3" y="17" width="6" height="5" rx="1"/><rect x="15" y="17" width="6" height="5" rx="1"/><path d="M12 7v4M12 11H6v6M12 11h6v6"/></svg>
+                <span class="seg-label">Workflows</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="memories" aria-label="Memories">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ic-memory"/></svg>
+                <span class="seg-label">Memories</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-docs-tab="powers" aria-label="Powers">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+                <span class="seg-label">Powers</span>
+              </button>
+            </nav>
+          </header>
+          <p id="docs-untrusted-hint" class="section-hint" hidden>The agent engine is untrusted: steering, skills, agents and hooks from the workspace are listed here but do not load.</p>
+          <div data-docs-panel="steering" class="docs-panel"></div>
+          <div data-docs-panel="skills" class="docs-panel hidden"></div>
+          <div data-docs-panel="prompts" class="docs-panel hidden"></div>
+          <div data-docs-panel="agents" class="docs-panel hidden"></div>
+          <div data-docs-panel="specs" class="docs-panel hidden"></div>
+          <div data-docs-panel="hooks" class="docs-panel hidden"></div>
+          <div data-docs-panel="workflows" class="docs-panel hidden"></div>
+          <div data-docs-panel="memories" class="docs-panel hidden"></div>
+          <div data-docs-panel="powers" class="docs-panel hidden"></div>
+        </div>
+      </div>
+
+      <!-- Git view: tabbed multi-repo dashboard.
+           Tab 1 (Changes): per-repo collapsible sections of pending file changes.
+           Tab 2 (Pull requests): per-repo collapsible PR lists.
+           Tab 3 (Sources): a link to Settings -> Integrations, which holds the forge accounts. -->
+      <div id="git-view" class="hidden" data-tab-view>
+        <div class="page-shell">
+          <header class="page-header">
+
+            <nav id="git-tab-bar" class="seg-bar" role="tablist" aria-label="Git tabs">
+              <button type="button" class="seg active" role="tab" aria-selected="true" data-git-tab="changes" aria-label="Changes">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+                <span class="seg-label">Changes</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-git-tab="prs" aria-label="Pull requests">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 012 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+                <span class="seg-label">Pull requests</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-git-tab="reviews" aria-label="Code reviews">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                <span class="seg-label">Reviews</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-git-tab="sources" aria-label="Sources">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 109 20h9a5 5 0 000-10z"/></svg>
+                <span class="seg-label">Sources</span>
+              </button>
+            </nav>
+          </header>
+          <!-- Changes tab -->
+          <div data-git-panel="changes" class="git-panel">
+            <div class="page-toolbar">
+              <button type="button" id="git-pull-all-btn" class="action-pill" data-tooltip="Pull every repo that can fast-forward" aria-label="Pull every repo that can fast-forward"></button>
+              <button type="button" id="git-refresh-all-btn" class="action-pill" data-tooltip="Refresh all repos" aria-label="Refresh all repos"></button>
+            </div>
+            <div id="git-changes-mount" class="git-multirepo-mount" aria-live="polite"></div>
+          </div>
+
+          <!-- Pull requests tab -->
+          <div data-git-panel="prs" class="git-panel hidden">
+            <div class="page-toolbar">
+              <button type="button" id="git-refresh-prs-btn" class="action-pill" data-tooltip="Refresh pull requests" aria-label="Refresh pull requests"></button>
+            </div>
+            <div id="git-prs-mount" class="git-multirepo-mount" aria-live="polite"></div>
+          </div>
+
+          <!-- Reviews tab: Kiro reviewer reviews on the connection (code-reviews.ts) -->
+          <div data-git-panel="reviews" class="git-panel hidden">
+            <div class="page-toolbar">
+              <button type="button" id="git-refresh-reviews-btn" class="action-pill" data-tooltip="Refresh code reviews" aria-label="Refresh code reviews"></button>
+            </div>
+            <div id="git-reviews-mount" class="git-multirepo-mount" aria-live="polite"></div>
+          </div>
+
+          <!-- Sources tab: the empty toolbar keeps the panels level across a sub-tab switch -->
+          <div data-git-panel="sources" class="git-panel hidden">
+            <div class="page-toolbar"></div>
+            <p class="section-hint">Forge accounts and their repositories moved to <a id="git-sources-link" href="/settings/integrations">Settings → Integrations</a>.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PR creation modal: two-stage form (edit → review + submit). -->
+      <dialog id="pr-create-dialog" class="pr-dialog" data-parked aria-label="Open a pull request">
+        <header class="pr-dialog-header">
+          <h3 class="pr-dialog-title">New pull request</h3>
+          <button type="button" class="icon-btn" data-pr-close aria-label="Close">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="pr-dialog-body">
+          <div class="pr-dialog-row">
+            <label class="pr-dialog-field">
+              <span class="forge-field-label">Base branch</span>
+              <input type="text" id="pr-base" class="tool-form-input" autocomplete="off">
+            </label>
+            <span class="pr-dialog-arrow" aria-hidden="true">←</span>
+            <label class="pr-dialog-field">
+              <span class="forge-field-label">Head branch</span>
+              <input type="text" id="pr-head" class="tool-form-input" autocomplete="off" readonly>
+            </label>
+          </div>
+          <label class="pr-dialog-field">
+            <span class="forge-field-label">Title</span>
+            <input type="text" id="pr-title" class="tool-form-input" autocomplete="off">
+          </label>
+          <label class="pr-dialog-field">
+            <span class="forge-field-label">Description: Markdown, starts as the branch's commits, edit freely</span>
+            <textarea id="pr-body" class="tool-form-input pr-body-textarea" rows="10" spellcheck="false"></textarea>
+          </label>
+          <label class="pr-dialog-check">
+            <input type="checkbox" id="pr-draft">
+            <span>Open as draft</span>
+          </label>
+          <div id="pr-dialog-status" class="forge-status" role="status" aria-live="polite"></div>
+        </div>
+        <footer class="pr-dialog-footer">
+          <button type="button" class="btn-small" data-pr-close>Cancel</button>
+          <button type="button" id="pr-submit-btn" class="btn-small btn-primary">Open pull request</button>
+        </footer>
+      </dialog>
+
+      <!-- PR merge modal: the repository's own merge methods (merge-dialog.ts fills them) + confirm. -->
+      <dialog id="pr-merge-dialog" class="pr-dialog pr-merge-dialog" data-parked aria-label="Merge pull request">
+        <header class="pr-dialog-header">
+          <h3 class="pr-dialog-title" id="pr-merge-title">Merge pull request</h3>
+          <button type="button" class="icon-btn" data-pr-merge-close aria-label="Close">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="pr-dialog-body">
+          <p id="pr-merge-message" class="pr-merge-message"></p>
+          <fieldset id="pr-merge-methods" class="pr-merge-methods">
+            <legend class="forge-field-label">Merge method</legend>
+          </fieldset>
+          <div id="pr-merge-status" class="forge-status" role="status" hidden></div>
+        </div>
+        <footer class="pr-dialog-footer">
+          <button type="button" class="btn-small" data-pr-merge-close>Cancel</button>
+          <button type="button" id="pr-merge-confirm-btn" class="btn-small btn-primary">Merge</button>
+        </footer>
+      </dialog>
+
+      <!-- Editor view -->
+      <div id="editor-view" class="hidden" data-tab-view>
+        <div class="editor-page">
+          <div id="editor-error" class="editor-error hidden"></div>
+          <div id="editor-conflict-overlay" class="editor-conflict-overlay hidden"></div>
+          <form id="editor-goto" class="editor-goto hidden" role="search" aria-label="Go to line">
+            <div class="editor-find-row">
+              <input type="number" id="editor-goto-input" class="editor-find-input" min="1" step="1" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label="Line number" placeholder="Line number">
+              <button type="submit" class="btn btn-small editor-goto-submit">Go</button>
+              <button type="button" id="editor-goto-close" class="editor-find-btn" aria-label="Close go to line" data-tooltip="Close (Esc)"></button>
+            </div>
+            <div id="editor-goto-status" class="search-status" role="status" aria-live="polite"></div>
+          </form>
+          <div class="editor-body">
+            <div id="editor-viewer" class="viewer hidden" tabindex="0" role="document" aria-label="File contents"></div>
+            <div id="editor-edit-gutter" class="viewer-edit-gutter hidden" aria-hidden="true"></div>
+            <textarea id="editor-content" class="editor-content hidden" spellcheck="false" aria-label="File editor"></textarea>
+            <div id="editor-markdown" class="editor-markdown hidden"></div>
+            <div id="editor-image" class="editor-image hidden"></div>
+            <div id="editor-notice" class="editor-notice hidden"></div>
+            <div id="editor-diff-pane" class="editor-diff-pane hidden"></div>
+          </div>
+          <div class="editor-toolbar bottom-bar">
+            <div class="view-toolbar-inner">
+              <span id="editor-filename" class="editor-filename"></span>
+              <span id="editor-readonly-label" class="editor-readonly-label hidden"></span>
+              <div class="editor-actions">
+                <button type="button" id="editor-live-btn" class="btn btn-small editor-live-btn hidden" aria-label="Live refresh" aria-pressed="false">Switch to live refresh</button>
+                <span id="editor-live-reason" class="sr-only hidden">Save or discard your changes to follow live updates</span>
+                <!-- Deliberately EMPTY: the glyphs are injected from icons.ts in
+                     initEditor, because a concept with a registry entry may not be
+                     redrawn here. -->
+                <button type="button" id="editor-preview-btn" class="icon-btn hidden" aria-label="Open preview" data-tooltip="Open preview"></button>
+                <button type="button" id="editor-git-diff-btn" class="icon-btn hidden" aria-pressed="false" aria-label="View diff vs HEAD" data-tooltip="View diff vs HEAD"></button>
+                <button type="button" id="editor-goto-btn" class="icon-btn hidden" aria-label="Go to line" data-tooltip="Go to line (Ctrl+G)"></button>
+                <button type="button" id="editor-reveal-btn" class="icon-btn" aria-label="Show in file browser" data-tooltip="Show in file browser"></button>
+                <button type="button" id="editor-rename-btn" class="icon-btn hidden" aria-label="Rename (F2)" data-tooltip="Rename (F2)"></button>
+                <button type="button" id="editor-download-btn" class="icon-btn hidden" aria-label="Download" data-tooltip="Download"></button>
+                <button type="button" id="editor-diff-btn" class="icon-btn" data-tooltip="View diff vs saved" aria-label="View diff vs saved">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H5a2 2 0 00-2 2v14a2 2 0 002 2h4M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M12 4v16"/></svg>
+                </button>
+                <button type="button" id="editor-edit-btn" class="icon-btn" data-tooltip="Edit" aria-label="Edit">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+                </button>
+                <button type="button" id="editor-save-btn" class="icon-btn hidden" data-tooltip="Save" aria-label="Save" disabled>
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                </button>
+                <button type="button" id="editor-cancel-btn" class="icon-btn hidden" data-tooltip="Stop editing" aria-label="Stop editing">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- File browser view -->
+      <div id="files-view" class="hidden" data-tab-view>
+        <div class="fb-page">
+          <div class="fb-list-wrap page-content">
+            <label class="fb-list-head">
+              <input type="checkbox" id="fb-select-all" class="fb-check" aria-label="Select all" aria-describedby="fb-select-count" disabled>
+              <span id="fb-select-count" role="status"></span>
+            </label>
+            <div class="fb-list" id="fb-list"></div>
+            <div id="fb-drop-overlay" class="fb-drop-overlay hidden">
+              <svg class="ic-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Drop files to upload</span>
+            </div>
+          </div>
+          <div class="fb-toolbar bottom-bar">
+            <div class="view-toolbar-inner">
+              <button type="button" id="fb-back" class="icon-btn" data-tooltip="Back" aria-label="Back" disabled>
+                <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+              </button>
+              <button type="button" id="fb-forward" class="icon-btn" data-tooltip="Forward" aria-label="Forward" disabled>
+                <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+              </button>
+              <input id="fb-path" class="fb-path" type="text" autocomplete="off" readonly aria-label="Current path">
+              <div class="fb-actions">
+                <button type="button" id="fb-add-to-chat" class="icon-btn" data-tooltip="Add selection to chat" aria-label="Add selection to chat" disabled>
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/><line x1="12" y1="8" x2="12" y2="14"/><line x1="9" y1="11" x2="15" y2="11"/></svg>
+                </button>
+                <button type="button" id="fb-upload" class="icon-btn" data-tooltip="Upload files" aria-label="Upload files">
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </button>
+                <button type="button" id="fb-download" class="icon-btn" data-tooltip="Download" aria-label="Download" disabled>
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </button>
+                <details class="fb-new-menu">
+                  <summary class="icon-btn fb-new-trigger" data-tooltip="New file or folder" aria-label="New file or folder">
+                    <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                  </summary>
+                  <span class="fb-new-actions">
+                    <button type="button" id="fb-new-file" class="icon-btn" data-tooltip="New file" aria-label="New file">
+                      <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                      <span class="fb-new-label">New file</span>
+                    </button>
+                    <button type="button" id="fb-new-folder" class="icon-btn" data-tooltip="New folder" aria-label="New folder">
+                      <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 19a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h4l2 4h8a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+                      <span class="fb-new-label">New folder</span>
+                    </button>
+                  </span>
+                </details>
+                <!-- Deliberately EMPTY: initFileBrowser injects ICON_RENAME_UI. -->
+                <button type="button" id="fb-rename" class="icon-btn" data-tooltip="Rename (F2)" aria-label="Rename (F2)" disabled></button>
+                <button type="button" id="fb-delete" class="icon-btn danger" data-tooltip="Delete" aria-label="Delete" disabled>
+                  <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="web-view" class="hidden" data-tab-view>
+        <div class="web-page">
+          <div id="web-stage" class="web-stage"></div>
+          <div class="editor-toolbar bottom-bar">
+            <div class="view-toolbar-inner">
+              <span id="web-path" class="web-path"></span>
+              <div class="web-actions">
+                <div id="web-viewport" class="seg-bar web-viewport" role="radiogroup" aria-label="Preview width"></div>
+                <button type="button" id="web-scale-btn" class="icon-btn web-scale-btn" aria-pressed="true" aria-label="Scale to fit" data-tooltip="Scale to fit"><span class="web-scale-readout">100%</span></button>
+                <button type="button" id="web-reload-btn" class="icon-btn" aria-label="Reload preview" data-tooltip="Reload preview"></button>
+                <a id="web-open-btn" class="icon-btn web-open-btn" role="link" aria-disabled="true" aria-label="Open in browser" data-tooltip="Open in browser"></a>
+                <button type="button" id="web-edit-btn" class="icon-btn" aria-label="Edit" data-tooltip="Edit"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Global upload progress (shared by file browser and chat attach) -->
+      <div id="upload-progress" class="upload-progress upload-closed">
+        <progress id="upload-progress-bar" class="upload-progress-bar" max="100" value="0" aria-label="Upload progress"></progress>
+        <span id="upload-progress-label" class="upload-progress-label">Uploading…</span>
+        <button type="button" id="upload-progress-cancel" class="upload-progress-cancel hidden" aria-label="Cancel upload" data-tooltip="Cancel upload">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- History view: previous chats and previous workflow runs, two panes
+           behind one segmented bar. Both lists are sourced from KAS. -->
+      <div id="history-view" class="hidden" data-tab-view>
+        <div class="page-shell">
+          <header class="page-header">
+
+            <nav id="history-tab-bar" class="seg-bar" role="tablist" aria-label="History categories">
+              <button type="button" class="seg active" role="tab" aria-selected="true" data-history-tab="chats" aria-label="Chats">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 01-2 2H6.828a2 2 0 00-1.414.586l-2.202 2.202A.71.71 0 012 21.286V5a2 2 0 012-2h16a2 2 0 012 2z"/></svg>
+                <span class="seg-label">Chats</span>
+              </button>
+              <button type="button" class="seg" role="tab" aria-selected="false" data-history-tab="runs" aria-label="Runs">
+                <svg class="seg-icon ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="3" y="17" width="6" height="5" rx="1"/><rect x="15" y="17" width="6" height="5" rx="1"/><path d="M12 7v4M12 11H6v6M12 11h6v6"/></svg>
+                <span class="seg-label">Runs</span>
+              </button>
+            </nav>
+          </header>
+          <div data-history-panel="chats" class="history-panel">
+            <div id="history-table" class="list-container" role="list">
+              <div class="list-empty" role="listitem">No previous conversations in this workspace.</div>
+            </div>
+          </div>
+          <div data-history-panel="runs" class="history-panel hidden">
+            <div id="history-runs" class="list-container" role="list">
+              <div class="list-empty" role="listitem">No previous workflow runs in this workspace.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="run-view" class="hidden" data-tab-view>
+        <div class="page-content" tabindex="-1">
+          <!-- Deliberately NOT a .list-container. That class is a hairline row
+               rack: it paints a border-coloured BACKGROUND so its 1px gaps read
+               as row separators, and carries no padding because every child is a
+               .list-row supplying its own surface and inset. This body holds
+               sections (a summary, a tree, output blocks), none of which paints a
+               surface, so the separator tint became the panel's background flush
+               to the border — a grey box with no padding. -->
+          <div id="run-body"></div>
+          <button type="button" id="run-scroll-bottom" class="scroll-resume hidden" data-tooltip="Scroll to bottom" aria-label="Scroll to bottom">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13l5 5 5-5M7 6l5 5 5-5"/></svg>
+            <span>Latest</span>
+          </button>
+        </div>
+        <div class="run-bottom-bar bottom-bar">
+          <div id="run-exec-dock" class="ev-dock-host"></div>
+          <div id="run-dock" class="decision-dock hidden" role="group" aria-label="Waiting for your decision"></div>
+          <div id="run-holding-area" class="holding-area">
+            <ul id="run-steer-stack" class="steer-stack hidden" aria-label="Messages sent to the selected step"></ul>
+          </div>
+          <!-- method="dialog" for the reason #prompt-form carries it: a stray submit does nothing. -->
+          <form id="run-composer" class="run-composer" method="dialog">
+            <div class="prompt-box run-composer-box">
+              <textarea id="run-composer-input" rows="1" aria-label="Message the selected step" enterkeyhint="send"></textarea>
+              <button type="submit" id="run-send-btn" class="send-btn" data-tooltip="Send" aria-label="Send"></button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- One Kiro spec's documents, tasks.md as a live checklist. Same .page-content
+           rules as #run-view; no bottom bar, because running a task is a prompt into
+           the parent chat rather than a decision of this page's own. -->
+      <div id="spec-view" class="hidden" data-tab-view>
+        <div class="page-content">
+          <div id="spec-body"></div>
+        </div>
+      </div>
+
+      <!-- One SUBAGENT execution, read on its own page. The content is the shared
+           exec view (static-src/exec-view/), the same surface the run tab uses:
+           buildExecPage draws the detail pane into the body and the run dock into
+           the bottom bar. No decision dock: a delegate's permission asks are queued
+           under the launching chat. The composer shows only for a sub-agent kiro-cli
+           runs as its own session, while it works. -->
+      <div id="subagent-view" class="hidden" data-tab-view>
+        <div class="page-content">
+          <div id="subagent-body"></div>
+        </div>
+        <div class="run-bottom-bar bottom-bar">
+          <div id="subagent-exec-dock" class="ev-dock-host"></div>
+          <!-- Shown only for a sub-agent kiro-cli runs as its own session, while it works: the words redirect it, Stop ends its turn. -->
+          <form id="subagent-composer" class="run-composer hidden" method="dialog">
+            <div class="prompt-box run-composer-box">
+              <textarea id="subagent-composer-input" class="subagent-composer-input" rows="1" aria-label="Redirect the sub-agent" placeholder="Redirect the sub-agent&hellip;" enterkeyhint="send"></textarea>
+              <button type="button" class="btn-small subagent-stop" aria-label="Stop the sub-agent">Stop</button>
+              <button type="submit" class="send-btn" data-tooltip="Send" aria-label="Send"></button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Shell panel (global, PTY via WebSocket + server-side VT renderer) -->
+      <div id="shell-panel" class="shell-panel shell-closed">
+        <div id="shell-resize" class="shell-resize"></div>
+        <div class="shell-header">
+          <span class="shell-title">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Shell</span>
+          </span>
+          <button type="button" id="shell-keys-btn" class="shell-header-btn hidden" data-tooltip="Key toolbar" aria-label="Key toolbar" aria-pressed="false">
+            <svg class="ic-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
+          </button>
+          <button type="button" id="shell-restart-btn" class="shell-header-btn" data-tooltip="Restart shell" aria-label="Restart shell">
+            <svg class="ic-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 019-9 9 9 0 016.7 3H21m0 0V3m0 3h-3M21 12a9 9 0 01-9 9 9 9 0 01-6.7-3H3m0 0v3m0-3h3"/></svg>
+          </button>
+          <button type="button" id="shell-fullscreen-btn" class="shell-header-btn" data-tooltip="Full screen" aria-label="Full screen">
+            <svg class="ic-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+          </button>
+          <button type="button" id="shell-toggle-btn" class="shell-header-btn" data-tooltip="Close shell" aria-label="Close shell">
+            <svg class="ic-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <!-- @cplieger/web-terminal-ui createTerminal() builds the terminal
+             subtree (display surface, hidden input, IME, mobile key toolbar,
+             context menu, connection banner) into #shell-terminal. shell.ts
+             calls it lazily on first panel open. -->
+        <div id="shell-terminal" class="shell-terminal"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Login modal -->
+  <div id="login-modal" class="hidden" data-modal>
+    <div class="modal-logo">
+      <svg class="modal-logo-icon" aria-hidden="true"><use href="#vk-logo"/></svg>
+      <span>Marotte <span class="logo-subtitle">for Kiro</span></span>
+    </div>
+    <p id="login-modal-title" class="modal-subtitle">Sign in to start chatting</p>
+    <div class="modal-actions">
+      <button type="button" id="modal-login-free" class="modal-btn"><span>Sign in</span><span class="modal-btn-sub">AWS Builder ID</span></button>
+      <button type="button" id="modal-login-sso" class="modal-btn"><span>Sign in with SSO</span><span class="modal-btn-sub">Identity Center / Enterprise</span></button>
+    </div>
+    <div id="modal-sso-form" class="hidden">
+      <input id="modal-provider" class="modal-input" type="url" autocomplete="off" aria-label="Start URL" placeholder="Start URL, for example https://d-xxxxxxxxxx.awsapps.com/start">
+      <input id="modal-region" class="modal-input" type="text" autocomplete="off" aria-label="Region" placeholder="Region, for example us-east-1">
+      <button type="button" id="modal-sso-submit" class="modal-btn modal-btn-accent">Connect</button>
+    </div>
+    <div id="modal-status" class="modal-status"></div>
+  </div>
+
+  <!-- Tool edit/add modal -->
+  <div id="tool-modal" class="hidden" data-modal>
+    <div class="modal-header-row">
+      <span id="tool-modal-title" class="modal-title">Add tool</span>
+      <button type="button" id="tool-modal-close" class="icon-btn" data-tooltip="Close" aria-label="Close">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="tool-form">
+      <div class="tool-form-label">
+        <label for="tool-search">Search the catalog</label>
+        <div class="tool-search-row">
+          <input id="tool-search" class="tool-form-input" type="search" placeholder="ripgrep, terraform, pyright…" autocomplete="off">
+          <button type="button" id="tool-search-btn" class="action-pill" data-tooltip="Search" aria-label="Search"></button>
+        </div>
+        <span class="tool-form-hint">Runtimes, language servers and CLIs from the mise and aqua registries, plus this container's Debian packages. Versions resolve to the latest release, and the pin icon freezes them afterwards.</span>
+      </div>
+      <div class="tool-results-bar">
+        <label class="tool-results-order">Order
+          <select id="tool-sort" class="tool-form-select tool-sort-select">
+            <option value="relevance" selected>Relevance</option>
+            <option value="name-asc">Name, A to Z</option>
+            <option value="name-desc">Name, Z to A</option>
+          </select>
+        </label>
+        <output id="tool-results-count" class="tool-results-count"></output>
+      </div>
+      <div id="tool-search-results" class="list-container tool-search-results" role="group" aria-label="Search results"></div>
+    </div>
+    <p id="tool-shell-note" class="tool-shell-note">Not listed? Install it in the shell. The engine only manages what it installed.<span id="tool-shell-note-apt" class="hidden"></span></p>
+  </div>
+
+  <!-- MCP connect / edit modal -->
+  <div id="mcp-modal" class="mcp-modal-card hidden" data-modal>
+    <div class="modal-header-row">
+      <span id="mcp-modal-title" class="modal-title">Connect integration</span>
+      <button type="button" id="mcp-modal-close" class="icon-btn" data-tooltip="Close" aria-label="Close">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <nav id="mcp-modal-tabs" class="seg-bar mcp-modal-tabs" role="tablist" aria-label="Add integration method">
+      <button type="button" class="seg active" role="tab" aria-selected="true" data-mcp-mode="search"><span class="seg-label">Search registry</span></button>
+      <button type="button" class="seg" role="tab" aria-selected="false" data-mcp-mode="remote"><span class="seg-label">Remote URL</span></button>
+      <button type="button" class="seg" role="tab" aria-selected="false" data-mcp-mode="npm"><span class="seg-label">npm package</span></button>
+      <button type="button" class="seg" role="tab" aria-selected="false" data-mcp-mode="raw"><span class="seg-label">Paste JSON</span></button>
+    </nav>
+
+    <!-- Search panel: queries the official MCP registry via proxy -->
+    <div class="mcp-mode-panel hidden" data-mcp-mode="search">
+      <p class="mcp-mode-hint">Search the official MCP registry for published integrations. Click "Use" on a result to fill out a form below with the required fields.</p>
+      <div class="mcp-search-row">
+        <input id="mcp-search-input" class="tool-form-input" type="search" aria-label="Search the MCP registry" placeholder="Search: github, linear, postgres, notion…" autocomplete="off">
+        <button type="button" id="mcp-search-btn" class="action-pill" data-tooltip="Search" aria-label="Search">
+          <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+        </button>
+      </div>
+      <div id="mcp-search-results" class="mcp-search-results"></div>
+    </div>
+
+    <!-- Remote URL panel: Streamable HTTP or legacy SSE (transport selectable) -->
+    <!-- A FORM, not a div: a stored header value renders as a password field,
+         and Chromium warns about one outside a form. These are a SERVER's
+         credentials, not the reader's login, hence `autocomplete="off"`.
+         `novalidate` keeps the panel's inline marking the only validation
+         surface; the URL field is `type="url"` and would add a native bubble. -->
+    <form class="mcp-mode-panel hidden" data-mcp-mode="remote" autocomplete="off" novalidate>
+      <p class="mcp-mode-hint">Point at a hosted MCP server. Choose Streamable HTTP, the current MCP transport from the 2025-03-26 spec, for most servers. Pick SSE only for a server that exposes a legacy Server-Sent-Events endpoint. Use for cloud-hosted integrations like Linear, Notion, or a private deployment.</p>
+      <label class="tool-form-label">Name
+        <input id="mcp-remote-name" class="tool-form-input" type="text" autocomplete="off" placeholder="e.g. linear">
+        <span class="tool-form-hint">Short identifier used in tool names, as in mcp_&lt;name&gt;_&lt;tool&gt;.</span>
+      </label>
+      <label class="tool-form-label">Transport
+        <select id="mcp-remote-transport" class="tool-form-input">
+          <option value="http">Streamable HTTP, recommended</option>
+          <option value="sse">SSE, legacy HTTP+SSE</option>
+        </select>
+        <span class="tool-form-hint">Streamable HTTP is the current MCP transport. Choose SSE only for a server that exposes a legacy Server-Sent-Events endpoint.</span>
+      </label>
+      <label class="tool-form-label">URL
+        <input id="mcp-remote-url" class="tool-form-input" type="url" autocomplete="off" placeholder="https://mcp.example.com/mcp">
+      </label>
+      <label class="tool-form-label">OAuth client ID <span id="mcp-remote-oauth-client-id-aux" class="tool-form-label-aux">(optional, advanced)</span>
+        <input id="mcp-remote-oauth-client-id" class="tool-form-input" type="text" autocomplete="off" placeholder="e.g. abc123 (leave empty for Dynamic Client Registration)">
+        <span class="tool-form-hint">Pre-registered OAuth 2.0 client_id. Required for servers that do not support DCR, such as Slack, GitHub and Figma. Leave empty otherwise.</span>
+      </label>
+      <label id="mcp-remote-oauth-issuer-row" class="tool-form-label">Authorization server (issuer) <span id="mcp-remote-oauth-issuer-aux" class="tool-form-label-aux">(optional, advanced)</span>
+        <input id="mcp-remote-oauth-issuer" class="tool-form-input" type="url" autocomplete="off" placeholder="https://auth.example.com">
+        <span class="tool-form-hint">The authorization server's issuer URL. Under client credentials, kiro-cli sends the client secret to this server's token endpoint. For other sign-ins it is optional, and kiro-cli then refuses a sign-in through any other authorization server.</span>
+      </label>
+      <div id="mcp-remote-client-secret-row" class="hidden">
+        <label class="tool-form-label">OAuth client secret <span id="mcp-remote-client-secret-aux" class="tool-form-label-aux">(optional, advanced)</span>
+          <input id="mcp-remote-oauth-client-secret" class="tool-form-input" type="password" autocomplete="off" placeholder="Only for a confidential client">
+          <span id="mcp-remote-client-secret-hint" class="tool-form-hint">For a client registered with a secret. kiro-cli keeps it in marotte's credential store and sends it only to the server's authorization server; it is never shown again.</span>
+          <span id="mcp-remote-client-secret-cleared" class="tool-form-hint hidden">The client secret was cleared because the URL, OAuth client ID or authorization server changed after you typed it. Enter the secret for this one.</span>
+          <span id="mcp-remote-client-secret-moved" class="tool-form-hint hidden">kiro-cli asks for the client secret again on this server's row once it reconnects with the new authorization server.</span>
+        </label>
+        <div id="mcp-remote-client-secret-stored" class="mcp-form-section-head hidden">
+          <span class="tool-form-hint">A client secret is stored. Type a new one to replace it.</span>
+          <button type="button" id="mcp-remote-client-secret-remove" class="btn-small">Remove</button>
+        </div>
+      </div>
+      <div class="mcp-form-section">
+        <div class="mcp-form-section-head">
+          <span class="tool-form-label-text">Headers, where API tokens go</span>
+          <button type="button" id="mcp-remote-add-header" class="action-pill" data-tooltip="Add header" aria-label="Add header">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="mcp-remote-headers" class="mcp-pair-list"></div>
+        <p class="tool-form-hint">For a bearer token, add a header named <code>Authorization</code> with the value <code>Bearer &lt;your token&gt;</code>. The header is stored locally with 0600 permissions and is never sent back to the browser after it is saved.</p>
+      </div>
+      <p id="mcp-remote-error" class="section-hint mcp-form-error hidden"></p>
+      <button type="submit" id="mcp-remote-save" class="btn-save">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Save
+      </button>
+    </form>
+
+    <!-- npm panel: stdio via `npx -y <pkg>` -->
+    <div class="mcp-mode-panel hidden" data-mcp-mode="npm">
+      <p class="mcp-mode-hint">Run a published MCP server as a local subprocess via <code>npx -y</code>. Works for the entire <code>@modelcontextprotocol/server-*</code> family and most community servers.</p>
+      <label class="tool-form-label">Name
+        <input id="mcp-npm-name" class="tool-form-input" type="text" autocomplete="off" placeholder="e.g. github">
+        <span class="tool-form-hint">Short identifier used in tool names.</span>
+      </label>
+      <label class="tool-form-label">Package
+        <input id="mcp-npm-pkg" class="tool-form-input" type="text" autocomplete="off" placeholder="@modelcontextprotocol/server-github">
+        <span class="tool-form-hint">npm package identifier. We run it as <code>npx -y &lt;package&gt;</code>.</span>
+      </label>
+      <label class="toggle-inline">
+        <span class="toggle">
+          <input type="checkbox" id="mcp-npm-prewarm" checked>
+          <span class="toggle-slider"></span>
+        </span>
+        <span class="section-option-label">Pre-install on container start</span>
+      </label>
+      <p class="tool-form-hint">Recommended on. The first chat after a container start pays no npm cold-start cost.</p>
+      <div class="mcp-form-section">
+        <div class="mcp-form-section-head">
+          <span class="tool-form-label-text">Environment variables</span>
+          <button type="button" id="mcp-npm-add-env" class="action-pill" data-tooltip="Add variable" aria-label="Add variable">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="mcp-npm-env" class="mcp-pair-list"></div>
+        <p class="tool-form-hint">API keys and configuration the server reads from its environment. Stored locally with 0600 perms.</p>
+      </div>
+      <p id="mcp-npm-error" class="section-hint mcp-form-error hidden"></p>
+      <button type="button" id="mcp-npm-save" class="btn-save">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Save
+      </button>
+    </div>
+
+    <!-- Paste panel: the mcpServers block straight out of a server's README -->
+    <div class="mcp-mode-panel hidden" data-mcp-mode="raw">
+      <p class="mcp-mode-hint">Paste the <code>mcpServers</code> block from a server's README. Both local servers with a <code>command</code> and hosted servers with a <code>url</code> work, and a block naming several servers connects all of them. A server already configured with the same settings is left alone, so re-pasting a block is safe and keeps the keys you have typed in. Env and header values are secrets. They stay on the server with 0600 perms.</p>
+      <textarea id="mcp-raw-input" class="page-textarea mcp-raw-input" rows="12" spellcheck="false" autocomplete="off" aria-label="Server JSON to paste"></textarea>
+      <p id="mcp-raw-error" class="section-hint mcp-raw-error hidden"></p>
+      <button type="button" id="mcp-raw-save" class="btn-save">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Connect
+      </button>
+    </div>
+
+    <!-- Registry panel: edit-only, the env and header overrides of an organization-catalog server.
+         A FORM for the same password-field reason as the remote panel. -->
+    <form class="mcp-mode-panel hidden" data-mcp-mode="registry" autocomplete="off" novalidate>
+      <p class="mcp-mode-hint">Fill in what your organization's catalog asks this server for, such as an API key. A variable fills a value the catalog leaves empty; a header replaces the catalog's header of the same name.</p>
+      <div class="mcp-form-section">
+        <div class="mcp-form-section-head">
+          <span class="tool-form-label-text">Environment variables</span>
+          <button type="button" id="mcp-registry-add-env" class="action-pill" data-tooltip="Add variable" aria-label="Add variable">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="mcp-registry-env" class="mcp-pair-list"></div>
+      </div>
+      <div class="mcp-form-section">
+        <div class="mcp-form-section-head">
+          <span class="tool-form-label-text">Headers</span>
+          <button type="button" id="mcp-registry-add-header" class="action-pill" data-tooltip="Add header" aria-label="Add header">
+            <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="mcp-registry-headers" class="mcp-pair-list"></div>
+        <p class="tool-form-hint">Values are stored locally with 0600 permissions and are never sent back to the browser after they are saved.</p>
+      </div>
+      <p id="mcp-registry-error" class="section-hint mcp-form-error hidden"></p>
+      <button type="submit" id="mcp-registry-save" class="btn-save">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Save
+      </button>
+    </form>
+
+    <!-- Disabled tools: shared across every mode but registry, only visible on edit -->
+    <div id="mcp-disabled-tools" class="mcp-form-section hidden">
+      <div class="mcp-form-section-head">
+        <span class="tool-form-label-text">Disabled tools</span>
+      </div>
+      <p class="section-hint">Block specific tools from this server without disabling the whole integration. Type the tool name exactly as it appears in the agent's tool list, for example <code>create_issue</code>.</p>
+      <div id="mcp-disabled-chips" class="chip-list"></div>
+      <form class="add-form" aria-label="Block a tool">
+        <div class="add-form-fields">
+        <label class="rf-field">
+          <span class="rf-label">Tool name</span>
+          <input id="mcp-disabled-input" class="rf-input rf-mono" type="text" autocomplete="off" placeholder="e.g. create_issue" required aria-describedby="mcp-disabled-error">
+        </label>
+        </div>
+        <button id="mcp-disabled-add" class="btn" type="submit" disabled>Block tool</button>
+        <output id="mcp-disabled-error" class="rf-error"></output>
+      </form>
+    </div>
+  </div>
+
+  <!-- Git output popup -->
+  <div id="git-output-modal" class="subagent-modal-card hidden" data-modal>
+    <div class="modal-header-row">
+      <span id="git-output-modal-title" class="modal-title">Command output</span>
+      <button type="button" id="git-output-modal-close" class="icon-btn" data-tooltip="Close" aria-label="Close">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <pre id="git-output-modal-body" class="subagent-modal-body"></pre>
+  </div>
+
+  <!-- File picker popup (slim file browser: pick files to attach, or upload into the shown folder) -->
+  <div id="filepicker-modal" class="filepicker-card hidden" data-modal>
+    <div class="modal-header-row">
+      <span id="filepicker-modal-title" class="modal-title">Attach files</span>
+      <button type="button" id="filepicker-close" class="icon-btn" data-tooltip="Close" aria-label="Close">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="filepicker-list" class="filepicker-list"></div>
+    <div class="filepicker-footer">
+      <input id="filepicker-path" class="fb-path" type="text" autocomplete="off" value="/" readonly aria-label="Upload path">
+      <button type="button" id="filepicker-upload" class="btn-save">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Upload
+      </button>
+      <button type="button" id="filepicker-attach" class="btn-save" disabled>Attach</button>
+    </div>
+  </div>
+
+  <!-- Keyboard shortcut reference sheet. Rows are built from keys.ts's registry
+       by shortcuts.ts; opened by `?` (see keys.ts, above the modifier gate). -->
+  <div id="shortcuts-modal" class="shortcuts-card hidden" data-modal>
+    <div class="modal-header-row">
+      <span id="shortcuts-modal-title" class="modal-title">Keyboard shortcuts</span>
+      <button type="button" id="shortcuts-close" class="icon-btn" data-tooltip="Close" aria-label="Close">
+        <svg class="ic-ui" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <p class="shortcuts-note">Cmd works wherever Ctrl is shown. In the shell, Ctrl+K stays with the terminal and Cmd+K still starts a conversation. Ctrl+N does too, except in a Windows or Linux browser tab, which keeps it for a new window; a Mac browser tab keeps Cmd+N instead. From the shell in a Windows or Linux tab, click New chat, or click the message box and then press Ctrl+K.</p>
+    <div id="shortcuts-list" class="shortcuts-list"></div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

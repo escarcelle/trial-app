@@ -1,0 +1,73 @@
+{
+ "workflowId": "wf_a9239a70a27fce6e",
+ "state": {
+  "workflowId": "wf_a9239a70a27fce6e",
+  "workflowName": "askloop",
+  "status": "paused",
+  "inputs": {},
+  "artifacts": {},
+  "capturedOutputs": {},
+  "root": {
+   "nodeId": "wf_a9239a70a27fce6e",
+   "type": "sequence",
+   "status": "paused",
+   "children": [
+    {
+     "nodeId": "ask",
+     "type": "step",
+     "status": "paused",
+     "agentName": "asker",
+     "modelId": "model-b-5.5",
+     "effortLevel": "high",
+     "startedAt": "2026-11-01T09:58:42.815Z",
+     "sessionId": "sess_4cd99833-1963-491f-a2b0-a3b26b5b6e85",
+     "completionSignal": "need_input",
+     "completionSignalSource": "send_message",
+     "awaitingUserInput": true,
+     "attention": [
+      {
+       "kind": "question",
+       "since": "2026-11-01T09:58:49.716Z"
+      }
+     ]
+    }
+   ],
+   "startedAt": "2026-11-01T09:58:42.813Z"
+  },
+  "createdAt": "2026-11-01T09:58:26.445Z",
+  "planRevision": 0,
+  "parentSessionId": "sess_1da19162-bdcb-4912-8946-50d3b02a067d",
+  "rootConversationId": "sess_1da19162-bdcb-4912-8946-50d3b02a067d",
+  "workspacePath": "/work",
+  "memoryConfig": {
+   "mode": "disabled",
+   "reflection": false
+  },
+  "memoryConfigSource": "legacy",
+  "backgroundExecution": false,
+  "parentModelId": "model-b-5.5",
+  "parentEffortLevel": "high",
+  "pauseReason": "Step requested user input via send_message.",
+  "attention": [
+   {
+    "kind": "question",
+    "since": "2026-11-01T09:58:49.716Z",
+    "nodeId": "ask",
+    "nodePath": [
+     "wf_a9239a70a27fce6e",
+     "ask"
+    ],
+    "sessionId": "sess_4cd99833-1963-491f-a2b0-a3b26b5b6e85"
+   }
+  ]
+ },
+ "nodePlan": [
+  {
+   "nodeId": "ask",
+   "type": "step",
+   "agentName": "asker",
+   "modelId": "model-b-5.5",
+   "effortLevel": "high"
+  }
+ ]
+}

@@ -1,0 +1,430 @@
+// The run bar box's vertical balance, measured on rendered ink: the gap from the border to the first
+// ink equals the gap from the last ink to the border, the fold row sits as far from the first run as
+// two runs sit from each other, and the fold row's touch target reaches the hit floor without
+// reaching the first run's. The fold row's chevron and the runs' status squares form one column.
+
+import { describe, it, expect, afterEach } from "vitest";
+import { page as browser, userEvent } from "vitest/browser";
+
+import { mountAppCSS } from "./__test-helpers__/css-rules.js";
+import { parkPointer } from "./__test-helpers__/park-pointer.js";
+import { until } from "./__test-helpers__/until.js";
+import { buildExecSummary } from "./exec-view/summary.js";
+import { chevronEl } from "./chevron.js";
+import { iconEl } from "./icon-el.js";
+import { ICON_PAUSE } from "./icons.js";
+import type { ExecNode, ExecRun } from "./exec-view/model.js";
+
+/** What counts as equal: a pixel of rounding in the ink scan or in a font's line box. */
+const TOLERANCE_PX = 1;
+
+const step = (id: string, state: ExecNode["state"]): ExecNode => ({
+  path: id,
+  label: id,
+  kind: "step",
+  state,
+  children: [],
+});
+
+const runOf = (label: string, done: number, total: number): ExecRun => ({
+  label,
+  state: "running",
+  live: true,
+  nodes: Array.from({ length: total }, (_, i) =>
+    step(`${label}-${String(i)}`, i < done ? "ok" : i === done ? "running" : "pending"),
+  ),
+});
+
+let style: HTMLStyleElement | null = null;
+let host: HTMLElement | null = null;
+
+afterEach(async () => {
+  host?.remove();
+  host = null;
+  style?.remove();
+  style = null;
+  document.documentElement.removeAttribute("data-pointer");
+  document.documentElement.style.removeProperty("--dock-viewport-h");
+  await browser.viewport(1280, 720);
+});
+
+interface Mounted {
+  box: HTMLElement;
+  toggle: HTMLElement | null;
+  rows: HTMLElement[];
+}
+
+/** The chat's band as the page builds it: the fold row above the list from two runs, else the batch button at the
+ *  one run's row end, the rows in the list, the list folded (`data-folded`) while the fold is closed. */
+function mount(count: number, open: boolean, width: number): Mounted {
+  host = document.createElement("div");
+  host.style.cssText = `inline-size:${String(width)}px;padding-block:48px`;
+  host.style.background = "var(--c-bg-primary)";
+  const form = document.createElement("form");
+  form.className = "bottom-bar";
+  const box = document.createElement("div");
+  box.className = "tracker-host";
+  const fold = document.createElement("div");
+  fold.className = "tracker-fold";
+  const bar = document.createElement("ul");
+  bar.className = "run-bar";
+
+  const folded = count >= 2;
+  fold.hidden = !folded;
+  bar.toggleAttribute("data-folded", folded && !open);
+  let toggle: HTMLElement | null = null;
+  if (folded) {
+    toggle = document.createElement("div");
+    toggle.setAttribute("role", "button");
+    toggle.tabIndex = 0;
+    toggle.className = "tracker-toggle";
+    toggle.setAttribute("aria-expanded", String(open));
+    const chev = document.createElement("span");
+    chev.className = "tracker-chev";
+    chev.append(chevronEl());
+    const glyph = document.createElement("span");
+    glyph.className = "run-bar-glyph";
+    glyph.dataset["status"] = "working";
+    const text = document.createElement("span");
+    text.className = "tracker-count";
+    text.textContent = `${String(count)} workflows running`;
+    toggle.append(chev, glyph, text);
+    fold.append(toggle);
+  }
+
+  const rows = Array.from({ length: count }, (_, i) => {
+    const li = document.createElement("li");
+    li.className = "run-bar-row";
+    const btn = document.createElement("div");
+    btn.setAttribute("role", "button");
+    btn.tabIndex = 0;
+    btn.className = "run-bar-open";
+    const glyph = document.createElement("span");
+    glyph.className = "run-bar-glyph";
+    glyph.dataset["status"] = "working";
+    const summary = buildExecSummary({ alertHost: btn });
+    btn.append(glyph, summary.root);
+    summary.paint(runOf(`nightly-sweep-${String(i)}`, 1 + (i % 3), 4 + 2 * (i % 4)));
+    li.append(btn);
+    if (count === 1) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "icon-btn run-bar-all";
+      all.setAttribute("aria-label", "Pause");
+      all.append(iconEl(ICON_PAUSE));
+      li.append(all);
+    }
+    bar.append(li);
+    return li;
+  });
+
+  box.append(fold, bar);
+  form.append(box);
+  host.append(form);
+  document.body.append(host);
+  return { box, toggle, rows };
+}
+
+/** The entry rise must be over before pixels are read, so each finite animation is jumped to its
+ *  end, re-checked a frame later until a style flush finds none running; the screenshot then
+ *  captures a fresh frame.
+ *  The working mark's infinite beat only fills the glyph's hole, inside its box, so its phase
+ *  moves no ink row. */
+async function settle(): Promise<void> {
+  await until(() => {
+    // A layout read flushes pending style, which is where a CSS animation starts.
+    void document.body.offsetHeight;
+    const running = document
+      .getAnimations()
+      .filter(
+        (a) =>
+          Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity) &&
+          a.playState !== "finished" &&
+          a.playState !== "idle",
+      );
+    for (const a of running) {
+      a.finish();
+    }
+    return running.length === 0;
+  }, "the finite animations to end");
+}
+
+interface Ink {
+  /** Empty rows between the border and the first ink. */
+  top: number;
+  /** Empty rows between the last ink and the border. */
+  bottom: number;
+  /** Ink rows grouped into bands, as [first, last] y offsets from the box's top edge. */
+  bands: [number, number][];
+}
+
+/** Read the box's painted rows. A row is EMPTY when every pixel inside the border, clear of the
+ *  corner arcs, matches the box surface; INK when the pixels differ from the surface and from each
+ *  other; and neither otherwise: the border row, which a fractional box height blends across one or
+ *  two pixel rows of the clip, is uniform and so is never read as ink or as empty. */
+async function readInk(box: HTMLElement): Promise<Ink> {
+  // A row under the pointer paints its hover background, which reads as ink.
+  await parkPointer();
+  const png = await browser.elementLocator(box).screenshot({ base64: true, save: false });
+  const bytes = Uint8Array.from(atob(png as unknown as string), (c) => c.charCodeAt(0));
+  const img = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const canvas = document.createElement("canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const g = canvas.getContext("2d");
+  expect(g, "a 2d canvas").not.toBeNull();
+  g!.drawImage(img, 0, 0);
+  const px = g!.getImageData(0, 0, img.width, img.height).data;
+
+  const at = (x: number, y: number): number[] => {
+    const i = (y * img.width + x) * 4;
+    return [px[i] ?? 0, px[i + 1] ?? 0, px[i + 2] ?? 0];
+  };
+  const apart = (p: number[], q: number[]): boolean =>
+    Math.abs((p[0] ?? 0) - (q[0] ?? 0)) +
+      Math.abs((p[1] ?? 0) - (q[1] ?? 0)) +
+      Math.abs((p[2] ?? 0) - (q[2] ?? 0)) >
+    24;
+  const surface = at(3, 3);
+  const arc = 16;
+  const kinds: ("empty" | "ink" | "edge")[] = [];
+  for (let y = 0; y < img.height; y++) {
+    const lead = at(arc, y);
+    let differs = false;
+    let varies = false;
+    for (let x = arc; x < img.width - arc; x++) {
+      const p = at(x, y);
+      differs ||= apart(p, surface);
+      varies ||= apart(p, lead);
+    }
+    kinds.push(!differs ? "empty" : varies ? "ink" : "edge");
+  }
+  const inked = kinds.map((k) => k === "ink");
+  const bands: [number, number][] = [];
+  let from = -1;
+  inked.forEach((v, y) => {
+    if (v && from < 0) {
+      from = y;
+    }
+    if (!v && from >= 0) {
+      bands.push([from, y - 1]);
+      from = -1;
+    }
+  });
+  expect(bands.length, "the box paints some ink").toBeGreaterThan(0);
+  const first = bands[0]![0];
+  const last = bands[bands.length - 1]![1];
+  return {
+    top: kinds.slice(0, first).filter((k) => k === "empty").length,
+    bottom: kinds.slice(last + 1).filter((k) => k === "empty").length,
+    bands,
+  };
+}
+
+/** The ink band holding an element's vertical middle. */
+function bandOf(ink: Ink, box: HTMLElement, el: Element | null | undefined): [number, number] {
+  expect(el, "an element to place in a band").toBeTruthy();
+  const r = el!.getBoundingClientRect();
+  const y = (r.top + r.bottom) / 2 - box.getBoundingClientRect().top;
+  const hit = ink.bands.find(([a, b]) => y >= a - 1 && y <= b + 1);
+  expect(hit, `an ink band at y=${String(y)}`).toBeDefined();
+  return hit!;
+}
+
+const PHONES = [
+  [390, 844],
+  [360, 740],
+] as const;
+
+describe("the run bar box's vertical balance", () => {
+  for (const [w, h] of PHONES) {
+    describe(`on a ${String(w)}px phone`, () => {
+      for (const runs of [2, 4]) {
+        it(`keeps the gap above the fold row equal to the gap below the last bar, ${String(runs)} runs`, async () => {
+          await browser.viewport(w, h);
+          style = mountAppCSS();
+          document.documentElement.setAttribute("data-pointer", "coarse");
+          const { box } = mount(runs, true, w - 16);
+          await settle();
+          const ink = await readInk(box);
+          expect(Math.abs(ink.top - ink.bottom)).toBeLessThanOrEqual(TOLERANCE_PX);
+        });
+
+        it(`keeps the fold row as far from the first run as two runs are from each other, ${String(runs)} runs`, async () => {
+          await browser.viewport(w, h);
+          style = mountAppCSS();
+          document.documentElement.setAttribute("data-pointer", "coarse");
+          const { box, toggle } = mount(runs, true, w - 16);
+          await settle();
+          const ink = await readInk(box);
+          const head = bandOf(ink, box, toggle?.querySelector(".tracker-count"));
+          const titles = [...box.querySelectorAll(".ev-sum-label")];
+          const firstTitle = bandOf(ink, box, titles[0]);
+          const secondTitle = bandOf(ink, box, titles[1]);
+          const firstBar = bandOf(ink, box, box.querySelector(".ev-mini"));
+          const headToRow = firstTitle[0] - head[1] - 1;
+          const rowToRow = secondTitle[0] - firstBar[1] - 1;
+          expect(Math.abs(headToRow - rowToRow)).toBeLessThanOrEqual(TOLERANCE_PX);
+        });
+
+        it(`centres the fold row when the list of ${String(runs)} runs is closed`, async () => {
+          await browser.viewport(w, h);
+          style = mountAppCSS();
+          document.documentElement.setAttribute("data-pointer", "coarse");
+          const { box } = mount(runs, false, w - 16);
+          await settle();
+          const list = box.querySelector(".run-bar")?.getBoundingClientRect();
+          expect(list?.height, "the list is folded away").toBe(0);
+          const ink = await readInk(box);
+          expect(Math.abs(ink.top - ink.bottom)).toBeLessThanOrEqual(TOLERANCE_PX);
+        });
+      }
+
+      it("balances the box of 1 run, which has no fold row and ends its row with the button", async () => {
+        await browser.viewport(w, h);
+        style = mountAppCSS();
+        document.documentElement.setAttribute("data-pointer", "coarse");
+        const { box } = mount(1, true, w - 16);
+        await settle();
+        const ink = await readInk(box);
+        expect(Math.abs(ink.top - ink.bottom)).toBeLessThanOrEqual(TOLERANCE_PX);
+      });
+    });
+  }
+
+  it("balances the desktop box as well", async () => {
+    await browser.viewport(1280, 800);
+    style = mountAppCSS();
+    const { box } = mount(4, true, 1000);
+    await settle();
+    const ink = await readInk(box);
+    expect(Math.abs(ink.top - ink.bottom)).toBeLessThanOrEqual(TOLERANCE_PX);
+  });
+});
+
+/** The vertical span of points whose hit test lands inside `owner`, scanned down the box's middle. */
+function hitSpan(
+  owner: Element,
+  box: HTMLElement,
+  within?: Element,
+): { top: number; bottom: number } {
+  const b = box.getBoundingClientRect();
+  const x = Math.round(b.left + b.width / 2);
+  const w = within?.getBoundingClientRect();
+  const from = Math.round(w?.top ?? b.top - 30);
+  const to = Math.round(w?.bottom ?? b.bottom);
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (let y = from; y < to; y++) {
+    const hit = document.elementFromPoint(x, y);
+    if (hit !== null && owner.contains(hit)) {
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  return { top, bottom };
+}
+
+describe("the fold row's touch target", () => {
+  for (const [w, h] of PHONES) {
+    it(`reaches the 44px hit floor at ${String(w)}px on a coarse pointer, inside the page`, async () => {
+      await browser.viewport(w, h);
+      style = mountAppCSS();
+      document.documentElement.setAttribute("data-pointer", "coarse");
+      const { box, toggle } = mount(4, true, w - 16);
+      await settle();
+      const probe = document.createElement("div");
+      probe.style.blockSize = "var(--hit-floor)";
+      host!.append(probe);
+      const hitFloor = probe.getBoundingClientRect().height;
+      probe.remove();
+      expect(hitFloor, "the coarse floor").toBeCloseTo(44, 0);
+
+      const span = hitSpan(toggle!, box);
+      expect(span.bottom - span.top).toBeGreaterThanOrEqual(hitFloor - 0.5);
+    });
+
+    it(`stops short of the first run's own target at ${String(w)}px`, async () => {
+      await browser.viewport(w, h);
+      style = mountAppCSS();
+      document.documentElement.setAttribute("data-pointer", "coarse");
+      const { box, toggle, rows } = mount(4, true, w - 16);
+      await settle();
+      const first = rows[0]!.querySelector<HTMLElement>(".run-bar-open")!;
+      expect(hitSpan(toggle!, box, first).top, "no toggle hit inside the first run").toBe(
+        Number.POSITIVE_INFINITY,
+      );
+      const own = hitSpan(first, box, first);
+      const rect = first.getBoundingClientRect();
+      expect(own.bottom - own.top).toBeGreaterThanOrEqual(Math.floor(rect.height) - 1);
+    });
+  }
+});
+
+describe("the run bar box's balance under a hover", () => {
+  it("reads the same balance with the pointer left over the last run", async () => {
+    await browser.viewport(360, 740);
+    style = mountAppCSS();
+    document.documentElement.setAttribute("data-pointer", "coarse");
+    const { box, rows } = mount(7, true, 344);
+    await settle();
+    await userEvent.hover(rows[rows.length - 1]!.querySelector<HTMLElement>(".run-bar-open")!);
+    const ink = await readInk(box);
+    expect(Math.abs(ink.top - ink.bottom)).toBeLessThanOrEqual(TOLERANCE_PX);
+  });
+});
+
+describe("the fold row's reach", () => {
+  for (const [w, h, tier] of [
+    [390, 844, "coarse"],
+    [1280, 800, "fine"],
+  ] as const) {
+    it(`spans its whole line at ${String(w)}px, a tap near the inline end included`, async () => {
+      await browser.viewport(w, h);
+      style = mountAppCSS();
+      document.documentElement.setAttribute("data-pointer", tier);
+      const { box, toggle } = mount(4, true, w <= 768 ? w - 16 : 1000);
+      await settle();
+      const line = box.querySelector<HTMLElement>(".tracker-fold")!.getBoundingClientRect();
+      const t = toggle!.getBoundingClientRect();
+      expect(t.width).toBeCloseTo(line.width, 0);
+      const y = t.top + t.height / 2;
+      for (const x of [t.left + 4, t.right - 4]) {
+        const hit = document.elementFromPoint(x, y);
+        expect(
+          hit !== null && toggle!.contains(hit),
+          `the toggle at x=${String(Math.round(x))}`,
+        ).toBe(true);
+      }
+    });
+  }
+});
+
+describe("the fold row's chevron", () => {
+  for (const [w, h, tier, boxWidth] of [
+    [1280, 800, "fine", 1000],
+    [390, 844, "coarse", 374],
+    [360, 740, "coarse", 344],
+  ] as const) {
+    it(`shares a column with the runs' status squares at ${String(w)}px`, async () => {
+      await browser.viewport(w, h);
+      style = mountAppCSS();
+      if (tier === "coarse") {
+        document.documentElement.setAttribute("data-pointer", tier);
+      }
+      const { toggle, rows } = mount(4, true, boxWidth);
+      await settle();
+      const centreX = (el: Element | null | undefined): number => {
+        expect(el, "an element to centre").toBeTruthy();
+        const r = el!.getBoundingClientRect();
+        return (r.left + r.right) / 2;
+      };
+      const chevron = centreX(toggle!.querySelector(".disclosure-chevron > svg"));
+      const square = centreX(rows[0]!.querySelector(".run-bar-glyph"));
+      expect(
+        Math.abs(chevron - square),
+        `chevron centre x ${chevron.toFixed(2)}, square centre x ${square.toFixed(2)}`,
+      ).toBeLessThanOrEqual(0.5);
+    });
+  }
+});

@@ -1,0 +1,634 @@
+/* marotte's skin for legacy-ui's headless base (legacy-ui/ui-primitives.css), which
+   css/MANIFEST concatenates immediately BEFORE this file: it maps the --uip-*
+   motion and z-index properties onto marotte's --dur-* / --ease-* vocabulary and
+   z-index ladder, and colours the .uip-* classes. INVARIANT: both files stay
+   UNLAYERED, so these .uip-* rules beat the base by source order alone; moving
+   the skin alone into an @layer hands the base the win. Reduced motion is
+   40-a11y.css's global `transition-duration: 0.01ms !important`, which reaches
+   these transitions too. */
+
+:root {
+  /* --- z-index ladder: preserve marotte's exact ORDER (modal < popover <
+     toast < tooltip). The values are raised above the shell panel's fullscreen
+     9999: a popover anchored to a control on the page was rendering UNDER an
+     open panel, which is the one thing a popover must never do. Native <dialog>
+     confirms sit in the top layer (no z-index needed). */
+  --uip-z-popover: 10000;
+  --uip-z-toast: 10001;
+  --uip-z-tooltip: 99999;
+
+  /* --- toast motion: .vk-toast used `transition: opacity/transform
+     var(--dur-standard) var(--ease-enter)` for BOTH enter and leave; the
+     progress bar shrank `linear` over the duration (set inline by the lib). */
+  --uip-toast-gap: var(--sp-2);
+  --uip-toast-row-gap: var(--sp-2);
+  --uip-toast-max-width: min(24rem, calc(100vw - 2 * var(--sp-4)));
+  --uip-toast-enter-duration: var(--dur-standard);
+  --uip-toast-enter-easing: var(--ease-enter);
+  --uip-toast-leave-duration: var(--dur-standard);
+  --uip-toast-leave-easing: var(--ease-enter);
+  --uip-toast-easing: linear;
+  --uip-toast-progress-size: 2px;
+
+  /* --- tooltip motion: .vk-tooltip faded IN via the vk-fade-in keyframe (see
+     .uip-tooltip below) and faded OUT via `transition: opacity 80ms
+     var(--ease-exit)`. */
+  --uip-tooltip-fade-duration: 80ms;
+  --uip-tooltip-fade-easing: var(--ease-exit);
+
+  /* --- dialog / confirm: marotte's confirm closed instantly; legacy-ui's
+     lifecycle fades out on `is-leaving`, mapped here to marotte's standard exit
+     motion so the vocabulary stays consistent. Backdrop dim matches the old
+     .vk-confirm-dialog::backdrop. */
+  --uip-dialog-leave-duration: var(--dur-exit);
+  --uip-dialog-leave-easing: var(--ease-exit);
+  --uip-backdrop: oklch(0% 0 none / 50%);
+
+  /* --- popover (context menu): the old .tab-context-menu appeared instantly;
+     legacy-ui's optional enter fade is mapped to marotte's micro motion. */
+  --uip-popover-enter-duration: var(--dur-micro);
+  --uip-popover-enter-easing: var(--ease-enter);
+
+  /* --- modal motion + dim: the createModal native <dialog> replaces the
+     hand-rolled .modal-overlay/.modal-card system. The ::backdrop reproduces the
+     old overlay dim (75% black); the leave fade maps to marotte's exit motion
+     (the enter is a CSS keyframe on .uip-modal[open], see the Modal section
+     below, since createModal's JS open is instant). The disclosure vars drive
+     the createDisclosure height tween (adopted for the git repo sections in
+     22-git-multirepo.css), mapped to marotte's standard panel motion. */
+  --uip-modal-backdrop: oklch(0% 0 none / 75%);
+  --uip-modal-leave-duration: var(--dur-exit);
+  --uip-modal-leave-easing: var(--ease-exit);
+  --uip-disclosure-duration: var(--dur-standard);
+  --uip-disclosure-easing: var(--ease-standard);
+}
+
+/* ==========================================================================
+   Toast — ephemeral notifications. Skin ports the old .vk-toast look; the
+   base owns the enter/leave lifecycle (is-entering/is-shown/is-leaving) and
+   the progress-bar countdown.
+
+   TOP right, not bottom right (2026-09). The bottom corner is the composer's,
+   so every status message covered the controls it was reporting on and an error
+   toast's Retry button sat on top of Send. Measured on the 390x844 preset before
+   the phone rule below existed: the stack occupied y 696..810 against a textarea
+   at 703..756 and a pill row at 756..809. The same collision holds on a desktop,
+   where that corner is where the reader is typing.
+   ========================================================================== */
+
+/* The stack's bottom edge above the screen's, the visible viewport's (viewport-frame.ts) and the home
+   indicator's; the notice band (13-messages.css) leaves a toast row above it. */
+:root {
+  --toast-floor: max(
+    var(--sp-2),
+    env(safe-area-inset-bottom, 0px),
+    var(--viewport-inset-bottom, 0px) + var(--sp-2)
+  );
+}
+
+.uip-toast-stack {
+  /* BELOW any banner, or the toolbar while the band's view is hidden: the band
+     (`.banner-stack`, 13-messages.css) carries the `anchor-name` and keeps a
+     zero-height box while empty. Every edge stays inside the visible viewport,
+     and the stack scrolls; the padding keeps focus rings and the enter/leave shift
+     inside the clip. */
+  --toast-stack-pad: var(--sp-2);
+  --toast-stack-top: calc(var(--viewport-inset-top, 0px) + var(--sp-2));
+  --toast-stack-end: max(
+    var(--sp-4),
+    var(--safe-inline-end),
+    var(--viewport-inset-inline-end) + var(--sp-4)
+  );
+
+  /* Apart from the anchored start, and capped, because an engine without anchor() voids the whole
+     declaration holding it: the stack then keeps its floor and stays scrollable inside the screen. */
+  /* stylelint-disable-next-line declaration-block-no-redundant-longhand-properties -- the shorthand would void the end too */
+  inset-block-start: calc(
+    max(
+        anchor(--notice-band bottom, 0px),
+        anchor(--chat-toolbar bottom, calc(var(--titlebar-h) + env(safe-area-inset-top, 0px))) +
+          var(--sp-2),
+        var(--toast-stack-top)
+      ) -
+      var(--toast-stack-pad)
+  );
+  inset-block-end: calc(var(--toast-floor) - var(--toast-stack-pad));
+  max-block-size: calc(
+    100% - var(--toast-stack-top) - var(--toast-floor) + 2 * var(--toast-stack-pad)
+  );
+  inset-inline: auto calc(var(--toast-stack-end) - var(--toast-stack-pad));
+  max-inline-size: min(
+    calc(var(--uip-toast-max-width) + 2 * var(--toast-stack-pad)),
+    calc(
+      100% - var(--toast-stack-end) - var(--viewport-inset-inline-start) - var(--sp-4) + 2 *
+        var(--toast-stack-pad)
+    )
+  );
+  padding: var(--toast-stack-pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  /* Newest at the BOTTOM, so a second toast appears under the first and nothing
+     the reader has already started reading moves. `column-reverse` is the
+     bottom-anchored stack's rule and inverts here: it would put the newest at the
+     top and shift every older one down. */
+  flex-direction: column;
+}
+
+.uip-toast {
+  flex-shrink: 0;
+  /* ONE ROW, not the base's column: the action belongs on the message's own line,
+     the way `.banner` puts its link there. Under the column the button sat on a
+     line of its own, right-aligned, which on a full-width phone strip left it
+     stranded a whole row below the sentence it answers. The base's
+     `--uip-toast-row-gap` becomes the inline gap and already resolves to `--sp-2`,
+     which is `.banner`'s gap. */
+  flex-direction: row;
+  align-items: center;
+  min-block-size: var(--row-tap-dense);
+
+  /* THE CANVAS TOKEN, NOT THE RAISED ONE, which is what makes `info` need no rule
+     of its own: it IS this neutral base, and the two severity rules below are the
+     same base with 8% of a hue mixed into it. `--c-bg-secondary` is the raised
+     surface the transcript's own turn cards use, so a neutral toast over one had
+     no edge but its border. */
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+
+  /* NO SHADOW: a toast shares one band with `.banner`, which paints its edge with a
+     1px border and no shadow, so both rows of the band read as one component. A
+     shadow here also DOUBLE-PAINTS the edge (`--shadow-ambient` is
+     `0 0 0 1px var(--c-border)`, the same hairline as the border): the border
+     below is the whole edge, so do not add either layer without moving it. */
+  overflow-wrap: break-word;
+
+  /* Enter from ABOVE (slide down), which is the edge a top-anchored stack is
+     pinned to. This is the base's own default direction, restated because the
+     bottom-anchored skin had inverted it. */
+  transform: translateY(-0.5rem);
+
+  /* ONE declaration for every level, because the severity rules below put the hue
+     on `color`: the bar tints itself and a level added later needs no rule. It is
+     decorative and `aria-hidden` (the message is the content, and the toast
+     expires whether or not the bar is read), so WCAG 1.4.11's 3:1 for a graphical
+     object does not bind it — measured over the error wash it reaches 2.4:1 dark
+     and 1.8:1 light, and raising the alpha until it cleared would make a countdown
+     louder than the message it counts down. */
+  --uip-toast-progress-color: color-mix(in srgb, currentcolor 45%, transparent);
+}
+
+.uip-toast.is-leaving {
+  transform: translateX(0.5rem);
+}
+
+.uip-toast:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* Severity is the WASH plus the ink, byte-identical in shape to `.banner-*`
+   (13-messages.css), so a toast and a banner sharing the band read as one
+   component; a solid fill is legible but reads as a different component. The
+   base is the CANVAS token: light `--c-bg-secondary` put the error level under
+   4.5:1. The border stays, or the near-canvas wash reads as a hole. No `--info`
+   rule: `info` is the neutral base, because accent ink is this app's
+   text-control idiom and most `toast.info` calls are statements of fact. */
+
+/* stylelint-disable-next-line selector-class-pattern -- BEM level modifier defined by legacy-ui/toast */
+.uip-toast--error {
+  background: color-mix(in srgb, var(--c-red) 8%, var(--c-bg-primary));
+  color: var(--c-red);
+}
+
+/* stylelint-disable-next-line selector-class-pattern -- BEM level modifier defined by legacy-ui/toast */
+.uip-toast--success {
+  background: color-mix(in srgb, var(--c-green) 8%, var(--c-bg-primary));
+  color: var(--c-green);
+}
+
+/* A server NOTICE (`toast.ts` `notice`) carries its own level, so it is tinted where
+   an ordinary info toast is the neutral base: info blue, warning amber, the
+   `.banner-warning` wash. legacy-ui has no warning level; marotte adds the class. */
+
+/* stylelint-disable-next-line selector-class-pattern -- marotte modifier in legacy-ui's BEM vocabulary */
+.uip-toast--notice-info {
+  background: color-mix(in srgb, var(--c-blue) 8%, var(--c-bg-primary));
+  color: var(--c-blue);
+}
+
+/* stylelint-disable-next-line selector-class-pattern -- marotte modifier in legacy-ui's BEM vocabulary */
+.uip-toast--notice-warning {
+  background: color-mix(in srgb, var(--c-yellow) 8%, var(--c-bg-primary));
+  color: var(--c-yellow);
+}
+
+/* The message takes the row's slack, which is what pushes the action to the end.
+   Deliberately NOT `.banner-msg`'s ellipsis: a banner states a condition in one
+   line, while a toast's text carries the server's own reason, so it wraps rather
+   than hiding the half that says what went wrong. */
+.uip-toast-msg {
+  flex: 1;
+  min-width: 0;
+}
+
+.uip-toast-retry {
+  /* `auto`, because the base right-aligns this against a COLUMN
+     (`align-self: flex-end`) and in a row that would push it to the bottom edge.
+     `flex-shrink: 0` keeps the longest live label ("Open custom instructions")
+     from being squeezed narrower than its own text in a 384px card. */
+  align-self: auto;
+  flex-shrink: 0;
+  padding: var(--sp-1) var(--sp-2);
+  background: transparent;
+
+  /* The alpha is COUPLED to what `currentcolor` resolves to, so it moves whenever
+     the level fills do. On the wash `currentcolor` is the hue and the backdrop is
+     nearly the canvas: 60% measures 2.53:1 in light, under the 3:1 a control's
+     boundary wants, while 80% reads 3.60:1 light and 5.36:1 dark. 60% is correct
+     only against a saturated fill, where `currentcolor` is a near-white ink. */
+  border: 1px solid color-mix(in srgb, currentcolor 80%, transparent);
+  border-radius: var(--r);
+  color: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background var(--dur-micro);
+
+  &:hover {
+    background: color-mix(in srgb, currentcolor 18%, transparent);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+}
+
+/* PHONE: the card becomes a full-width strip, `--sp-2` or a notch's inset from
+   each edge of the visible viewport. Only the INLINE axis moves — the block axis is the base rule's,
+   already anchored under the band. At 390px a
+   24rem cap is 94% of the screen anyway, so the corner card's proportions buy
+   nothing and cost an asymmetric gutter. */
+@media (width <= 48rem) {
+  .uip-toast-stack {
+    inset-inline: calc(
+        max(
+            var(--sp-2),
+            var(--safe-inline-start),
+            var(--viewport-inset-inline-start) + var(--sp-2)
+          ) -
+          var(--toast-stack-pad)
+      )
+      calc(
+        max(var(--sp-2), var(--safe-inline-end), var(--viewport-inset-inline-end) + var(--sp-2)) -
+          var(--toast-stack-pad)
+      );
+    max-inline-size: none;
+  }
+
+  /* Leaves UPWARD rather than sideways: a full-width strip has no side edge to
+     exit past, so it withdraws to the edge it is pinned to. */
+  .uip-toast.is-leaving {
+    transform: translateY(-0.5rem);
+  }
+}
+
+/* ==========================================================================
+   Tooltip — ports the old .vk-tooltip look. The base owns positioning (fixed,
+   flip/clamp) + the leave fade; the enter fade reuses marotte's vk-fade-in.
+   ========================================================================== */
+
+.uip-tooltip {
+  background: oklch(20% 0.02 283deg);
+  color: oklch(90% 0.01 283deg);
+  font-size: var(--fs-xs);
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+
+  /* THE TRAILING SPACE IS A BORDER, NOT PADDING: `overflow: hidden` clips at the
+     padding box, so block-end padding would show the cap-tops of the first
+     clamped line (WebKit's `-webkit-box` hides this; Chromium and Firefox do
+     not). A margin would sit outside the background and shadow, and the element
+     is legacy-ui's, so no inner wrapper. The border is outside the clip and
+     painted by `background-clip: border-box`, and the border box `placeAnchored`
+     measures keeps its size. */
+  padding-block: 4px 0;
+  border-block-end: 4px solid transparent;
+
+  /* FORCED COLOURS FORCE A BORDER COLOUR, so a transparent border used as SPACING
+   * becomes a 4px rule under every tooltip (Chromium and Firefox resolve it to
+   * rgb(0, 0, 0)). `Canvas` is the colour the UA forces the background to, so the
+   * space stays invisible while the clip stays on the content edge; padding here
+   * would put the half-line cut back in this mode. It sits beside the rule it modifies
+   * rather than in 40-a11y.css, as `.skeleton`'s forced-colours arm does, so the
+   * tooltip's block-end space has one owner. */
+  @media (forced-colors: active) {
+    border-block-end-color: Canvas;
+  }
+
+  /* ONE SIZE CLASS FOR EVERY TOOLTIP IN THE APP: the only admissible difference
+   * is between VIEWS, the viewport term inside --tooltip-max-w. Both numbers are
+   * tokens in 01-tokens.css; a per-site override is the divergence forbidden.
+   * WRAPS, because `nowrap` forbids the break `max-width` needs and a long
+   * tooltip would run off the viewport; the line clamp bounds the height. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: var(--tooltip-max-w);
+  display: -webkit-box;
+  -webkit-line-clamp: var(--tooltip-lines);
+  line-clamp: var(--tooltip-lines);
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  box-shadow:
+    var(--shadow-ambient),
+    0 2px 8px oklch(0% 0 none / 40%);
+  animation: vk-fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+/* ==========================================================================
+   Ask (boolean confirm shape): a title, a quieter body, then Cancel and a filled
+   OK. The base owns the native <dialog> leave fade + backdrop.
+   ========================================================================== */
+
+.uip-ask {
+  background: var(--c-bg-secondary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-4);
+  max-width: 24rem;
+  box-shadow:
+    var(--shadow-ambient),
+    0 0.5rem 2rem oklch(0% 0 none / 50%);
+}
+
+.uip-ask-title {
+  margin-block: 0 var(--sp-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* A message can quote a command: keep its spacing and wrap a long token, so all of it is on screen. */
+.uip-ask-msg {
+  margin-block: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--c-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A question whose title says everything has no body. */
+.uip-ask-msg:empty {
+  display: none;
+}
+
+.uip-ask-actions {
+  margin-block-start: var(--sp-4);
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+}
+
+/* NO SKIN HERE: OK and Cancel JOIN `.btn-small`'s rule lists in 14-tools.css, and a
+   non-destructive OK joins `.btn-primary`'s: legacy-ui builds them, so they cannot carry
+   the classes in markup. Only the destructive fill, which no other button has, lives here.
+   Darker on hover in both themes, as `--c-accent-hover` is. The hover arm restates the ink:
+   the ghost `.uip-ask-ok:hover` in 14-tools.css ties this rule's specificity and comes later. */
+.uip-ask-ok.is-destructive {
+  background: var(--c-red);
+  border-color: var(--c-red);
+  color: var(--c-on-accent);
+
+  &:hover {
+    background: color-mix(in oklch, var(--c-red), oklch(0% 0 none) 10%);
+    border-color: color-mix(in oklch, var(--c-red), oklch(0% 0 none) 10%);
+    color: var(--c-on-accent);
+  }
+}
+
+/* ==========================================================================
+   Popover — the tab context menu keeps its existing .tab-context-menu skin
+   (see 12-tabs.css); the base supplies fixed positioning + the z-index (mapped
+   to 999 above) + the optional enter fade. No extra popover skin is required.
+   ========================================================================== */
+
+/* ==========================================================================
+   Modal — the createModal native <dialog>. Ports the old .modal-overlay
+   (backdrop dim + centering) and .modal-card (panel look + entry animation)
+   onto .uip-modal / .uip-modal-dialog. The platform owns the top layer, focus
+   containment, background inerting, Escape, and focus-return-to-opener;
+   createModal adds ARIA wiring, drag-safe backdrop dismiss, the is-leaving
+   fade-out, and an iOS-safe scroll-lock. Per-modal panel sizing lives beside
+   each feature (.mcp-modal-card in 60-mcp, .subagent-modal-card in 14-tools,
+   .filepicker-card in 19-files, #tool-modal in 18-pages) and overrides the base
+   below by source order.
+   ========================================================================== */
+
+/* The <dialog> is a transparent, unpadded wrapper: strip the UA chrome so only
+   the inner .uip-modal-dialog panel shows. Centering is the base's margin:auto
+   (which also sidesteps the Safari <dialog> height bug the old overlay flex
+   centering worked around); the dim ::backdrop reads --uip-modal-backdrop. */
+.uip-modal {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Panel look, ported 1:1 from the old .modal-card. Per-modal card classes
+   override width / max-block-size / gap by source order (they load after). */
+.uip-modal-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: 21.25rem;
+  max-width: 90vw;
+  padding: var(--sp-5);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+}
+
+@media (width >= 48rem) {
+  .uip-modal-dialog {
+    width: 30rem;
+  }
+}
+
+/* Entry animation. createModal opens instantly (no JS enter), so reproduce the
+   old .modal-card @starting-style entrance purely in CSS: the panel scales +
+   rises + fades in, the backdrop fades in. The exit rides legacy-ui's
+   .is-leaving opacity fade (mapped to --dur-exit/--ease-exit above), so no exit
+   rule is needed here. Reduced motion is neutralised globally by 40-a11y.css. */
+.uip-modal[open] {
+  animation: vk-modal-in var(--dur-enter) var(--ease-enter);
+}
+
+.uip-modal[open]::backdrop {
+  animation: vk-modal-backdrop-in var(--dur-enter) var(--ease-enter);
+}
+
+@keyframes vk-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(0.5rem);
+  }
+}
+
+@keyframes vk-modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   Sortable tree (sortable-tree.ts)
+   ========================================================================== */
+
+.uip-sortable-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.uip-sortable-handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--hit-floor);
+  block-size: var(--hit-floor);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--c-text-tertiary);
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.uip-sortable-handle:hover {
+  color: var(--c-text-secondary);
+}
+
+.uip-sortable-group > [data-sortable-children] {
+  padding-inline-start: 1.25rem;
+  border-inline-start: 1px solid var(--c-border);
+}
+
+@media (width < 48rem) {
+  .uip-sortable-group > [data-sortable-children] {
+    padding-inline-start: 0.75rem;
+  }
+}
+
+/* Slots take no block size and draw their line over the list, so starting a drag or crossing a
+ * slot moves no row under the pointer. */
+.uip-sortable-slot {
+  position: relative;
+  block-size: 0;
+  margin-inline-start: var(--hit-floor);
+}
+
+.uip-sortable-slot[data-active]:not([data-refused])::before {
+  position: absolute;
+  inset: -0.125rem 0 auto;
+  block-size: 0.25rem;
+  border-radius: var(--r-pill);
+  background: var(--c-accent);
+  content: "";
+}
+
+.uip-sortable-slot[data-refused]::before {
+  position: absolute;
+  inset: -1px 0 auto;
+  border-block-start: 2px dashed var(--c-red);
+  content: "";
+}
+
+/* In the handles' column, clear of the rows' content. */
+.uip-sortable-refusal {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(-1 * var(--hit-floor));
+  display: grid;
+  place-items: center;
+  inline-size: var(--hit-floor);
+  translate: 0 -50%;
+  color: var(--c-red);
+}
+
+.uip-sortable-reason {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px dashed var(--c-red);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-red) 8%, var(--c-bg-primary));
+  color: var(--c-red);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+[data-drop-centre] > .uip-sortable-head {
+  border-radius: var(--r);
+  outline: 1px dashed var(--c-accent);
+}
+
+[data-drop-centre][data-refused] > .uip-sortable-head {
+  outline-color: var(--c-red);
+}
+
+.uip-sortable-dragging > .uip-sortable-head {
+  color: var(--c-text-secondary);
+}
+
+.uip-sortable-dragging > .uip-sortable-head > .uip-sortable-handle {
+  opacity: 0.45;
+}
+
+.uip-sortable-lifted {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 999;
+  margin: var(--sp-3) 0 0 var(--sp-3);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-bg-secondary);
+  box-shadow: 0 6px 18px oklch(0% 0 none / 35%);
+  max-inline-size: min(24rem, 100vw - 2 * var(--sp-3));
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+
+.uip-sortable-lifted > .uip-sortable-reason {
+  margin-block-start: var(--sp-1);
+}
+
+.uip-sortable-lifted[data-flip] {
+  margin: 0;
+  transform: translate(var(--sp-3), calc(-100% - var(--sp-3)));
+}
+
+:root[data-pointer="coarse"] .uip-sortable-lifted {
+  margin: 0;
+  transform: translate(-50%, calc(-100% - var(--hit-floor)));
+}
+
+:root[data-pointer="coarse"] .uip-sortable-lifted[data-flip] {
+  transform: translate(-50%, var(--hit-floor));
+}
+
+.uip-sortable-settling {
+  transition: transform var(--dur-micro) var(--ease-standard);
+}

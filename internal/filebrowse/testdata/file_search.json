@@ -1,0 +1,346 @@
+{
+  "_comment": [
+    "Two GET /api/files/search replies, produced by the real handler over one seeded tree",
+    "mounted at /workspace: the names mode and the contents mode.",
+    "",
+    "filebrowse.FileSearchResult, FileMatch, MatchRange and FileMatchKind are wiregen-registered;",
+    "TestFileSearchWireContract (Go) asserts the handler's replies marshal to exactly these",
+    "bytes, and files-search.node.test.ts (TypeScript) decodes them through the generated",
+    "decodeFileSearchResult. The names reply holds a dir row and two name rows, one whose",
+    "basename starts with an astral character so its range is in UTF-16 units. The contents",
+    "reply cuts one file at the per-file cap, so `matched` exceeds the row count.",
+    "",
+    "Regenerate with: UPDATE_GOLDEN=1 go test ./internal/filebrowse/ -run TestFileSearchWireContract",
+    "then re-run the TS half: npx vitest --run files-search.node.test.ts (from static-src/)."
+  ],
+  "names": {
+    "query": "needle",
+    "mode": "names",
+    "result": {
+      "matches": [
+        {
+          "path": "/workspace/needle-dir",
+          "excerpt": "",
+          "kind": "dir",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 0
+        },
+        {
+          "path": "/workspace/🎯-needle.txt",
+          "excerpt": "",
+          "kind": "name",
+          "ranges": [
+            {
+              "start": 3,
+              "end": 9
+            }
+          ],
+          "line": 0
+        },
+        {
+          "path": "/workspace/notes-needle.md",
+          "excerpt": "",
+          "kind": "name",
+          "ranges": [
+            {
+              "start": 6,
+              "end": 12
+            }
+          ],
+          "line": 0
+        }
+      ],
+      "scanned": 6,
+      "matched": 3,
+      "truncated": false,
+      "root_ignored": false,
+      "can_search_deeper": false
+    }
+  },
+  "contents": {
+    "query": "needle",
+    "mode": "contents",
+    "result": {
+      "matches": [
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 1
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 2
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 3
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 4
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 5
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 6
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 7
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 8
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 9
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 10
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 11
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 12
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 13
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 14
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 15
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 16
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 17
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 18
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 19
+        },
+        {
+          "path": "/workspace/many.txt",
+          "excerpt": "needle again",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 0,
+              "end": 6
+            }
+          ],
+          "line": 20
+        },
+        {
+          "path": "/workspace/notes-needle.md",
+          "excerpt": "the needle is on line three",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 4,
+              "end": 10
+            }
+          ],
+          "line": 3
+        },
+        {
+          "path": "/workspace/🎯-needle.txt",
+          "excerpt": "a needle and another needle",
+          "kind": "content",
+          "ranges": [
+            {
+              "start": 2,
+              "end": 8
+            },
+            {
+              "start": 21,
+              "end": 27
+            }
+          ],
+          "line": 1
+        }
+      ],
+      "scanned": 5,
+      "matched": 23,
+      "truncated": false,
+      "root_ignored": false,
+      "can_search_deeper": false
+    }
+  }
+}

@@ -1,0 +1,68 @@
+// Drift guard: `storeMock` must stay TOTAL. A missing export fails a whole file at link time, or
+// worse, only the full run with an unattributed "error when mocking a module".
+import { describe, it, expect } from "vitest";
+
+import { storeMock } from "./store-mock.js";
+import { makeSession, stated, type LivenessSeed } from "./model.js";
+import * as store from "../store.js";
+import type { Session } from "../types.js";
+
+// Types are erased at runtime, so this compares the value surface an ESM link resolves.
+const real = Object.keys(store as Record<string, unknown>).sort();
+const mocked = Object.keys(storeMock).sort();
+
+describe("the store.js mock helper stays total", () => {
+  it("names every value store.ts exports", () => {
+    expect(real.length, "the real module exported nothing; the import is wrong").toBeGreaterThan(0);
+    const missing = real.filter((k) => !mocked.includes(k));
+    expect(missing, `store-mock.ts is missing: ${missing.join(", ")}`).toEqual([]);
+  });
+
+  it("names nothing store.ts does not export, so a rename cannot hide behind it", () => {
+    const extra = mocked.filter((k) => !real.includes(k));
+    expect(extra, `store-mock.ts has stale entries: ${extra.join(", ")}`).toEqual([]);
+  });
+});
+
+// The helper cannot reach `importOriginal`, so its pure entries are hand copies of production
+// rules; presence says nothing about them, so this half checks their behaviour.
+describe("the mock's re-derived rules agree with the real ones", () => {
+  let next = 0;
+  function session(fields: Partial<Session> & LivenessSeed): Session {
+    next++;
+    return stated({ ...makeSession({ id: `c${String(next)}` }), ...fields }, fields);
+  }
+
+  it("derivedHasMore", () => {
+    for (const [count, resident] of [
+      [0, 0],
+      [3, 3],
+      [8, 3],
+      [3, 8],
+    ] as const) {
+      expect(storeMock.derivedHasMore(count, resident)).toBe(store.derivedHasMore(count, resident));
+    }
+  });
+
+  function turns(...closeAts: readonly (number | undefined)[]): Session["turns"] {
+    const m = new Map<string, unknown>();
+    for (const [i, closeAt] of closeAts.entries()) {
+      m.set(`t-${String(i)}`, { closeAt });
+    }
+    return m as Session["turns"];
+  }
+
+  it("turnLive", () => {
+    for (const s of [
+      session({ turns: turns() }),
+      // The server's statement answers: an open resident turn and `thinking` may not outrank it.
+      session({ turns: turns(undefined), turn_open: false }),
+      session({ turns: turns(4), thinking: true }),
+      session({ turns: turns(4), turn_open: true }),
+      // States no liveness, so it reads idle.
+      session({ turns: turns(4), provisional: true }),
+    ]) {
+      expect(storeMock.turnLive(s)).toBe(store.turnLive(s));
+    }
+  });
+});

@@ -1,0 +1,193 @@
+package command
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+var errRetryable = errors.New("retryable")
+
+// countingFn returns a fn that fails with errRetryable until the nth call
+// (1-based), which succeeds. n <= 0 never succeeds.
+func countingFn(succeedOn int, calls *int) func() (promptReply, error) {
+	return func() (promptReply, error) {
+		*calls++
+		if succeedOn > 0 && *calls >= succeedOn {
+			return promptReply{resp: &marotte.RPCResponse{}}, nil
+		}
+		return promptReply{}, errRetryable
+	}
+}
+
+func alwaysRetry(error) bool { return true }
+
+// TestRetry_SpendsOneDelayPerAttemptAndNoMore pins the loop's whole cost: maxAttempts counts
+// RETRIES, so a call that never succeeds invokes fn 1+maxAttempts times and waits exactly
+// maxAttempts delays.
+func TestRetry_SpendsOneDelayPerAttemptAndNoMore(t *testing.T) {
+	for _, maxAttempts := range []int{1, 2, 3} {
+		t.Run(fmt.Sprintf("maxAttempts=%d", maxAttempts), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				start := time.Now()
+				_, err := retry(t.Context(), maxAttempts, alwaysRetry, countingFn(0, &calls))
+
+				if !errors.Is(err, errRetryable) {
+					t.Errorf("retry(maxAttempts=%d) err = %v, want the last fn error", maxAttempts, err)
+				}
+				if want := 1 + maxAttempts; calls != want {
+					t.Errorf("retry(maxAttempts=%d) called fn %d times, want %d "+
+						"(one attempt plus maxAttempts retries)", maxAttempts, calls, want)
+				}
+				if got, want := time.Since(start), time.Duration(maxAttempts)*promptRetryDelay; got != want {
+					t.Errorf("retry(maxAttempts=%d) waited %v, want exactly %v", maxAttempts, got, want)
+				}
+			})
+		})
+	}
+}
+
+// TestRetry_StopsAtTheFirstSuccess: a retry loop that kept going after a
+// successful attempt would re-send a prompt whose turn is already running.
+func TestRetry_StopsAtTheFirstSuccess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		start := time.Now()
+		reply, err := retry(t.Context(), 3, alwaysRetry, countingFn(2, &calls))
+
+		if err != nil || reply.resp == nil {
+			t.Fatalf("retry() = (%v, %v), want a response and no error", reply.resp, err)
+		}
+		if calls != 2 {
+			t.Errorf("retry() called fn %d times, want 2 (it succeeded on the second)", calls)
+		}
+		if got := time.Since(start); got != promptRetryDelay {
+			t.Errorf("retry() waited %v, want exactly one delay (%v)", got, promptRetryDelay)
+		}
+	})
+}
+
+// TestRetry_DoesNotWaitOnAClassItWillNotRetry is the four seconds the classifier
+// exists to save. Before the failure classes were split apart, a dead bridge was
+// reported retryable and the loop spent both delays failing instantly against a
+// closed done channel; the assertion here is that a non-retryable first error
+// costs no wait at all.
+func TestRetry_DoesNotWaitOnAClassItWillNotRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		start := time.Now()
+		_, err := retry(t.Context(), 2, func(error) bool { return false }, countingFn(0, &calls))
+
+		if !errors.Is(err, errRetryable) {
+			t.Errorf("retry() err = %v, want the fn error passed straight through", err)
+		}
+		if calls != 1 {
+			t.Errorf("retry() called fn %d times, want 1", calls)
+		}
+		if got := time.Since(start); got != 0 {
+			t.Errorf("retry() waited %v on a class it will not retry, want 0", got)
+		}
+	})
+}
+
+// TestRetry_CancellationAbandonsTheWaitAndKeepsTheUPSTREAMError: the wait ends the instant the
+// context dies, and the error returned is the upstream one, not the context's.
+func TestRetry_CancellationAbandonsTheWaitAndKeepsTheUpstreamError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), promptRetryDelay/2)
+		defer cancel()
+
+		calls := 0
+		start := time.Now()
+		_, err := retry(ctx, 3, alwaysRetry, countingFn(0, &calls))
+
+		if got := time.Since(start); got != promptRetryDelay/2 {
+			t.Errorf("retry() returned after %v, want exactly %v — the wait must be "+
+				"abandoned when the context dies, not run to term", got, promptRetryDelay/2)
+		}
+		if calls != 1 {
+			t.Errorf("retry() called fn %d times after cancellation, want 1", calls)
+		}
+		if !errors.Is(err, errRetryable) {
+			t.Errorf("retry() err = %v, want the upstream error; returning ctx.Err() "+
+				"would hide the cause classifyPromptFailure has to read", err)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("retry() surfaced the context deadline instead of the upstream failure: %v", err)
+		}
+	})
+}
+
+// countingCaller is a promptWriter that answers every prompt with one fixed error and records how many times it was
+// asked: sendTurnPrompt's whole retry contract is how many times it writes.
+type countingCaller struct {
+	err   error
+	calls int
+}
+
+func (c *countingCaller) PromptAt(context.Context, any, func() error) (*marotte.RPCResponse, uint64, error) {
+	c.calls++
+	return nil, 0, c.err
+}
+
+// TestSendTurnPrompt_LadderPerClass asserts the retry ladder through the REAL function rather
+// than a mirror of its predicate.
+func TestSendTurnPrompt_LadderPerClass(t *testing.T) {
+	cases := map[string]struct {
+		err       error
+		wantCalls int
+		wantWait  time.Duration
+	}{
+		"a validation refusal is sent once": {
+			err: rpcErr(t, marotte.RPCCodeInternal, "Internal error", map[string]string{
+				"details": "ImageSizeExceeded: image exceeds 5 MB maximum",
+			}),
+			wantCalls: 1,
+			wantWait:  0,
+		},
+		"an answered internal error is sent once": {
+			err: rpcErr(t, marotte.RPCCodeInternal, "Internal error", map[string]string{
+				"details": "upstream connection reset",
+			}),
+			wantCalls: 1,
+			wantWait:  0,
+		},
+		"a busy session spends the ladder": {
+			err:       rpcErr(t, -32002, "A prompt is already in-flight for session sess_x", nil),
+			wantCalls: 3,
+			wantWait:  2 * promptRetryDelay,
+		},
+		"a dead bridge is sent once": {
+			err:       &marotte.TransportError{Err: marotte.ErrBridgeExited, Retryable: true},
+			wantCalls: 1,
+			wantWait:  0,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				caller := &countingCaller{err: tc.err}
+				start := time.Now()
+				_, err := sendTurnPrompt(t.Context(), nil, caller, map[string]any{}, TurnRef{Chat: "chat-1", Turn: "turn-1"})
+
+				if err == nil {
+					t.Fatal("sendTurnPrompt() returned no error, want the caller's")
+				}
+				if caller.calls != tc.wantCalls {
+					t.Errorf("sendTurnPrompt() sent the prompt %d times, want %d",
+						caller.calls, tc.wantCalls)
+				}
+				if got := time.Since(start); got != tc.wantWait {
+					t.Errorf("sendTurnPrompt() waited %v, want exactly %v", got, tc.wantWait)
+				}
+			})
+		})
+	}
+}

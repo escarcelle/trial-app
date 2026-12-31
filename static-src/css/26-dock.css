@@ -1,0 +1,1829 @@
+/* ==========================================================================
+   The interaction dock — where the agent asks the user something.
+
+   A region of the BOTTOM BAR, above the message box: a permission ask, an MCP
+   elicitation form and an agent question all land here. It replaced three
+   centered <dialog> modals, so the vocabulary shift is deliberate — no
+   backdrop, no dimming, no centering. The transcript stays readable because
+   answering usually requires reading it.
+
+   The bar GROWS to expose the dock rather than the dock floating over it: the
+   dock is inside .bottom-bar, so its height pushes the bar up and the
+   transcript's flex row shrinks by exactly that much. Nothing is covered.
+   ========================================================================== */
+
+/* ==========================================================================
+   MOTION. Three phases, and `decision-dock.ts` names the one it is in with
+   `data-dock-phase`. The JS half is the twin of this block — the phase
+   durations are duplicated there as the cleanup timer, and
+   `decision-dock.test.ts` asserts the two agree.
+
+     entering   nothing was on screen, something asks. Tray grows, card fades
+                in and rises.
+     leaving    the last decision was answered. Tray shrinks, card fades out,
+                and only THEN does `.hidden` land.
+     advancing  another decision was queued behind the answered one. The tray
+                stays mounted and its height morphs from the outgoing card's to
+                the incoming card's, NEVER through zero; the two cards
+                cross-dissolve with opposite horizontal offsets.
+
+   TWO MECHANICAL FACTS, both measured in this repo's own Chromium, both
+   load-bearing:
+
+   1. A CONTENT SWAP CANNOT TRANSITION ON ITS OWN. `interpolate-size:
+      allow-keywords` (inherited from `:root`) is what makes `auto` an
+      interpolable height, but a swap leaves the SPECIFIED value at `auto` on
+      both sides, so no transition starts. The start value has to be an
+      explicit measured pixel height written inline; the end is this rule's
+      `auto`, which resolves to whatever the new content needs — so the
+      incoming card is never measured.
+   2. THE PIN NEEDS `transition: none` FOR ITS OWN DURATION. Writing the pin
+      with transitions live starts a height transition FOR THE PIN, and
+      clearing the inline height then cancels it and starts no replacement:
+      the box snaps. A forced reflow does not fix it and neither does waiting
+      two frames. `pinAndRelease` in `decision-dock.ts` is that sequence.
+
+   The exit is the one phase that needs no measurement in principle (`auto ->
+   0` does transition, as long as the outgoing content stays IN FLOW — an
+   absolutely positioned child re-resolves the `auto` start to 0 and it
+   snaps), but it is pinned anyway so a rapid second answer starts from
+   wherever the box currently is instead of jumping.
+
+   Height is a layout property and cannot be composited, so each frame
+   relayouts the bar and the transcript's flex row. Two things bound the cost:
+   the subtree is one card, and a phase runs at most once per click.
+   ========================================================================== */
+
+.decision-dock {
+  /* The advance overlays two cards, so the outgoing one positions against
+     this. No dock card holds a `position: fixed` descendant — pill-expand
+     popups and tooltips are hosted into <body>, and the always chooser
+     is in flow. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap);
+  max-width: var(--content-max-w);
+  margin: 0 auto var(--stack-gap);
+  width: 100%;
+
+  /* Component-local, because neither is in the global duration vocabulary and
+     one deliberate value beside its reader beats a sixth global tier.
+     --dock-exit-dur is the requested 110-140ms band's midpoint: --dur-exit is
+     150ms and --dur-micro is 100ms and is reserved for non-layout beats. */
+  --dock-exit-dur: 0.12s;
+
+  /* The carousel offset: the incoming card enters from the right, the outgoing
+     leaves to the left, so an advance reads as a queue moving forward. */
+  --dock-shift: 0.75rem;
+
+  overflow: clip;
+  height: auto;
+
+  /* Enter is the resting tier (--dur-standard is exactly the requested
+     180-220ms). The two phases that want a different tempo override it below.
+     Only the BOX is transitioned here; the cards animate with keyframes, so
+     the live card is never itself an opacity-0 element the moment
+     `announce()` fires. */
+  transition:
+    height var(--dur-standard) var(--ease-enter),
+    margin-block-end var(--dur-standard) var(--ease-enter);
+}
+
+/* Grow in, and the content arrives with it. */
+.decision-dock[data-dock-phase="entering"] > .dock-card,
+.decision-dock[data-dock-phase="entering"] > .dock-depth {
+  animation: vk-slide-up var(--dur-standard) var(--ease-enter);
+}
+
+/* Collapse. Deliberately NO `display` declaration: the phase attribute exists
+   so the exit is not a display toggle. `.hidden` is `display: none
+   !important` from the unlayered utility layer and beats any component rule
+   that tries to animate it, which is why the old `.decision-dock.hidden`
+   collapse never rendered a single frame. The class lands at the END of this
+   phase instead, from the cleanup timer. */
+.decision-dock[data-dock-phase="leaving"] {
+  transition:
+    height var(--dock-exit-dur) var(--ease-exit),
+    margin-block-end var(--dock-exit-dur) var(--ease-exit);
+}
+
+/* Shorter than the box, so the card is gone before the tray finishes closing
+   and no squashed card is visible at the end. `forwards` holds it invisible
+   for the remaining ~20ms. */
+.decision-dock[data-dock-phase="leaving"] > .dock-outgoing {
+  animation: vk-fade-out var(--dur-micro) var(--ease-exit) forwards;
+}
+
+/* Morph. --ease-standard rather than an enter or an exit curve, because this
+   starts and ends in a resting state. */
+.decision-dock[data-dock-phase="advancing"] {
+  transition: height var(--dur-exit) var(--ease-standard);
+}
+
+.decision-dock[data-dock-phase="advancing"] > .dock-card,
+.decision-dock[data-dock-phase="advancing"] > .dock-depth {
+  animation: vk-dock-advance-in var(--dur-exit) var(--ease-standard);
+}
+
+/* Out of flow for this phase only, so the box's height is the INCOMING card's
+   and the two overlap instead of stacking. Both halves run the full duration
+   from t=0 — a full cross-dissolve, so an empty frame is unreachable by
+   construction rather than by tuning an offset. */
+.decision-dock[data-dock-phase="advancing"] > .dock-outgoing {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  animation: vk-dock-advance-out var(--dur-exit) var(--ease-standard) forwards;
+}
+
+/* The answered card, still on screen for the length of a phase. It is a
+   WRAPPER around the card and its depth row, so it has to re-declare the
+   column it now sits inside or it would swallow their gap. `flex: 0 0 auto`
+   makes a shrinking box CLIP the card (with the overflow above) instead of
+   squashing it. `aria-hidden` and `inert` are set in JS: an answered card must
+   not be read a second time, tabbed into, or clicked. */
+.dock-outgoing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap);
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+@keyframes vk-dock-advance-in {
+  from {
+    opacity: 0;
+    translate: var(--dock-shift) 0;
+  }
+}
+
+@keyframes vk-dock-advance-out {
+  to {
+    opacity: 0;
+    translate: calc(-1 * var(--dock-shift)) 0;
+  }
+}
+
+/* One card shape for all three decision types, the bottom stack's card
+   (01-tokens.css `--stack-r`): the user is answering the same KIND of thing each
+   time, and three layouts would be three things to learn. */
+.dock-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-r);
+  color: var(--c-text-primary);
+
+  /* THE ANSWER CONTROLS MAY NEVER LEAVE THE VIEWPORT, whatever the agent asked.
+     An unbounded card does not make the page scroll: the bar grows to expose the
+     dock and `#chat-area` is `overflow: hidden` (12-chat.css), so the transcript's
+     flex row collapses to zero first. With no ceiling and no bar shrink (below),
+     measured on a 390x844 phone against a 2,003-character question, the message box,
+     the card's own Send and its Skip were all past the fold. The ceiling keeps the
+     transcript in view; the bar's shrink is the last guard.
+
+     The ceiling sits on the CARD rather than on `.decision-dock` because the
+     tray's `overflow: clip` is load-bearing for the height animation above —
+     `overflow-y` there would override it on that axis and flash a scrollbar over
+     content `pinAndRelease` is mid-morph, and the advancing phase's outgoing card
+     is `position: absolute` inside the tray, so it would contribute scrollable
+     overflow while it leaves.
+
+     `overflow` here is a BACKSTOP rather than the mechanism: the prose regions
+     below give up their height first, so in the ordinary case this box does not
+     scroll at all. Both axes are spelled, because a `visible` sibling axis
+     computes to `auto` and `overflow-y` alone would make every card a horizontal
+     scroller too.
+
+     THE CEILING FOLLOWS THE VISUAL VIEWPORT, BECAUSE THE LAYOUT VIEWPORT DOES NOT
+     SEE THE KEYBOARD. The viewport meta carries no `interactive-widget`, so a
+     raised soft keyboard shrinks the VISUAL viewport and leaves `dvh` and `svh`
+     exactly where they were — and this bar is anchored to the layout viewport's
+     bottom, so a card sized against `dvh` can put its own Send row below the band
+     the reader can see. `--dock-viewport-h` is `visualViewport.height` in px,
+     published by `dock-ask.ts` (`pill-expand.ts`'s precedent: an authored cap plus
+     a `visualViewport`-derived shrink). The fraction is unchanged and so is the
+     `30rem` cap — only the basis moves — and the absent-property fallback is
+     byte-identically today's `55dvh`, which is what a browser with no
+     `visualViewport` at all still gets. */
+  max-block-size: min(calc(0.55 * var(--dock-viewport-h, 100dvh)), 30rem);
+  overflow: hidden auto;
+}
+
+/* THE BAR SHRINKS ITS CARD BEFORE IT CLIPS ITS COMPOSER. A card's ceiling is a share of
+   the visual viewport, blind to the rest of the bar, so on a short view (a phone on its
+   side) a card at its ceiling plus the composer outgrows the view, and `#chat-area` would
+   clip the composer. Shrinkable, the bar hands that excess to the tray and the tray to its card,
+   whose regions give in their own order. Inert while the bar fits: the transcript's basis
+   is 0. The tray is `overflow: clip`, not a scroller, so it needs the zero floor written. */
+.bottom-bar:is([id="prompt-form"], .run-bottom-bar) {
+  flex-shrink: 1;
+  min-block-size: 0;
+}
+
+[id="prompt-form"] > .decision-dock,
+.run-bottom-bar > .decision-dock {
+  flex-shrink: 1;
+  min-block-size: 0;
+}
+
+/* A PHONE ON ITS SIDE GIVES A WAITING QUESTION THE WHOLE BAR. Under the app's chrome a 320-390px
+   view holds 232-302px: beside the composer and the run strip an ordinary question does not fit
+   above the card's floors (a one-row answer box, the button row); with them aside it does. While
+   the card is up they step aside; the card's own box takes the typing (`decision-dock.ts`
+   `focusAnswerIfAside`) and the composer's draft waits in its hidden box. The tray drops the gap
+   it kept above them, a queued steer below it takes that gap, and the answer box opens at one row. A
+   holding area left with no steer to show steps aside whole. */
+@media (height <= 30rem) {
+  [id="prompt-form"]:has(> .decision-dock > .dock-user-input) {
+    & .tracker-host,
+    & > [id="prompt-box"] {
+      display: none;
+    }
+  }
+
+  :where([id="prompt-form"]:has(> .decision-dock > .dock-user-input))
+    > .holding-area:has(.steer-stack.hidden) {
+    display: none;
+  }
+
+  .run-bottom-bar:has(> .decision-dock > .dock-user-input) > [id="run-composer"] {
+    display: none;
+  }
+
+  :is([id="prompt-form"], .run-bottom-bar) > .decision-dock:has(> .dock-user-input) {
+    margin-block-end: 0;
+
+    & ~ .holding-area {
+      margin-block-start: var(--stack-gap);
+    }
+  }
+
+  .dock-user-input .dock-ask-text {
+    min-block-size: calc(1lh + 2 * var(--sp-2) + 2px);
+  }
+}
+
+/* WITH A QUESTION UP, THE BAR ENDS WHERE THE BAND DOES. Under a soft keyboard (`[data-keyboard]`)
+   the band is modelled as ending at the text box that took the typing (iOS pans the visual viewport
+   to the focused field; how far is a device check). With a composer's (`[data-typing]`), the content
+   box is the band plus what sits under that text (the chat's pill row and two borders, the run box's
+   bottom border), and `content-box` keeps the padding, the bottom one following the home-indicator
+   inset, out of it. Otherwise the band ends at the bar's bottom and the bar is the band. The run bar
+   only on a short band: above it its own three-quarter ceiling (18-pages.css) keeps the transcript. */
+[id="prompt-form"]:has(> .decision-dock > .dock-user-input),
+:where(:root[data-short-band]) .run-bottom-bar:has(> .decision-dock > .dock-user-input) {
+  box-sizing: border-box;
+  max-block-size: var(--dock-viewport-h, 100dvh);
+}
+
+[id="prompt-form"][data-typing="composer"]:has(> .decision-dock > .dock-user-input) {
+  :where(:root[data-keyboard]) & {
+    box-sizing: content-box;
+    max-block-size: calc(
+      var(--dock-viewport-h, 100dvh) + var(--btn-h) + 2 * var(--pill-inset) + 2px
+    );
+  }
+}
+
+.run-bottom-bar[data-typing="composer"]:has(> .decision-dock > .dock-user-input) {
+  :where(:root[data-keyboard][data-short-band]) & {
+    box-sizing: content-box;
+    max-block-size: calc(var(--dock-viewport-h, 100dvh) + 1px);
+  }
+}
+
+/* ONE ALLOCATION OF THE BAR WHILE A QUESTION WAITS. Floors, in order: the card's controls (its tallest
+   option, the answer box, Send and Skip), two lines of its question, the holding area down to its first
+   waiting message, the composer at one line. Above them the bar gives the rest of the area, then the
+   question past its floor, then the draft: flex shrink is weight times size, so the weights sit three
+   orders apart. `decision-dock.ts` `paintFloor` measures the area's floor (`holdFloor`) and, where the
+   ceiling cannot hold every floor, lowers it, then the question's second line, and writes the tray's (`--dock-floor`: a flex column cannot see a floor
+   nested in a scroller). Not while the tray animates: it would hold the tray off its pinned height. */
+:is([id="prompt-form"], .run-bottom-bar)
+  > .decision-dock:has(> .dock-user-input):not([data-dock-phase]) {
+  flex-shrink: 1000;
+  min-block-size: var(--dock-floor, 0);
+}
+
+:is([id="prompt-form"], .run-bottom-bar):where(:has(> .decision-dock > .dock-user-input)) {
+  /* Until `paintFloor` measures it: one steer row, its action button (`--steer-act-size`) and the row's
+     padding and border. */
+  & > .holding-area {
+    flex-shrink: 1000000;
+    min-block-size: var(--hold-floor, calc(max(1lh, var(--hit-floor)) + 2 * var(--sp-2) + 2px));
+  }
+
+  /* One draft line and the pill row (each `--composer-rest-h`, 15-input.css), the box's two
+     borders and the row's divider. */
+  & > [id="prompt-box"] {
+    min-block-size: calc(2 * (var(--btn-h) + 2 * var(--pill-inset)) + 3px);
+  }
+
+  & > :is([id="run-composer"], [id="subagent-composer"]) {
+    flex: 0 1 auto;
+    min-block-size: calc(var(--btn-h) + 2 * var(--pill-inset) + 2px);
+
+    & > .run-composer-box {
+      min-block-size: 0;
+    }
+
+    & :is([id="run-composer-input"], [id="subagent-composer-input"]) {
+      align-self: stretch;
+    }
+  }
+}
+
+/* WHAT STEPS ASIDE WHEN THE FLOORS OUTGROW THE BAND, keyed on state (the band flags, `dock-ask.ts`;
+   `[data-typing]`, `decision-dock.ts`), never on `:focus`: a pressed button takes focus at pointerdown,
+   and a bar reflowing then moves it from under the pointer before the click. Under a soft keyboard on
+   a short band: the run strip (the whole holding area when no steer shows), and a composer while the
+   card's answer box holds the typing. On a tight band the holding area, the "more waiting" row and a
+   composer not holding the typing too: there the card's floors and one line of a composer fill the
+   band. A composer holding the typing stays: the question that arrived is not what it sends to. */
+:where(:root[data-keyboard][data-short-band]) {
+  & [id="prompt-form"]:where(:has(> .decision-dock > .dock-user-input)) .tracker-host,
+  &
+    [id="prompt-form"]:where(:has(> .decision-dock > .dock-user-input))
+    > .holding-area:has(.steer-stack.hidden),
+  &
+    .bottom-bar[data-typing="card"]:where(:has(> .decision-dock > .dock-user-input))
+    > :is(.prompt-box, .run-composer) {
+    display: none;
+  }
+}
+
+/* A SOFT KEYBOARD UP WHILE A COMPOSER HOLDS THE TYPING leaves the bar to the composer: the run strip
+   and the holding area step aside, the `/` menu and the transcript stay. `display: none` keeps every
+   row and its fold state for the keyboard going down. A waiting question keeps the rules above. */
+.bottom-bar[data-typing="composer"]:where(:not(:has(> .decision-dock > .dock-user-input))) {
+  & > :is(.holding-area, .ev-dock-host) {
+    :where(:root[data-keyboard]) & {
+      display: none;
+    }
+  }
+}
+
+.bottom-bar:where(:has(> .decision-dock > .dock-user-input)) {
+  & > .holding-area,
+  & > .decision-dock > .dock-depth,
+  &:not([data-typing="composer"]) > :is(.prompt-box, .run-composer) {
+    :where(:root[data-tight-band]) & {
+      display: none;
+    }
+  }
+}
+
+/* THE ASK'S PROSE GIVES UP HEIGHT; ITS CONTROLS NEVER DO. That split is what
+   makes the ceiling above safe rather than merely tidy: the reader can always
+   reach Send, and reaching the rest of a long question is a scroll instead of a
+   dead end. The bound mirrors `.dock-file-list` below, whose comment states the
+   same rule for a large turn's file list — the intent had been applied to one card
+   kind of four.
+
+   The block axis is what lets these SHRINK as well as what lets them scroll: a
+   flex item's automatic minimum size is its own content, EXCEPT for a scroll
+   container, whose minimum is 0. So `min-block-size: 0` is not needed beside it —
+   one was written here and measured inert. Both axes are spelled for the reason
+   `.dock-card` states above.
+
+   Which region gives first is the card's own call: the question card's options give
+   before its question (`.dock-user-input > .user-input-options` below).
+   The always chooser's patterns scroll the same way, or an open chooser would
+   squeeze the ask it answers to nothing. */
+.dock-card
+  > :where(
+    .approval-body,
+    .elicitation-body,
+    .dock-ask-body,
+    .user-input-options,
+    .always-choice-slot
+  ) {
+  max-block-size: 14rem;
+  overflow: hidden auto;
+}
+
+/* THE ASKED TOOL'S TITLE LINE NEVER GIVES. Being a scroller, the body's automatic minimum is
+   0, while the policy pointer below the buttons is a plain block that keeps every line: under
+   a short ceiling the body alone shrank, and the card showed how to answer but not what. One
+   line of floor keeps the title, whose line opens the body; what that costs the cap, the
+   card's backstop scroll takes, from the pointer's end. */
+.dock-card > .approval-body {
+  min-block-size: 1lh;
+}
+
+/* A CONTROL ROW MAY NOT BE WHAT GIVES. Reachable rather than hypothetical — a phone
+   on its long edge puts the ceiling at ~214px against ~308px of content, which is the
+   one shape where these rows are asked to shrink at all.
+
+   `.dock-ask-editor` LEFT this list and is the card's one flexible member now (see
+   its own rule below). It was here because a `textarea` is a scroll container, so its
+   automatic minimum is 0 and it would have been the first thing to vanish; what
+   replaces `flex: none` is a real FLOOR at the caller's opening rows, which is the
+   same guarantee without also freezing the box at three rows for a nine-line answer.
+   The button row keeps `flex: none`, because it is what may never move. */
+.dock-card
+  > :where(
+    .approval-actions,
+    .approval-reason,
+    .elicitation-actions,
+    .elicitation-fields,
+    .dock-ask-actions
+  ) {
+  flex: none;
+}
+
+/* YELLOW MEANS THE AGENT IS BLOCKED ON A DECISION IT CANNOT MAKE ITSELF: a tool
+   permission, a turn approval and the agent's own structured question each draw
+   their question in it. The card's edge is the stack's one border, so the state is
+   the question's ink and its words: a state is never drawn as a coloured edge.
+   `.dock-elicitation` is deliberately NOT here: an MCP server asking
+   for form input is a tool's own request for data rather than a decision the agent
+   is waiting on. */
+.dock-permission .approval-body strong,
+.dock-approval .approval-body strong {
+  color: var(--c-yellow);
+}
+
+.dock-user-input .dock-ask-body strong {
+  color: var(--c-yellow);
+}
+
+/* ON A SHORT BAND THE BAR'S ALLOCATION SIZES THE QUESTION CARD (above). A raised keyboard leaves a
+   phone a 261-429px band, whose 0.55 (143-236px) is under a short question, the answer box and the
+   button row; the shared fraction keeps a transcript in view, which such a band no longer holds. */
+:where(:root[data-short-band]) .dock-card.dock-user-input {
+  max-block-size: none;
+}
+
+/* The two-line floor (`.dock-ask-body` below) is two of the question's own lines. The second gives to
+   the card's controls where the bar's ceiling cannot hold both (`--ask-floor`, `decision-dock.ts`
+   `paintFloor`). */
+.dock-user-input > .dock-ask-body {
+  font-size: var(--fs-md);
+  min-block-size: var(--ask-floor, 2lh);
+}
+
+/* THE OPTIONS GIVE BEFORE THE QUESTION DOES. Flex shrink is shared in proportion to
+   shrink factor times size, so at 1 each a squeezed card cuts its question to the 2lh floor
+   while the options keep most of theirs, and a three-line question loses its last line. At
+   this weight the options take all but a fraction of a pixel of the overflow, down to
+   their floor; only then does the question region shrink and scroll. */
+.dock-user-input > .user-input-options {
+  flex-shrink: 1000;
+
+  /* AN OPTION IS A CONTROL, SO IT NEVER GIVES: the region keeps its tallest option whole up to its
+     own ceiling (`--options-floor`, `decision-dock.ts` `paintOptionsFloor`; before its first measure,
+     one plain option row) and scrolls the rest, and no option shrinks inside its own border. */
+  min-block-size: var(--options-floor, max(var(--hit-floor), calc(1lh + 2 * var(--sp-2) + 2px)));
+
+  & > * {
+    flex-shrink: 0;
+  }
+
+  /* On a short band the plain options share a row as far as their labels fit on one line each, so a
+     two-option question keeps both whole; an option that does not fit opens the next row. */
+  &:not(:empty, :has(.user-input-option-desc, .user-input-option-more, .user-input-sub-label)) {
+    :where(:root[data-short-band]) & {
+      flex-flow: row wrap;
+
+      & > .user-input-option {
+        flex: 1 1 auto;
+      }
+    }
+  }
+}
+
+.dock-depth {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  text-align: end;
+}
+
+/* ==========================================================================
+   THE ANSWER-CARD REGIONS of the user-input card: heading, who is asking, the
+   answer box, the button row.
+
+   ONE VERTICAL RHYTHM, and it is `.dock-card`'s own flex gap — no region carries
+   a margin. The user-input card used to (it predates the dock, where it was a
+   <dialog>) and its regions and the card's gap both contributed, so measured on
+   an 800px card its question sat 40px above its answer box against this card's
+   8px, with 20px of that spent by a zero-height empty options region. A region
+   with nothing in it collapses instead (`:empty` below), so an absent region
+   costs no gap at all.
+   ========================================================================== */
+
+/* A column, so the opener sits UNDER the question rather than trailing it inline.
+   Deliberately no `align-items`: a `-webkit-box` with no width constraint sizes to
+   max-content, and a clamp with nothing to wrap against clamps nothing. */
+.dock-ask-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+
+  /* THE QUESTION GIVES EVERYTHING ABOVE TWO LINES, and this is the floor that stops
+     it giving all of it. The shared region rule above makes this a scroller, so its
+     automatic minimum is 0 and under pressure the whole question could vanish while
+     the answer box below kept its content height. Two lines is enough to say a
+     question is there; the rest is one scroll away, which is what a scroller means.
+     `lh` measures this region's own line box, so the floor moves with the type
+     scale rather than with a number kept in step with it. */
+  min-block-size: 2lh;
+}
+
+/* The head's own typography. Its INK is the card's face and lives with the other
+   yellow rules above, because that is a statement about the ask's state rather
+   than about this region. */
+.dock-ask-body strong {
+  font-size: var(--fs-md);
+}
+
+/* FOUR lines behind the attribute the opener toggles, the same count and the same
+   reason as `.steer-text` below: this is a region of the bar, and the bar grows
+   UPWARD into the transcript. Not an ellipsis that cuts — the text is clipped by
+   overflow, so the whole question stays in the DOM and `.dock-ask-more` is what
+   opens it. The clamp is the refinement rather than the guarantee: the card's own
+   ceiling is what keeps the answer row reachable when a reader opens this. */
+.dock-ask-question[data-clamped] {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* The clamp's opener, the house text button (`.steer-note-more`, `.ev-r-more`),
+   aligned left with the question rather than stretched across the row. */
+.dock-ask-more {
+  align-self: flex-start;
+  /* A bezel-less text control, so its box can be the target at no visible cost; an expander
+     would overhang the question region's end and give it a scroll it does not need. */
+  min-block-size: var(--row-tap-sm);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (any-hover: hover) {
+  .dock-ask-more:hover {
+    color: var(--c-accent);
+  }
+}
+
+.dock-ask-more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* A question is machine-composed text, so it can carry a token no line break
+   fits; wrapping it beats a horizontal scroll the card's own `overflow` clips.
+
+   `flex: none` is what keeps the clamp's promise under pressure. The clamp above
+   declares `overflow: hidden`, which makes this element a scroll container, so its
+   own automatic minimum size is 0 and the squeeze lands HERE — clipping three of
+   the four lines with no scrollbar, because the element absorbed the overflow
+   instead of its region. Measured on a phone in landscape: the question rendered
+   21px, one line, and `.dock-ask-body` reported nothing to scroll. Pinned, the
+   region overflows and scrolls instead, which is the box that is meant to. */
+.dock-ask-question {
+  flex: none;
+  overflow-wrap: anywhere;
+
+  /* The agent writes its paragraphs with blank lines (kiro-cli's loop prompt ends on its own
+     "What would you like me to do?" paragraph); collapsing them runs the ask into the preamble. */
+  white-space: pre-line;
+}
+
+/* THE ANSWER BOX GETS ITS ROW TO ITSELF, and no button shares it. The user-input
+   card used to put Send here beside the textarea, which cost the box 62px of its
+   width and split the card's two controls across two right-aligned rows — Send
+   above Skip, each on its own line, with nothing telling a reader why one button
+   belonged to the box and the other to the card. Deliberately no `align-items`
+   either: with one child there is nothing to align, and `flex-end` was what pinned
+   Send to the bottom edge of a three-row textarea. */
+/* THE ROW HAS NO BOX OF ITS OWN, so the answer box is a flex item of the CARD and its
+   own floor is the card's reservation. `display: contents` rather than a flex row, and
+   the reason is measured: a real row is a flex CONTAINER, so its automatic minimum size
+   is its content's min-content height — and with `field-sizing: content` on the box
+   that IS the answer's full height, so the row could not shrink at all. Rendered at
+   390x844 with a nine-line answer: the row held 354px, the card scrolled, and Send sat
+   21.8px below the card's own bottom edge, which is the defect the reservation exists
+   to prevent. A textarea is a scroll container, so as the item itself its automatic
+   minimum is 0 and `min-block-size` below is the real floor.
+
+   Kept as an element rather than dropped, because the two callers build it and
+   `:empty` below is what collapses an unused one. */
+.dock-ask-editor {
+  display: contents;
+}
+
+/* THE CARD'S ONE FLEXIBLE MEMBER, and the ceiling nobody authored. The reader named the
+   tension: a box that grows without a reservation pushes Send off screen, which is
+   worse than a small box because the answer then cannot be committed at all. So the
+   ORDER decides it rather than a magic length — the action row is reserved and
+   unshrinkable, the question region gives everything above two lines, and this box
+   takes what is left and then scrolls internally. */
+.dock-ask-text {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+
+  /* THE BOX GROWS TO ITS ANSWER, to the bounded ceiling the row above derives.
+     `--ask-rows` is the caller's OPENING height, written beside the `rows` attribute
+     by `askEditor` — the one owner — and this is the floor it becomes: rows of line
+     box plus the padding and border this box carries, because `box-sizing` is
+     `border-box`. Absent, three rows, which is the free-form caller's own opening. */
+  field-sizing: content;
+
+  /* On a keyboard band under ~23rem (a 375px phone) the opening rows give way, down to one
+     row: 18rem is about the rest of the chat's bar beside them with a four-line question up,
+     so the rows give before the question's lines do. */
+  min-block-size: max(
+    calc(1lh + 2 * var(--sp-2) + 2px),
+    min(
+      calc(var(--ask-rows, 3) * 1lh + 2 * var(--sp-2) + 2px),
+      calc(var(--dock-viewport-h, 100dvh) - 18rem)
+    )
+  );
+
+  /* A DRAGGED HEIGHT WOULD DEFEAT THE RESERVATION ABOVE: an explicit height beats
+     content sizing, so a reader who pulled the grabber down could push Send out of
+     the card the flex order exists to keep it in. Same call `#prompt-input` makes for
+     the same reason (15-input.css) — a box that already tracks what is typed has
+     nothing left for a grabber to do. */
+  resize: none;
+  padding: var(--sp-2);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.dock-ask-text:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset-field);
+}
+
+/* The permission card's optional deny note: one line at rest, growing to three, then
+   scrolling. `inline-size` pins the width, which `field-sizing` would otherwise size
+   to the typed text too. */
+.approval-reason {
+  field-sizing: content;
+  inline-size: 100%;
+  min-block-size: calc(1lh + 2 * var(--sp-2) + 2px);
+  max-block-size: calc(3lh + 2 * var(--sp-2) + 2px);
+  resize: none;
+  padding: var(--sp-2);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset-field);
+  }
+}
+
+/* ONE right-aligned row per card, holding every button it has. Wraps rather than
+   overflowing: the user-input card's sub-option stage carries three buttons
+   (Confirm, Back, Skip), and the dock is as narrow as the composer on a phone. */
+.dock-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+/* A REGION WITH NOTHING IN IT COSTS NO GAP. The user-input card builds both
+   unconditionally, so a stage switch is a `replaceChildren` in place rather than a
+   re-parent: a free-form question leaves the options region empty, and the
+   sub-option stage empties the answer box. Without this each one still charges the
+   card's own `gap` — 8px of nothing, plus a second 8px from the next child.
+
+   Scoped to the two regions that are genuinely built empty, never `.dock-card > *`:
+   an empty region on a card that does NOT expect one is a bug the reader should see
+   as a gap rather than one this rule hides. */
+.user-input-options:empty,
+.dock-ask-editor:empty {
+  display: none;
+}
+
+/* An option's own description is NOT clamped, and cannot be with this mechanism:
+   `.user-input-option` IS the button, the description is inside it, and a button
+   inside a button is invalid HTML that axe reports as nested-interactive. The
+   options region scrolls instead. Its skin is in 14-tools.css. */
+
+/* --- Turn approval: the per-action file list --- */
+
+.dock-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  /* Enough for a handful of files at full height; a large turn scrolls rather
+     than pushing the message box off the screen. */
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+/* A row holds its Keep box's and its diff's targets inside the list's scroll clip,
+   so the next row's stay clear and the clip cuts neither. `flex-shrink: 0`: a
+   `min-block-size` replaces a flex item's automatic minimum, so in the phone's 8rem
+   list a row would shrink below its content and the path would leave its centre. */
+.dock-file-row {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-block-size: var(--row-tap-sm);
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  padding-inline: max(var(--sp-2), calc((var(--hit-floor) - 1rem) / 2))
+    max(var(--sp-2), calc((var(--hit-floor) - var(--ctl-h-sm)) / 2));
+  border-radius: var(--r);
+  background: var(--c-bg-primary);
+  transition:
+    opacity var(--dur-micro) var(--ease-standard),
+    background var(--dur-micro) var(--ease-standard);
+}
+
+/* Unchecked = will be rolled back. Struck through and dimmed, because the file
+   is already written: this row describes an undo, not a skipped write. */
+.dock-file-rejected {
+  opacity: 0.55;
+}
+
+.dock-file-rejected .dock-file-path {
+  text-decoration: line-through;
+  text-decoration-color: var(--c-red);
+}
+
+/* The checked fill wears the CARD's hue, like every other mark on an ask card: the
+   turn-approval card is yellow, and a checked box says "this file is kept", which is
+   the ask's own subject rather than a brand affordance. It clears WCAG 1.4.11's 3:1
+   for a graphical object by more than the accent did — 11.696:1 dark and 6.278:1
+   light against the card fill, against 6.541 and 5.456 (`css-contrast.py pair`) —
+   and the UA picks the glyph's own contrasting ink either way. */
+.dock-file-check {
+  inline-size: 1rem;
+  block-size: 1rem;
+  accent-color: var(--c-yellow);
+}
+
+/* A tool ask's touched paths have no checkbox and no diff button, so the path
+   takes the whole row. */
+.approval-locations > .dock-file-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dock-file-paths {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dock-file-path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A multi-path group shares one action id, so it is one decision. The note
+   says so rather than letting the row read as a list the user can split. */
+.dock-file-atomic {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.approval-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+/* Mobile: the dock competes with the keyboard for vertical space, so the file
+   list and the ask's prose give up height first. The controls are `flex: none`
+   either way, so what a phone loses is question and option rows a scroll brings
+   back, never the box that answers them. */
+@media (width <= 40rem) {
+  .dock-file-list {
+    max-height: 8rem;
+  }
+
+  /* 10rem rather than the file list's 8: this cap must clear the COLLAPSED question
+     (four clamped lines, the step line and the opener measure 140px at 390px), or
+     the resting card carries a scrollbar for 11px of overflow — a scroll affordance
+     for content the clamp has already folded away. */
+  .dock-card
+    > :where(
+      .approval-body,
+      .elicitation-body,
+      .dock-ask-body,
+      .user-input-options,
+      .always-choice-slot
+    ) {
+    max-block-size: 10rem;
+  }
+}
+
+/* ==========================================================================
+   The holding area — the run bar, then the steer and queued rows
+
+   The one box between the dock and the composer that sizes itself: its lists
+   take their content height and it caps them together, so the composer and a
+   few transcript lines stay on screen however many runs and messages wait. Past
+   the cap it scrolls as one list, in order. The bar grows upward by its height
+   and the transcript's flex row shrinks by as much, so nothing is covered.
+   ========================================================================== */
+
+.holding-area {
+  /* The cap's share of the pane's visible height (`--hold-pane-h`, `holding-area.ts`). A phone on its
+     side shows a 338px pane: 0.4 leaves three transcript lines beside a full area and the composer,
+     0.5 two. */
+  --hold-share: 0.4;
+
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--stack-gap);
+  min-block-size: 0;
+  max-block-size: calc(var(--hold-share) * var(--hold-pane-h, 100dvh));
+  margin-block-end: var(--stack-gap);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+
+  /* The scrollbar sits in the bar's inline padding (at least `--sp-4`), so the rows keep the
+     composer's edges whether or not the area scrolls. */
+  scrollbar-gutter: stable;
+  margin-inline-end: calc(-1 * var(--hold-gutter, 0px));
+
+  & > * {
+    flex: none;
+  }
+
+  /* stylelint-disable-next-line selector-max-pseudo-class -- a hide that loses to the tight-band hides' specificity needs this one :not(:has()) shape */
+  &:not(:has(.steer-row, .run-bar:not(.hidden), [id="jobs-tracker"]:not([hidden]))) {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   The jobs tracker — the chat's running background jobs (jobs-tracker.ts)
+
+   The run bar's box and fold (`.tracker-host`) over rows on the run bar's type:
+   a toggle holding the chevron, the running ring, the description and how long
+   it has run, then Stop. The toggle opens the job's output under the row, its
+   words' column wide, with Pause at Stop's column.
+   ========================================================================== */
+
+.jobs-tracker-list {
+  display: grid;
+  grid-template-columns:
+    [chev] auto [glyph] auto [title] minmax(0, 1fr) [clock] auto
+    [end stop] auto [stop-end];
+  gap: var(--run-row-gap) var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-block-size: 0;
+  overflow: clip;
+}
+
+.jobs-tracker-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: var(--sp-1);
+
+  & > .jobs-tracker-open {
+    grid-column: chev / end;
+    grid-row: 1;
+    min-block-size: var(--btn-h);
+  }
+
+  & > .jobs-tracker-stop {
+    grid-column: stop;
+    grid-row: 1;
+  }
+
+  & .jobs-tracker-chev {
+    grid-column: chev;
+    display: grid;
+    place-items: center;
+    color: var(--c-text-control);
+  }
+
+  & .jobs-tracker-spinner {
+    --spinner-size: var(--icon-inline);
+
+    grid-column: glyph;
+  }
+
+  & .jobs-tracker-desc {
+    grid-column: title;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--fw-semibold);
+    color: var(--c-text-primary);
+  }
+
+  & .jobs-tracker-elapsed {
+    grid-column: clock;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-text-tertiary);
+  }
+
+  & .jobs-tracker-message {
+    grid-column: title / end;
+    font-size: var(--fs-sm);
+    color: var(--c-red);
+
+    &[hidden] {
+      display: none;
+    }
+  }
+}
+
+/* The header's mark is the chat list's still background-job dot, on the chevron's line. */
+.tracker-toggle > .tab-status-dot {
+  margin: 0;
+}
+
+/* The open job's output. */
+.jobs-tracker-output {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  row-gap: var(--sp-1);
+  padding-block-end: var(--sp-1);
+
+  &[hidden] {
+    display: none;
+  }
+
+  & > .jobs-tracker-pause {
+    grid-column: stop;
+    grid-row: 1;
+  }
+}
+
+/* At most 16 lines, and no taller than the holding area's share less 8rem, a reserve for the closed headers and the
+   job's row. */
+.jobs-tracker-well {
+  grid-column: title / end;
+  min-inline-size: 0;
+  max-block-size: max(
+    4lh,
+    min(16lh, calc(var(--hold-share, 0.4) * var(--hold-pane-h, 100dvh) - 8rem))
+  );
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-sm);
+  background: var(--c-well);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: pre;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.jobs-tracker-note {
+  grid-column: title / end;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* A fling rests on a row's start. Touch only: a wheel's small steps would snap back. A tracker's box
+   is the snap area, never its fold row inside the box's border and padding, which would leave the
+   box's top above every snap position. Its first row under no fold row, and a folded list's rows,
+   would be a second stop a few pixels from the box's. */
+:where(:root[data-pointer="coarse"]) .holding-area {
+  scroll-snap-type: y proximity;
+
+  & :is(.tracker-host, .run-bar > li, .jobs-tracker-list > li, .steer-stack > li) {
+    scroll-snap-align: start;
+  }
+
+  & :is(.tracker-fold[hidden] + * > li:first-child, [data-folded] > li) {
+    scroll-snap-align: none;
+  }
+}
+
+/* ==========================================================================
+   The steer stack — messages already sent into the running turn
+   ==========================================================================
+
+   The bottom bar's second region, between the interaction dock and the message
+   box. It lives here rather than in 15-input.css because its subject is this
+   file's: a region of the bar ABOVE the box, sharing the bar's background and
+   the box's measure, not a part of the composer. It used to be a horizontal
+   chip row wedged between the textarea and the pill row, where a 60-character
+   preview was all that fitted and the row read as composer furniture instead of
+   as a record of messages that have already gone.
+
+   Ordering in the bar is a ranking: an ask that BLOCKS the turn (the dock) sits
+   above a record of what has already been sent, which sits above the box you
+   type the next one into.
+
+   Rows stack oldest-first, so a new message appears at the bottom nearest the
+   box it was typed into and every earlier one moves up.
+
+   EVERY ROW HERE IS UNREAD. A steer that the agent has read leaves the stack
+   and becomes a note inside the turn transcript (`.steer-note`,
+   13-messages.css), so there is no settled state to style and no checkmark. The
+   count falling to zero IS the read signal.
+
+   The one distinction left is whether the row is confirmed. `sending` is this
+   device's own claim that the POST is in flight — drawn on the keystroke so the
+   row is immediate — and it is subordinate: dimmer edge, aside ink, no controls,
+   because there is no server-side id yet for a clear to address. It becomes
+   `sent` when KAS's own `steer_queued` frame confirms it, which is what makes
+   the row correct on every device and after a reconnect.
+
+   Carried by the state WORD as well as the treatment, never by colour alone, so
+   it survives a colour-vision difference and a monochrome display (WCAG 1.4.1).
+   ========================================================================== */
+
+.steer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap);
+
+  /* Character-for-character .prompt-box's and .decision-dock's measure, so all
+     three regions share one column and their edges line up. */
+  max-width: var(--content-max-w);
+  width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+/* Folded rows leave the layout (`pending-steers.ts` `applyFold`). A row leaving `display: none` replays
+   its `@starting-style` rise, which is the reveal when the stack opens. */
+.steer-stack > [data-folded] {
+  display: none;
+}
+
+/* The fold row (`stack-fold.ts`): `.steer-row`'s card around one full-row button, as tall as a row with
+   controls, so the stack keeps one card shape and one rhythm. */
+.steer-fold {
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-r);
+  background: var(--c-bg-secondary);
+  font-size: var(--fs-sm);
+}
+
+.steer-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  inline-size: 100%;
+  min-block-size: calc(var(--row-tap-sm) + 2 * var(--sp-2));
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: calc(var(--stack-r) - 1px);
+  background: transparent;
+  color: var(--c-text-control);
+  font-size: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard);
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+      color: var(--c-text-primary);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset-inset);
+  }
+
+  &[aria-expanded="true"] > .disclosure-chevron {
+    --chev-turn: 0deg;
+  }
+}
+
+.steer-row {
+  /* ONE owner of the control's size, read by the button that takes it and by the
+     column that reserves room for it. The button paints at 24px on every tier and
+     the column reserves its target's height, so the shared expander fits the row. */
+  --steer-act-size: var(--ctl-h-sm);
+
+  /* The message's line height, read by the state column too: their two lines share one strut. */
+  --steer-lh: 1.35;
+
+  /* state | message | actions. minmax(0, 1fr) on the middle track is what lets
+     the clamp below actually clamp: an auto track would size to the text and
+     push the actions off the row. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+
+  /* Centred at every message length, never `start`: the action button is
+     the tallest item, so a top-aligned row hangs the state word and a one-line
+     message ~4px above the row's own middle. */
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-r);
+  background: color-mix(in srgb, var(--c-accent) 6%, var(--c-bg-secondary));
+  font-size: var(--fs-sm);
+
+  /* The entry, plus the SETTLE into the confirmed state, so the row's wash does not
+     snap between the two `data-state` treatments: a paint-only property at
+     `--dur-micro`, the one exception to animating only transform and opacity.
+     Geometry is deliberately NOT animated: the row's height is reserved, so there is
+     nothing to interpolate. */
+  transition:
+    opacity var(--dur-enter) var(--ease-enter),
+    transform var(--dur-enter) var(--ease-enter),
+    background var(--dur-micro) var(--ease-standard);
+
+  /* Enters from below: a new message arrives at the bottom of the stack. */
+  @starting-style {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Sending (not in KAS's buffer yet) and delivering (the agent is reading or
+   dropping it as its turn ends): no control can address the row, so it is
+   subordinate to one that waits. The ink is CHOSEN (`--c-text-aside`) rather than dimmed with an
+   opacity, because an opacity multiplies the measured contrast and is invisible
+   to the contrast gates. */
+.steer-row:is([data-state="sending"], [data-state="delivering"]) {
+  background: var(--c-bg-secondary);
+}
+
+.steer-row:is([data-state="sending"], [data-state="delivering"]) .steer-state,
+.steer-row:is([data-state="sending"], [data-state="delivering"]) .steer-text,
+.steer-row:is([data-state="sending"], [data-state="delivering"]) .turn-req-quote {
+  color: var(--c-text-aside);
+}
+
+/* --- State column ------------------------------------------------------- */
+
+/* ONE LINE BOX at the message's font size and line height, not a flex row: the smaller label then
+   sits on the same strut as `.steer-text`'s line, so beside a one-line message the centred boxes
+   share a baseline. Beside a longer message the state stays centred on the whole block
+   (`.steer-row`'s `align-items: center`). Two centred boxes of different font sizes put the larger
+   one's baseline low by half the difference in (ascent - descent), whatever their line heights. */
+.steer-state {
+  display: block;
+  line-height: var(--steer-lh);
+  white-space: nowrap;
+  color: var(--c-accent);
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.steer-state-icon {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+/* STILL, deliberately: a breathing opacity trough would put this glyph under WCAG
+   1.4.11's 3:1 against the row's accent wash for half of every cycle, and motion
+   means in flight while a steer is parked in KAS's buffer (12-tabs.css stops its
+   `waiting` dot for the same reason). The state is carried by the word, the ink
+   and the wash. The one row that moves is the compaction whose call is in flight. */
+.steer-state-icon svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+/* `.tool-spinner` at the steer glyph's size. */
+.steer-spinner {
+  --spinner-size: 0.85rem;
+}
+
+/* The WORD, not only the glyph. "Sent" is the fact the stack exists to state:
+   the message has left, it is not a draft, and it is waiting. Uppercase and
+   tracked out so it reads as a status rather than as part of the message.
+   `line-height: 1` keeps its inline box inside the strut: at `normal` it grows the
+   line box past the message's and moves the shared baseline off it. The gap is the
+   label's own margin, so a hidden label takes it along. */
+.steer-state-label {
+  margin-inline-start: 0.3rem;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Below the pill row's container width the state word is the first thing to go:
+   the glyph and the colour still carry the state, and the message is what the row
+   is for. A row someone else sent keeps its sender, capped so the message stays
+   the wider column. */
+@media (width < 30rem) {
+  .steer-state-label:not(:has(> .steer-state-sender)),
+  .steer-state-word {
+    display: none;
+  }
+
+  .steer-row:has(.steer-state-sender) {
+    grid-template-columns: fit-content(35%) minmax(0, 1fr) auto;
+  }
+
+  /* A zero minimum, so the track's cap, not the label's unwrapped width, sizes
+     the column; the sender ellipsises at the column's edge while staying inline,
+     on the line it shares with the message. */
+  .steer-state {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* --- Message column ----------------------------------------------------- */
+
+/* FOUR lines at the full width of the bar, because the bar grows UPWARD into the
+   transcript and an unbounded row here costs the reader the conversation. Clipped
+   by overflow rather than cut with an ellipsis, so the whole message stays in the
+   DOM and stays reachable through the row's tooltip, its accessible name and
+   Edit. `min-width: 0` because this is the grid's middle track. */
+.steer-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text-primary);
+  line-height: var(--steer-lh);
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+/* A row's attached files, leading its text: `max-inline-size` keeps a long name to the
+   column, where it ellipsises; the tooltip names every file. */
+.steer-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-inline-size: 100%;
+  margin-inline-end: var(--sp-1);
+  vertical-align: bottom;
+  color: var(--c-text-secondary);
+
+  & svg {
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+}
+
+.steer-attach-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.steer-attach-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-text-primary);
+}
+
+.steer-attach-more {
+  flex: none;
+}
+
+/* --- Actions column ----------------------------------------------------- */
+
+/* PRESENT IN BOTH STATES, AND EMPTY WHILE SENDING, because this column sets the
+   row's height: it reserves its controls' `--hit-floor` target, so a column arriving
+   with its buttons would grow the row, and the bar grows UPWARD, jumping the
+   transcript and moving the `scrollHeight` the turn map reads. So the box is reserved
+   and only its CONTENTS change. The WIDTH is not reserved: the column holds one to
+   four controls depending on the row's state and its neighbours, so there is no
+   single width to hold open. */
+.steer-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: max(var(--sp-1), var(--tap-gap-sm));
+  min-block-size: max(var(--steer-act-size), var(--hit-floor));
+}
+
+.steer-act {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--steer-act-size);
+  height: var(--steer-act-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--c-text-secondary);
+  opacity: 0.75;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    opacity var(--dur-micro) var(--ease-standard),
+    background var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard);
+
+  /* The controls MOUNT on the confirmation, into the box above, so this is the
+     one entry animation on this surface that is honest — the buttons really are
+     new. It fades to the resting 0.75 rather than to 1, so the hover step still
+     has somewhere to go. */
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.steer-act:hover {
+  opacity: 1;
+  background: var(--c-hover);
+  color: var(--c-text-primary);
+}
+
+.steer-act-danger:hover {
+  color: var(--c-red);
+}
+
+.steer-act:focus-visible {
+  opacity: 1;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* ==========================================================================
+   THE RUN BAR — one line per live workflow run this chat launched.
+
+   The band's third region, between the dock and the steer stack, and the
+   ordering is by SCOPE: a dock card blocks the turn, a run spans turns, a steer
+   is scoped to the turn running now. Same mechanical property as the dock at the
+   top of this file — the bar GROWS upward and the transcript's flex row shrinks
+   by exactly this region's height, so nothing is covered.
+
+   State is carried by a GLYPH plus a WORD, never by tint alone (WCAG 1.4.1), and
+   the glyph is the WORKFLOW MARK itself rather than a copy of any state column:
+   this row's subject is a RUN, the same subject the tab strip's two marks report,
+   so it shares their rule (12-tabs.css, and the note at the glyph below). The exec
+   view's `.ev-state` and the run card's `.run-step-glyph` stay as they are, because
+   their subject is a STEP — that is the line between the two vocabularies.
+   ========================================================================== */
+
+/* ONE BOX FOR EVERY COUNT, the bottom stack's card, drawn by the host of the run bar and of the
+   jobs tracker: the fold row (`tracker-fold.ts`, from `HEADER_AT` (2) items) on top, the list
+   below it. It takes its content height; the holding area caps it with the steer stack. The host
+   is also the rows' container, so a container query can change the list's own columns; the
+   measure is .steer-stack's, .prompt-box's and .decision-dock's, so all band regions share one
+   column. */
+.tracker-host {
+  container: run-dock / inline-size;
+  display: flex;
+  flex-direction: column;
+  max-width: var(--content-max-w);
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--stack-in);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-r);
+  background: var(--c-bg-secondary);
+
+  /* The narrow layout's distance from a pill edge to its ink: above and below the fold text, and
+     below a row's bar. Equal on those lines, so the box's top and bottom gaps and the fold-to-row
+     and row-to-row gaps match. A row's title keeps the `--sp-1` it always had above its cap; only
+     a first row with no fold row above it takes the air. The -1.5px and -0.5px below are the
+     line box's leading above a cap and below a descender. */
+  --run-air: 0.5rem;
+
+  /* The gap between runs, and under an open fold row. */
+  --run-row-gap: var(--sp-05);
+
+  /* The stacked fold row's painted height without the batch button; its ::after reaches the rest of the floor. */
+  --run-fold-h: calc(var(--hit-floor) - var(--run-row-gap) - var(--stack-in) - var(--stack-gap));
+
+  &:has(> .run-bar.hidden),
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* Touch takes the two-line rows below at every width: a row is 44px under a finger, and one
+   padded line leaves that height empty. */
+:where(:root[data-pointer="coarse"]) .tracker-host {
+  --run-stack: 1;
+  --run-row-h: 2.875rem;
+}
+
+:where(:root[data-pointer="coarse"]) .run-bar {
+  /* A token height, never the sum of a `normal` line box, which differs by engine and font, so
+     every run's row is one height. The title's line takes what the second line leaves. */
+  & > li > .run-bar-open {
+    block-size: calc(var(--run-row-h) + var(--row-top, var(--sp-1)) - var(--sp-1));
+    grid-template-rows: minmax(0, 1fr) calc(var(--fs-sm) * 1.35);
+  }
+}
+
+/* The fold row sits outside the list's clip so its touch target can reach up into the box's
+   padding and the stack gap above. The list's own row gap is restored below it while open. It is the box's header: the toggle takes the line and the batch button
+   (`.run-bar-all`) ends it. */
+.tracker-fold {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+
+  &[hidden] {
+    display: none;
+  }
+
+  /* The gap moves with the list's slide, so the box neither steps before an open nor after a
+     close. */
+  transition: margin-block-end var(--uip-disclosure-duration) var(--uip-disclosure-easing);
+
+  &:has(> [aria-expanded="true"]) {
+    margin-block-end: var(--run-row-gap);
+  }
+}
+
+/* The list is the grid and every row a subgrid, so the title, state, progress, bar
+   and clock columns are shared: every bar starts and ends at one x. The title column
+   sizes to the widest title up to 18rem and ellipsizes; the row's name and tooltip
+   carry the whole. The clip is what the fold's height slide and `[data-folded]` cut at. */
+.run-bar {
+  display: grid;
+  grid-template-columns:
+    [glyph] auto [title] fit-content(18rem) [state] auto [progress] auto
+    [bar] minmax(3rem, 1fr) [clock] auto [end];
+  align-content: start;
+  gap: var(--run-row-gap) var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-block-size: 0;
+  overflow: clip;
+
+  /* The credits column exists only while a row states credits: an empty track still takes a
+     column gap, which would pull every clock off the row's end. `:where` keeps this at the base
+     rule's weight, so the narrow layout below still replaces it. */
+  &:where(:has(.ev-sum-credits)) {
+    grid-template-columns:
+      [glyph] auto [title] fit-content(18rem) [state] auto [progress] auto
+      [bar] minmax(3rem, 1fr) [clock] auto [credits] auto [end];
+  }
+
+  & > li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  /* The one run's row ends with the batch button, out of the line's flow: the row pads its end by the button, its
+     own target, so the run's line never meets it, and is never shorter than the button. */
+  & > li:has(> .run-bar-all:not([hidden])) {
+    position: relative;
+    min-block-size: var(--btn-h);
+    padding-inline-end: var(--btn-h);
+  }
+}
+
+/* A row's control: a line of the box, inset and rounded at the box's concentric
+   corner, so its hover never meets a neighbour. The row is the target, so it takes
+   the hit floor. Its summary is the dock head's own painter (`.ev-sum`,
+   31-exec-view.css), laid into the row's columns. The fold row's toggle is the same control. */
+.run-bar-open,
+.tracker-toggle,
+.jobs-tracker-open {
+  position: relative;
+  min-block-size: var(--row-tap-sm);
+  display: grid;
+  grid-column: glyph / end;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--stack-in-r);
+  background-color: transparent;
+  font-size: var(--fs-sm);
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-micro) var(--ease-standard),
+    opacity var(--dur-enter) var(--ease-enter),
+    transform var(--dur-enter) var(--ease-enter);
+
+  /* Rises from below as a run starts, like `.steer-row`. */
+  @starting-style {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  & > .run-bar-glyph {
+    grid-column: glyph;
+  }
+
+  & > .ev-sum {
+    display: contents;
+  }
+
+  & .ev-sum-label {
+    grid-column: title;
+    min-inline-size: 0;
+  }
+
+  & .ev-sum-state {
+    grid-column: state;
+  }
+
+  & .ev-sum-progress {
+    grid-column: progress;
+  }
+
+  & .ev-mini {
+    grid-column: bar;
+    min-inline-size: 0;
+  }
+
+  & .ev-sum-clock {
+    grid-column: clock;
+    justify-self: end;
+  }
+
+  & .ev-sum-credits {
+    grid-column: credits;
+    justify-self: end;
+  }
+
+  /* An alert has the progress phrase's and the bar's place, from the phrase column to the clock,
+     on the row's one line. `contain: inline-size` keeps the sentence from sizing the auto progress
+     column, which the other rows' phrases own. */
+  &[data-alert] {
+    & :is(.ev-sum-progress, .ev-mini) {
+      display: none;
+    }
+
+    & .ev-alert-line {
+      grid-column: progress / clock;
+      grid-row: 1;
+      contain: inline-size;
+      color: var(--c-text-secondary);
+    }
+
+    /* One line cut by an ellipsis: a line-clamp wraps at word breaks first, so a long word near
+       the edge would cut the sentence short of the room it has. */
+    & .ev-alert-text {
+      display: block;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+/* `any-hover`, never `hover`: those queries report the PRIMARY input only, so an
+   iPad with a trackpad answers `none` and would lose the rule. The BACKGROUND
+   moves and the ink does not — accent ink on hover is this app's TEXT-control
+   idiom and reads as a link on a button-shaped control. */
+@media (any-hover: hover) {
+  :is(.run-bar-open, .tracker-toggle, .jobs-tracker-open):hover {
+    background-color: var(--c-hover);
+  }
+}
+
+:is(.run-bar-open, .tracker-toggle, .jobs-tracker-open):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset-inset);
+}
+
+/* Folded, the rows stay rendered: a row leaving `display: none` would replay its entry rise.
+   `visibility` takes them out of the tab order and the accessibility tree. `tracker-fold.ts`
+   slides between this and the open height. */
+.tracker-host > [data-folded] {
+  block-size: 0;
+  visibility: hidden;
+}
+
+/* Pause all or Resume all at the end of the fold row, or Pause or Resume at the end of the one run's row
+   (`run-bar.ts` `paintBatch`). It paints at the stand-alone control height and takes the shared expander. */
+.run-bar-all {
+  inline-size: var(--btn-h);
+  block-size: var(--btn-h);
+  padding: 0;
+  color: var(--c-text-control);
+
+  &[hidden] {
+    display: none;
+  }
+
+  /* In the one run's row it takes the row's end, centred on the row; its box is its own target
+     (`.run-bar > li:has(> .run-bar-all)` keeps the room). */
+  .run-bar > li > & {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    margin-block: auto;
+  }
+
+  /* On the fold row it reaches up into the box's padding and the stack gap, short of the member above, and down
+     over the row gap only, as the toggle does, so the first run's line keeps its own target. */
+  .tracker-fold > & {
+    &::after {
+      inset-block: calc(
+          -1 *
+            clamp(
+              0px,
+              calc(var(--hit-floor) - 100% - var(--run-row-gap)),
+              calc(var(--stack-in) + var(--stack-gap))
+            )
+        )
+        calc(-1 * clamp(0px, calc(var(--hit-floor) - 100%), var(--run-row-gap)));
+    }
+  }
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+      color: var(--c-text-primary);
+    }
+  }
+}
+
+/* From `HEADER_AT` (2) items the fold row heads the box, one line: a chevron, the mark and the
+   count. */
+.tracker-toggle {
+  display: flex;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  gap: var(--sp-2);
+}
+
+/* Beside the batch button the toggle's hover is the button's height on every pointer and width, so the
+   fold row's two targets read as one line. */
+.tracker-fold:has(> .run-bar-all:not([hidden])) > .tracker-toggle {
+  min-block-size: var(--btn-h);
+}
+
+.tracker-chev {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--c-text-control);
+}
+
+/* The chevron is wider than a row's status square; the margins pull its centre onto the square's
+   column and give the width back on the other side, so the mark and count do not move. */
+.tracker-chev > .disclosure-chevron {
+  margin-inline: calc((var(--dot-size) - var(--chev-size)) / 2)
+    calc((var(--chev-size) - var(--dot-size)) / 2);
+}
+
+:is(.tracker-toggle, .jobs-tracker-open)[aria-expanded="true"] .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+.tracker-count {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-text-primary);
+}
+
+/* A phone, or touch: two lines in a row, never under the hit floor's 44px. Line one is
+   the title and the clock, line two the state, the progress and the credits, each in
+   shared columns; the bar is a band along the row's bottom edge. */
+@container run-dock (width < 30rem) or style(--run-stack: 1) {
+  .run-bar {
+    grid-template-columns:
+      [glyph] auto [title state] auto [progress] minmax(0, 1fr)
+      [clock] auto [end];
+    column-gap: var(--sp-1);
+  }
+
+  /* With no fold row the first title is the box's first ink, so it gets the air the last bar has. */
+  .tracker-fold[hidden] + .run-bar > li:first-child {
+    --row-top: calc(var(--run-air) - 1.5px);
+  }
+
+  .run-bar-open {
+    /* Line two is as tall as an alert's line (`.ev-alert-text`, 31-exec-view.css), so an alert
+       row is as tall as a progress row. */
+    grid-template-rows: auto calc(var(--fs-sm) * 1.35);
+    padding-block: var(--row-top, var(--sp-1)) calc(var(--run-air) + 3px);
+
+    & > .run-bar-glyph {
+      grid-row: 1 / span 2;
+    }
+
+    & .ev-sum-label {
+      grid-column: title / clock;
+      grid-row: 1;
+    }
+
+    & .ev-sum-clock {
+      grid-row: 1;
+    }
+
+    & .ev-sum-state {
+      grid-column: state;
+      grid-row: 2;
+      font-size: var(--fs-xs);
+    }
+
+    & .ev-sum-progress {
+      grid-row: 2;
+      font-size: var(--fs-xs);
+    }
+
+    & .ev-sum-credits {
+      grid-column: clock;
+      grid-row: 2;
+      font-size: var(--fs-xs);
+    }
+
+    & .ev-mini {
+      position: absolute;
+      inset-inline: var(--sp-3);
+      inset-block-end: var(--run-air);
+      block-size: 3px;
+      gap: 1px;
+    }
+
+    & .ev-mini-seg {
+      border-radius: 1px;
+    }
+
+    /* An alert takes the second line's progress column, the row stays two lines tall. */
+    &[data-alert] .ev-alert-line {
+      grid-column: progress / end;
+      grid-row: 2;
+    }
+
+    &[data-alert]:has(.ev-sum-credits) .ev-alert-line {
+      grid-column: progress / clock;
+    }
+  }
+
+  /* Alone on its line (no batch button beside it), painted at 2 * air plus the ink, not at the hit floor: the ::after reaches up into the box's
+     padding, border and the stack gap, stopping short of the stack member above, and down over
+     the row gap; the first row stacks above it. The box keeps what the floor needs past those
+     two reaches. */
+  .tracker-toggle {
+    min-block-size: var(--run-fold-h);
+    padding-block: calc(var(--run-air) - 1.5px) calc(var(--run-air) - 0.5px);
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      inset-block: calc(
+          -1 *
+            clamp(
+              0px,
+              calc(var(--hit-floor) - 100% - var(--run-row-gap)),
+              calc(var(--stack-in) + var(--stack-gap))
+            )
+        )
+        calc(-1 * clamp(0px, calc(var(--hit-floor) - 100%), var(--run-row-gap)));
+    }
+  }
+}

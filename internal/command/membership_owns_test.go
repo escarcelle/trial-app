@@ -1,0 +1,46 @@
+package command
+
+// No server code reads TabSubject.Owns: it is a client contract whose two readers fail in opposite
+// directions on a false.
+
+import (
+	"testing"
+
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+func TestCreateChatAndOpen_OpensAnOwnedTab(t *testing.T) {
+	store := newChats(t)
+	mem, _, _ := newTabbedMembership(t, store)
+
+	opened := createChat(t, mem, "op-owns")
+
+	if !opened.Subject.Owns {
+		t.Errorf("the created tab's Owns = false, want true: a chat tab owns the chat it shows")
+	}
+}
+
+// A tangent's tab nests under its parent's, which reads as "the parent owns it". Nesting is
+// a LAYOUT fact; a fork has its own session and bridge, so its tab is the only surface that
+// owns them.
+func TestCreateChatAndOpen_ATangentsSubTabIsOwnedToo(t *testing.T) {
+	store := newChats(t)
+	mem, _, _ := newTabbedMembership(t, store)
+
+	parent := createChat(t, mem, "op-parent")
+	tangent, err := mem.CreateChatAndOpen(t.Context(), &ChatCreate{
+		OpID:       "op-tangent",
+		Init:       func(c *marotte.Chat) { c.Name = marotte.DefaultChatName },
+		ParentChat: marotte.ChatID(parent.Chat.ID),
+	})
+	if err != nil {
+		t.Fatalf("CreateChatAndOpen(parent %q) = %v, want it to succeed", parent.Chat.ID, err)
+	}
+
+	if tangent.Subject.Parent != parent.Subject.ID {
+		t.Fatalf("the tangent's Parent = %q, want the parent's tab %q", tangent.Subject.Parent, parent.Subject.ID)
+	}
+	if !tangent.Subject.Owns {
+		t.Errorf("a sub-tab's Owns = false, want true: nesting is layout, not authority")
+	}
+}
