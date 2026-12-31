@@ -23,7 +23,7 @@ jobs:
       contents: write
       id-token: write
       packages: write
-    uses: escarcelle/ci/.github/workflows/publish.yaml@e156e7969b1d0d50e0bfedea23c918267fa4bf58 # v1.0.0-dev.39
+    uses: escarcelle/ci/.github/workflows/publish.yaml@9d204ea48cf0021f1ecc37cd12e9dc6edf5ece0b # trial
     with:
       start: ${{ inputs.start }}
       rebuild: ${{ inputs.rebuild || false }}

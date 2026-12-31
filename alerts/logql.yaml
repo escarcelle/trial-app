@@ -1,12 +1,289 @@
-# For Loki's ruler. The threshold is a starting point.
+# Loki ruler (LogQL) alert rules for docker-nut-upsd. Ship the container's logs
+# to Loki and load this file into Loki's ruler. It holds two groups by role:
+# load nut-upsd-events always, and load nut-upsd-state only if you do not load
+# alerts/promql.yaml, which holds the same state alerts under the same names
+# plus NutUpsdDown, which has no log rule here. The rules match the event=<TYPE>
+# line upsmon's NOTIFYCMD logs, the image's own level=error records and two raw
+# upsmon lines. Every event the generated upsmon.conf routes to NOTIFYCMD has a
+# rule below except COMMBAD, COMMOK and OTHER. Thresholds, for: windows and
+# severity labels are starting points. Adjust the container selector to the
+# label your log collector sets.
 groups:
-  - name: trial-app
+  # Role: always load, alone or beside alerts/promql.yaml, which has no rule
+  # for these events.
+  - name: nut-upsd-events
+    # Evaluate every 10s instead of the ruler's 1m default, so a forced
+    # shutdown alerts within seconds of its line.
+    interval: 10s
     rules:
-      - alert: TrialAppFailed
-        expr: sum by (container) (count_over_time({container="trial-app"} |= "level=ERROR" [5m])) > 0
+      - alert: NutUpsdForcedShutdown
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"} | logfmt | event=~"FSD|SHUTDOWN" [5m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "UPS forced-shutdown initiated ({{ $labels.container }})"
+          description: >
+            The UPS shutdown sequence has started. With
+            SHUTDOWN_ON_BATTERY_CRITICAL=true, the container tries to power off
+            the host. With the default false, the container exits and restart:
+            unless-stopped brings it back, so this fires about once per
+            container life until mains returns.
+      # upsmon's raw line has no logfmt fields. The filter is anchored at the
+      # end, so the phrase inside another record's quoted detail cannot match.
+      # It is open at the start, because DEBUG_MIN prefixes an elapsed time.
+      - alert: NutUpsdHostSyncExpired
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"}
+            |~ `Host sync timer expired, forcing shutdown$` [15m]
+          )) > 0
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: trial-app reported an error
-          description: "{{ $labels.container }} wrote an ERROR line in the last five minutes."
+          summary: "UPS shutdown coordination timed out ({{ $labels.container }})"
+          description: >
+            A secondary was still logged in when HOSTSYNC ran out, so this
+            primary stopped waiting and went ahead with its own shutdown. The
+            secondary missed its coordinated shutdown deadline and its host is
+            at risk. Check the secondary.
+      - alert: NutUpsdNotifyExecFailed
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"}
+            |= `execvp(` |= `failed`
+            != `msg="UPS event"` [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "nut-upsd could not exec its NOTIFYCMD ({{ $labels.container }})"
+          description: >
+            upsmon could not exec the NOTIFYCMD set in your mounted
+            upsmon.conf.user, so every event= alert in this file is blind. Fix
+            the NOTIFYCMD path or permissions. It fires on each failed exec and
+            does not track the fault.
+      # No sum by (container) here, because the annotation reads stale_secs and
+      # restarts off the matched series. Two repairs with the same values in
+      # one window are one series and alert once.
+      - alert: NutUpsdCommsRepaired
+        expr: |
+          count_over_time({container="nut-upsd"} | logfmt | msg="comms watchdog UPS comms recovered" [6h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS communication recovered after watchdog repair ({{ $labels.container }})"
+          description: >
+            The watchdog restarted the UPS driver after communication went
+            stale, and communication came back. The record reports
+            stale_secs={{ $labels.stale_secs }} and
+            restarts={{ $labels.restarts }}. This catches a repair that ends
+            before NOCOMMWARNTIME reports an outage. Check the UPS connection.
+      - alert: NutUpsdPowerOffFailed
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"} | logfmt | msg=~"D-Bus poweroff failed after.*" [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "UPS host poweroff was not confirmed ({{ $labels.container }})"
+          description: >
+            The host poweroff in a forced shutdown failed or went unconfirmed.
+            Assume every load on this UPS lost power without a clean shutdown.
+            Read the detail field. The restart policy re-enters monitoring, so
+            this fires about once per container life.
+      # The rule collects the image's errors by level instead of listing them.
+      # It is anchored at line start, so level=error inside another record's
+      # detail cannot match. The exclusion drops nut-notify.sh's event lines.
+      - alert: NutUpsdContainerError
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"}
+            |~ `^level=error `
+            != `msg="UPS event"` [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "nut-upsd logged an error ({{ $labels.container }})"
+          description: >
+            The container logged its own level=error line, such as a refused
+            setting, a failed daemon or a boot refusal. An abort exits the
+            container, and each restart repeats the line while the UPS goes
+            unmonitored. Read the line.
+  # Role: the alternative to alerts/promql.yaml, under the same alert names.
+  # Load this group only if you do not load that file, or each UPS state alert
+  # fires twice.
+  - name: nut-upsd-state
+    # Evaluate every 10s instead of the ruler's 1m default. With
+    # NutUpsdOnBattery's for: 10s, a mains flicker stays silent and a real
+    # outage fires in about 10 to 20 seconds. The interval applies to every
+    # rule in the group.
+    interval: 10s
+    rules:
+      # A pair like the flag rules below: ONBATT maps to 1, and ONLINE and the
+      # image's "starting upsmon" line map to 0. upsmon logs ONBATT once per
+      # outage, and after a start it reports a running outage on its first
+      # poll, so the alert holds from ONBATT until ONLINE, across a restart,
+      # for up to the 6h range. by (container) keeps both events in one series.
+      - alert: NutUpsdOnBattery
+        expr: |
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event=~"ONBATT|ONLINE" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "ONBATT" }}1{{ else }}0{{ end }}`
+            | unwrap raised [6h]
+          ) by (container) == 1
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS is on battery after mains power loss ({{ $labels.container }})"
+          description: >
+            The latest mains event was ONBATT, so the UPS lost mains power and
+            carries the load on battery. The alert holds until ONLINE. Check
+            mains power now. NutUpsdLowBattery follows if the battery runs low.
+      - alert: NutUpsdLowBattery
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"} | logfmt | event="LOWBATT" [5m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "UPS reports low battery ({{ $labels.container }})"
+          description: >
+            nut-upsd logged a LOWBATT event, so the UPS raised its low-battery
+            flag. Check mains power now. On battery, this starts the shutdown
+            sequence. On line power, the UPS probably misreports it, so check
+            LOWBATT_PERCENT or ignorelb.
+      - alert: NutUpsdCommsLost
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"} | logfmt | event="NOCOMM" [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS communication lost ({{ $labels.container }})"
+          description: >
+            upsmon could not reach the UPS for at least NOCOMMWARNTIME seconds
+            (default 300) and repeats NOCOMM while comms stay down. UPS state
+            is unknown until communication returns. Check the UPS connection.
+      # Each flag is a pair, like NutUpsdOnBattery: the raise maps to 1 and
+      # its NOT clear to 0. The image's "starting upsmon" line maps to 0 too,
+      # because upsmon starts with every flag clear and reports a flag that
+      # still holds on its first poll, so a clear missed while the container
+      # was down cannot hold the alert. ALARM is raised once per change and
+      # never repeated, so the 7d range is how long it holds without a clear
+      # or a restart. REPLBATT has no clear and repeats every RBWARNTIME, so
+      # its 25h range stays above twice the default.
+      - alert: NutUpsdHardwareFault
+        expr: |
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event=~"ALARM|NOTALARM" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "ALARM" }}1{{ else }}0{{ end }}`
+            | unwrap raised [7d]
+          ) by (container) == 1
+          or
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event="REPLBATT" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "REPLBATT" }}1{{ else }}0{{ end }}`
+            | unwrap raised [25h]
+          ) by (container) == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS reports a hardware fault ({{ $labels.container }})"
+          description: >
+            The UPS reports a hardware fault, named in the detail field. The
+            alert holds until NOTALARM, or while REPLBATT repeats every
+            RBWARNTIME seconds (default 43200). With ALARMCRITICAL 1,
+            upstream's default, losing comms during ALARM forces a shutdown.
+            Plan service.
+      # One pair per flag, so one flag's clear leaves another flag held.
+      - alert: NutUpsdProtectionDegraded
+        expr: |
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event=~"BYPASS|NOTBYPASS" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "BYPASS" }}1{{ else }}0{{ end }}`
+            | unwrap raised [7d]
+          ) by (container) == 1
+          or
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event=~"OVER|NOTOVER" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "OVER" }}1{{ else }}0{{ end }}`
+            | unwrap raised [7d]
+          ) by (container) == 1
+          or
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event=~"CAL|NOTCAL" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "CAL" }}1{{ else }}0{{ end }}`
+            | unwrap raised [7d]
+          ) by (container) == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS protection is degraded ({{ $labels.container }})"
+          description: >
+            CAL is calibration, BYPASS an unprotected load, OVER an overload,
+            each held until its clear. Losing comms during CAL or BYPASS
+            forces a shutdown. OVER is critical only when OVERDURATION is
+            configured, and the generated upsmon.conf does not set it.
+      # NOPARENT has no clear, and upsmon repeats it every 120 seconds while
+      # the parent stays dead, so a count over 15 minutes holds it.
+      - alert: NutUpsdProtectionUnavailable
+        expr: |
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | event=~"OFF|NOTOFF" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .event "OFF" }}1{{ else }}0{{ end }}`
+            | unwrap raised [7d]
+          ) by (container) == 1
+          or
+          sum by (container) (count_over_time(
+            {container="nut-upsd"} | logfmt | event="NOPARENT" [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS protection became unavailable ({{ $labels.container }})"
+          description: >
+            NOPARENT means upsmon's parent died, so a forced shutdown cannot
+            power off the host; restart the container. OFF, held until
+            NOTOFF, means the UPS is off or asleep. With OFFDURATION 30,
+            upstream's default, OFF for 30 seconds forces a shutdown.
+      - alert: NutUpsdPowerOffPathBroken
+        expr: |
+          sum by (container) (count_over_time(
+            {container="nut-upsd"} | logfmt | msg=~"D-Bus poweroff path unreachable.*" [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS host-poweroff path broken ({{ $labels.container }})"
+          description: >
+            The D-Bus probe, run every DBUS_PROBE_INTERVAL seconds
+            (default 300), got no logind answer that permits a non-interactive
+            poweroff. A forced shutdown would leave the host running. The
+            detail field points at the bus socket or the host polkit policy.
