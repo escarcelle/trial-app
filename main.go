@@ -23,7 +23,7 @@ func main() {
 		err = health("http://" + address + "/health")
 	} else {
 		s := &http.Server{Addr: ":8080", Handler: http.HandlerFunc(greet), ReadHeaderTimeout: 5 * time.Second}
-		log.Print("version ", version, ", listening on ", s.Addr)
+		log.Print("listening on ", s.Addr)
 		err = s.ListenAndServe()
 	}
 	if err != nil {
