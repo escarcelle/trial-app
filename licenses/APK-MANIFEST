@@ -11,6 +11,6 @@ libcrypto3
 libssl3
 musl
 musl-utils
-scanelf
 ssl_client
 zlib
+made-up-package
