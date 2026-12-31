@@ -1,43 +1,29 @@
-# How docker-radvd works
+# How docker-keepalived works
 
-This page explains what the image adds to radvd, how a reload works and what the healthcheck means. It is for operators who want to predict its behavior and for contributors.
+This page explains what the image runs and what its healthcheck and exit codes mean. It is for operators who want to know why the container is healthy, unhealthy or stopped.
 
-## The design
+## Design
 
-- radvd is the container's own process. No script watches it, so every line in `docker logs` is radvd's own, but for what a refused `radvd-reload` says.
-- You supply `radvd.conf` through one read-only mount of `/etc/radvd`. The image writes no configuration and brings no prefixes. Its one variable, `RADVD_DEBUG_LEVEL`, sets how much radvd logs.
-- radvd is compiled from the pinned upstream release tarball, not taken from the Alpine package index, so the shipped version changes only through a pull request.
-- The image adds one command, `radvd-reload`.
+- The image is generic and runs keepalived only. It bakes in no track scripts, so it works for any VRRP topology without inheriting someone else's check logic.
+- All configuration arrives through one read-only mount of `/etc/keepalived`, and the published example adds no writable bind mount.
+- The image has no init or supervisor process. `keepalived --dont-fork` runs as PID 1, so the stop signal from `docker stop` reaches it at once, and a fatal exit ends the container with keepalived's own exit status.
 
-radvd starts with `--username=radvd`. It opens its raw socket as root, then goes on as the unprivileged `radvd` user. A small root helper of radvd's own stays beside it. `ps` inside the container shows both.
+## What the image runs
 
-## Reloading
+The entrypoint is `keepalived --dont-fork --log-console --log-detail`, so every VRRP state change, track-script result and config warning goes to `docker logs keepalived`. keepalived is compiled from a pinned official source release with two patches applied, described in [Security](hardening.md#the-keepalived-patches). The image also ships keepalived's `genhash` digest helper, which you use to fill in an `HTTP_GET` checker's digest.
 
-radvd reads its configuration again when it receives `SIGHUP`. It keeps running and sends no final advertisement, so your devices keep their default route and their addresses. But radvd ends when the new file is broken, or when the `radvd` user may not read it.
+## Healthcheck and exit codes
 
-`docker exec radvd radvd-reload` therefore checks the file first, with radvd's own `--configtest` and as the `radvd` user, and only then sends the signal. [radvd's own systemd service](https://github.com/radvd-project/radvd/blob/master/radvd.service.in) does the same. The command prints what radvd says about the file. When it refuses, it exits with 1, and what it printed also goes into the container's log, when root runs it as here. It refuses:
+The built-in healthcheck runs `pgrep -P 1 -f '(^|/)keepalived([[:space:]]|$)'` every 30 seconds, with a 5-second timeout, 3 retries and a 15-second start period. It passes while PID 1 has a keepalived child process, the VRRP process or the LVS checker. The parent alone does not count, and neither does a `genhash` run, which is the same executable but not a child of the daemon. The probe matches the child's command line, so a `vrrp_process_name` or `checker_process_name` rename still passes.
 
-- a file with an error in it
-- a file that is missing, or that the `radvd` user may not read
-- a file that others may write to, because the next start of radvd would refuse it
+`healthy` means the daemon is up and running the configuration it was given, which is what `depends_on: condition: service_healthy` waits for. `unhealthy` means the daemon is up and no subsystem in its configuration produced a child. That is a config that parsed but gave keepalived nothing to run, such as an empty file or `global_defs` alone, which logs `keepalived has no configuration to run`. It is also a child that keeps dying within its first minute and sits in the parent's growing respawn delay.
 
-The check covers the file as it is at that moment, so do not change it again until the command has ended. Some faults show only when radvd uses it: an interface that is missing, down or without a link-local address, or a value out of bounds, such as a `MinRtrAdvInterval` of more than 3/4 of `MaxRtrAdvInterval`. What happens then depends on `IgnoreIfMissing`. With `off`, radvd ends and the restart policy starts it again. With `on`, radvd's default, radvd keeps running, and that interface sends nothing. Either way radvd logs the reason, such as `MinRtrAdvInterval for eth0 (200.00) must be at least 3.00 but no more than 3/4 of MaxRtrAdvInterval (180.00)`. So look at `docker logs radvd` after a reload. The `RadvdConfigError` rule in [Monitoring](monitoring.md#alerting) matches these lines.
+A config keepalived cannot start on reaches neither state, because keepalived is PID 1 and its exit ends the container. `docker ps -a` shows the exit status and the restart count:
 
-### When to restart
+| Cause | Exit status | Log |
+| --- | --- | --- |
+| No `keepalived.conf` in the mount | 6 | Only the start and stop lines, no error |
+| A `keepalived.conf` that is unreadable, not a regular file, or executable | 6 | The configuration error |
+| A config the VRRP child rejects, such as one naming an interface the container does not have | 2 | `exited with permanent error CONFIG` |
 
-`docker restart radvd` starts from the beginning and without the check, so a broken file puts the container into a restart loop. Use it in two cases:
-
-- Only root may read your `radvd.conf`. radvd reads the file as root when it starts, and as the `radvd` user when it reloads.
-- You want your devices to forget something you removed. After a reload they keep a removed route, DNS server, search domain or prefix until its lifetime ends. When radvd stops, it withdraws what it has advertised, a prefix only with `DeprecatePrefix on`. So remove the lines from the file and restart, without a reload in between. For a prefix, first reload with `DeprecatePrefix on` in it.
-
-Do not reload with `docker kill -s HUP radvd`. It skips the check. In a container without a `stop_signal`, as in the example, Docker also stops applying the restart policy until the next `docker start` or `docker restart`.
-
-## Stopping
-
-`docker stop` lets radvd send a final advertisement on each interface it advertises on, with a router lifetime of 0, and radvd exits with 0. Your devices then drop their default route through this host at once. `RemoveAdvOnExit off` in `radvd.conf` turns that advertisement off. The line `Exiting, privsep_read_loop had readn return 0 bytes` comes from radvd's root helper at a stop and is normal.
-
-## Healthcheck and exit
-
-The healthcheck runs `pidof radvd` every 30 seconds, with a 5 second timeout, 3 retries and a 15 second start period. When radvd ends, the container stops with it, so your `restart` policy handles a crash. Docker's health status notifies nobody on its own.
-
-Neither of the two sees a radvd that runs but sends nothing. On an HA BACKUP node that is intended. With IPv6 forwarding off on the host, radvd also runs and reports healthy, and an advertisement with a non-zero `AdvDefaultLifetime` still names this node as a default router while the kernel forwards nothing. `rdisc6` shows the advertisement, but only the host's sysctl shows whether the advertised route works. [Monitoring](monitoring.md#checking-advertisements-continuously) shows how to watch for a silent radvd continuously.
+The probe does not report a stuck VRRP instance. A child that dies after running for at least a minute is respawned at once and passes the probe. Watch the log and the alert rules for both, as [Monitoring and alerts](monitoring.md) describes. Docker's health status notifies nobody on its own. [Knowing the app is alive](monitoring.md#knowing-the-app-is-alive) lists what does.

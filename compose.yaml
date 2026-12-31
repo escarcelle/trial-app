@@ -1,16 +1,17 @@
-# Example compose for docker-radvd. See docs/configuration.md and docs/hardening.md for all configuration options and hardening.
+# Example compose for docker-keepalived. See the README for all configuration options and hardening.
 services:
-  radvd:
-    image: ghcr.io/cplieger/docker-radvd:v4
-    container_name: radvd
+  keepalived:
+    image: ghcr.io/cplieger/docker-keepalived:v2
+    container_name: keepalived
     restart: unless-stopped
 
-    # Advertisements go out on a real LAN interface, so radvd needs host networking.
-    # If this host is the default router, set net.ipv6.conf.all.forwarding=1 on the host first.
+    # VRRP sends multicast adverts on your LAN, so it needs host networking and these two capabilities.
     network_mode: host
     cap_add:
-      - NET_RAW  # required for the raw ICMPv6 socket radvd sends advertisements on
+      - NET_ADMIN
+      - NET_RAW
 
-    # Put your radvd.conf in ./radvd before the first start, or radvd exits.
+    # Put keepalived.conf in ./keepalived and your scripts in ./keepalived/scripts before the first start.
+    # Give the folder to root and let only root write to it, or keepalived disables your scripts.
     volumes:
-      - "./radvd:/etc/radvd:ro"
+      - "./keepalived:/etc/keepalived:ro"

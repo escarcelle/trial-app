@@ -1,80 +1,97 @@
 # check=error=true
 
-# renovate: datasource=github-tags depName=radvd-project/radvd
-ARG RADVD_VERSION=v2.21
-# github-tags exposes the git sha, not the tarball hash, hence the repin marker.
-# repin: dep=radvd-project/radvd url=https://github.com/radvd-project/radvd/releases/download/{version}/radvd-{version_nov}.tar.gz
-ARG RADVD_SHA256=09e5cf7712397463fd35ebca71f3c05f7d31cff9246513f12d03a359c40b089c
+# renovate: datasource=github-tags depName=acassen/keepalived
+ARG KEEPALIVED_VERSION=v2.4.3
+# repin: dep=acassen/keepalived url=https://www.keepalived.org/software/keepalived-{version_nov}.tar.gz
+ARG KEEPALIVED_SHA256=a0faef8e401c143487b131b526df7541c1e33d9b8814642fa9dfe8bb250a9632
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS builder
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
-RUN apk add --no-cache bison build-base curl flex linux-headers pkgconf
+RUN apk add --no-cache \
+        build-base \
+        curl \
+        libmnl-dev \
+        libnftnl-dev \
+        libnl3-dev \
+        linux-headers \
+        openssl-dev \
+        patch \
+        pkgconf
 
-ARG RADVD_VERSION
-ARG RADVD_SHA256
-WORKDIR /build/radvd
-# Fetch the release ASSET, not the auto-generated tag archive: only the asset's bytes are stable enough to SHA-pin.
-# The CycloneDX fragment is emitted from this same RUN so the URL is spelled once — the bytes fetched, the digest
-# verified and the published download_url cannot drift apart. CPE: the NVD dictionary carries exactly one
-# vendor:product for radvd, radvd.litech:radvd; the sometimes-guessed litech:router_advertisement_daemon has no entry.
-# --with-pidfile spells upstream's own default path resolved (Alpine's /var/run is a symlink to /run), so the
-# file lands in a directory every Alpine image ships. `make gram.h` first works around a parallel-build race.
-RUN url="https://github.com/radvd-project/radvd/releases/download/${RADVD_VERSION}/radvd-${RADVD_VERSION#v}.tar.gz" \
+ARG KEEPALIVED_VERSION
+ARG KEEPALIVED_SHA256
+
+WORKDIR /build/keepalived
+COPY patches/ /build/patches/
+# --fuzz=0 so a release that moves the patched code fails the build instead of
+# applying a hunk somewhere else. --enable-nftables, --disable-bfd and
+# --disable-iptables are explicit on purpose: missing nftables headers must fail
+# configure, and BFD and iptables must stay off across an automerged version bump.
+RUN url="https://www.keepalived.org/software/keepalived-${KEEPALIVED_VERSION#v}.tar.gz" \
     && tarball="${url##*/}" \
     && curl -fsSL --connect-timeout 10 --max-time 120 --retry 7 --retry-max-time 150 --retry-all-errors -o "$tarball" "$url" \
-    && echo "${RADVD_SHA256}  ${tarball}" | sha256sum -c - \
+    && echo "${KEEPALIVED_SHA256}  ${tarball}" | sha256sum -c - \
     && tar xzf "$tarball" --strip-components=1 --no-same-owner \
     && rm "$tarball" \
+    && for p in /build/patches/*.patch; do \
+        patch -p1 --fuzz=0 -i "$p" || exit 1; \
+        patch_list="${patch_list:+$patch_list,}${p##*/}"; \
+    done \
     && ./configure \
         --prefix=/usr \
-        --with-pidfile=/run/radvd.pid \
-    && make gram.h \
+        --sysconfdir=/etc \
+        --enable-json \
+        --enable-nftables \
+        --disable-bfd \
+        --disable-iptables \
+        --disable-systemd \
     && make -j"$(nproc)" \
-    && strip radvd radvdump \
-    && install -D -m 755 radvd /out/usr/sbin/radvd \
-    && install -D -m 755 radvdump /out/usr/sbin/radvdump \
-    && install -D -m 644 COPYRIGHT /out/usr/share/licenses/radvd/COPYRIGHT \
-    # Syft inventories the final image from Alpine's APK database only, so this
-    # source-built payload is invisible to the signed release SBOM without it.
-    && cat > /out/radvd.cdx.json <<EOF
+    && install -D -m 755 bin/keepalived /out/usr/sbin/keepalived \
+    && install -D -m 644 COPYING /out/usr/share/licenses/keepalived/COPYING \
+    # Syft identifies no source-built keepalived; the release pipeline finds
+    # this fragment by its .cdx.json suffix.
+    && cat > /out/keepalived.cdx.json <<EOF
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
   "components": [
     {
-      "bom-ref": "pkg:generic/radvd@${RADVD_VERSION#v}",
+      "bom-ref": "pkg:generic/keepalived@${KEEPALIVED_VERSION#v}",
       "type": "application",
-      "name": "radvd",
-      "version": "${RADVD_VERSION#v}",
-      "purl": "pkg:generic/radvd@${RADVD_VERSION#v}?download_url=${url}&checksum=sha256:${RADVD_SHA256}",
-      "cpe": "cpe:2.3:a:radvd.litech:radvd:${RADVD_VERSION#v}:*:*:*:*:*:*:*"
+      "name": "keepalived",
+      "version": "${KEEPALIVED_VERSION#v}",
+      "purl": "pkg:generic/keepalived@${KEEPALIVED_VERSION#v}?download_url=${url}&checksum=sha256:${KEEPALIVED_SHA256}&patch=${patch_list}",
+      "cpe": "cpe:2.3:a:keepalived:keepalived:${KEEPALIVED_VERSION#v}:*:*:*:*:*:*:*"
     }
   ]
 }
 EOF
 
-# No --chmod: BuildKit applies it to the destination DIRECTORY it creates as well as to
-# the files, so --chmod=644 shipped /usr/share/licenses/trial-app/ as drw-r--r-- and
-# only root could traverse it. Both files are already 0644 in git.
 COPY LICENSE NOTICE /out/usr/share/licenses/trial-app/
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base
 
+# The `echo` is load-bearing: BuildKit keys a RUN on the args it CONSUMES, so a
+# merely-declared PKG_REFRESH would not bust this layer's cache.
 ARG PKG_REFRESH=static
-# The `echo` is load-bearing: BuildKit keys a RUN on the args it CONSUMES, so dropping it
-# leaves the upgrade on a cached layer and the image ships stale packages, silently.
 RUN echo "OS package refresh: ${PKG_REFRESH}" \
     && apk upgrade --no-cache \
-    && addgroup -S radvd \
-    && adduser -S -D -H -G radvd radvd
+    && apk add --no-cache \
+        libcrypto3 \
+        libmnl \
+        libnftnl \
+        libnl3 \
+        libssl3 \
+        nftables
 
-COPY --from=builder /out/usr/sbin/ /usr/sbin/
-COPY --from=builder /out/radvd.cdx.json /usr/share/sbom/radvd.cdx.json
+COPY --from=builder /out/usr/sbin/keepalived /usr/sbin/keepalived
+COPY --from=builder /out/keepalived.cdx.json /usr/share/sbom/keepalived.cdx.json
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
-COPY --chmod=755 radvd-reload.sh /usr/local/bin/radvd-reload
+# keepalived runs in genhash mode when it is invoked as genhash (argv[0]).
+RUN ln -s ../sbin/keepalived /usr/bin/genhash
 
 # Reads a copy of base's package database, so the tools installed here are never
 # counted as image packages.
@@ -88,31 +105,28 @@ ADD https://github.com/escarcelle/ci.git#e156e7969b1d0d50e0bfedea23c918267fa4bf5
 RUN sh /ci/collect-licenses.sh --apk /image
 
 FROM base AS test
-ARG RADVD_VERSION
-COPY tests/smoke.sh tests/radvd.conf tests/radvd.bad.conf /tmp/tests/
-# tests/smoke.sh matches radvd's malformed-config rejection against the
-# RadvdConfigError pattern in alerts/logql.yaml, so that fatal path keeps matching
-# the published rule.
-COPY alerts/logql.yaml /tmp/alerts/logql.yaml
-COPY tests/shell /tmp/tests/shell
-# The suite's userland is the point: run.sh needs bash (installed here and discarded
-# with this stage) while awk, sed, grep and tr are the image's BusyBox applets — a
-# host-only run can be green while BusyBox fails.
-# ${RADVD_VERSION:?} fails the build if the ARG wiring breaks, so the in-image version assertion cannot be silently skipped.
-RUN apk add --no-cache bash \
-    && RADVD_EXPECTED_VERSION="${RADVD_VERSION:?}" sh /tmp/tests/smoke.sh \
-    && bash /tmp/tests/shell/run.sh \
+ARG KEEPALIVED_VERSION
+ARG KEEPALIVED_SHA256
+RUN apk add --no-cache jq
+COPY tests/ /tmp/tests/
+COPY patches/ /tmp/patches/
+# The `:?` guards fail the build if either ARG's wiring ever breaks, so the
+# smoke test's exact version and checksum assertions can never be skipped
+# in-image.
+RUN KEEPALIVED_EXPECTED_VERSION="${KEEPALIVED_VERSION:?}" \
+    KEEPALIVED_EXPECTED_SHA256="${KEEPALIVED_SHA256:?}" \
+    sh /tmp/tests/smoke.sh \
     && touch /tests-passed
 
-# `final` must remain last: the CI gate builds the default target, and the marker
-# COPY is what forces the test stage to build and pass first.
+# Final stage, must stay last (the CI gate builds the default target); the
+# marker COPY is what forces the test stage to build and pass first.
 FROM base AS final
-LABEL org.opencontainers.image.licenses="Apache-2.0 AND BSD-4-Clause"
+LABEL org.opencontainers.image.licenses="Apache-2.0 AND GPL-2.0-or-later AND GPL-3.0-or-later"
 COPY --from=test /tests-passed /tests-passed
 COPY --from=apk-licenses /out/usr/share/licenses/ /usr/share/licenses/
 
+# Scoped to children of PID 1 by command line: the parent alone must not read as
+# healthy, and genhash (the same executable) must not count as a child.
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=15s \
-    CMD ["pidof", "radvd"]
-# The shell only fills in the variable and becomes radvd. Arguments of the container
-# follow, so `command:` takes more of radvd's options, and its --debug wins.
-ENTRYPOINT ["/bin/sh", "-c", "exec radvd --config=/etc/radvd/radvd.conf --nodaemon --logmethod=stderr --username=radvd --debug=\"${RADVD_DEBUG_LEVEL:-0}\" \"$@\"", "radvd"]
+    CMD ["pgrep", "-P", "1", "-f", "(^|/)keepalived([[:space:]]|$)"]
+ENTRYPOINT ["keepalived", "--dont-fork", "--log-console", "--log-detail"]

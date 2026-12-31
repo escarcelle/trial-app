@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# CI executes this opt-in runner.
+# CI executes this opt-in runner. The image runs no shell script of its own, so
+# the suite covers what only a reader of the docs would otherwise check: the
+# example rule docs/monitoring.md shows.
 set -u
 
 cd -- "$(dirname -- "$0")" || exit 1
 
 failed=0
 ran=0
-# Run each test in its own process so stubs, traps, and options cannot leak.
+# Each test runs in its own process so stubs, traps and options cannot leak.
 for t in ./*_test.sh; do
   if [ ! -f "$t" ]; then
     printf 'harness error: no *_test.sh found in %s\n' "$PWD" >&2
