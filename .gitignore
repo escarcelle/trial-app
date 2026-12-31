@@ -1,0 +1,15 @@
+# Local tooling artifacts
+**/.app-review/
+**/.judgement/
+**/.steering-maintenance/
+
+# Local env file for compose interpolation (keeps tokens out of git)
+.env
+*.env
+
+# Go workspace
+go.work
+go.work.sum
+
+# Local scratch
+.agents/
