@@ -1,0 +1,676 @@
+package indexer
+
+import (
+	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/jsonx"
+	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/tagfilter"
+)
+
+const (
+	// feedDirMode keeps an auto-created feed.json parent owner-only,
+	// mirroring the report-dir 0o700 rationale: the snapshot's GUIDs are
+	// private-tracker page URLs, so the directory stays unlistable by
+	// other users as defense in depth.
+	feedDirMode = 0o700
+	// feedFileMode keeps the persisted snapshot owner-only: feed.json is GUID-only - AB
+	// items carry no passkey-bearing download URL (see stripDownloadURLs) - but it
+	// stays owner-only as defense in depth for that invariant, and a legacy snapshot
+	// may still embed a passkey until the first rebuild scrubs it.
+	feedFileMode = 0o600
+	// maxFeedBytes bounds the persisted feed snapshot, enforced on write and read alike
+	// so a rebuild can never persist a snapshot the server's reload would then reject.
+	maxFeedBytes = 16 << 20
+	// maxPersistedFieldBytes caps each persisted feed item's string field (title,
+	// GUID/info/download URL, journal key).
+	maxPersistedFieldBytes = maxUpstreamFieldBytes
+	// maxPersistedCategories caps one persisted item's category list. The
+	// writer unions at most the three Torznab ids the feed uses (TV, Anime,
+	// Movies); anything larger is a hand-edited snapshot.
+	maxPersistedCategories = 8
+	// maxPersistedCursorBytes bounds the persisted harvest checkpoint (harvest_cursor).
+	maxPersistedCursorBytes = 64 << 10
+	// maxPublicationLogBytes bounds the publication log IN AGGREGATE - the
+	// log's twin of maxPersistedCursorBytes, and for the same reason.
+	maxPublicationLogBytes = 8 << 20
+	// maxSnapshotElements bounds every array element and object member of the file
+	// before it is decoded. The writer spends more than 8 bytes on each, so no file
+	// it wrote is refused.
+	maxSnapshotElements = maxFeedBytes / 8
+	// maxSnapshotFeedItems caps ONE persisted journal feed's item count, and
+	// maxSnapshotMapEntries / maxSnapshotMapEntriesTotal cap one persisted map and
+	// all of them together.
+	maxSnapshotFeedItems       = 50_000
+	maxSnapshotMapEntries      = 250_000
+	maxSnapshotMapEntriesTotal = 600_000
+	// reasonMalformed is loadPrevious's baseline reason for a structurally invalid
+	// previous snapshot (bad JSON, a missing fact, or an invalid publication log).
+	reasonMalformed = "malformed"
+	// reasonSchemaVersion is loadPrevious's baseline reason for a snapshot at a
+	// version this binary does not read. It is deliberately distinct from
+	// reasonMalformed: the file was not corrupt, and an operator reading the
+	// line needs to see a version skew rather than a fault.
+	reasonSchemaVersion = "schema-version"
+	// msgSnapshotMalformed is the one operator-facing malformed-rebaseline
+	// message loadPrevious's three Warn sites share (tests pin the exact text).
+	msgSnapshotMalformed = "previous feed snapshot malformed; re-baselining the feed journal"
+)
+
+// validPersistedItem reports whether one feed item respects the persisted-item
+// limits a render admits and a load checks: each scalar string field at most
+// maxPersistedFieldBytes, at most maxPersistedCategories categories, each
+// positive, and no negative Size, Seeders, Leechers or TvdbID.
+func validPersistedItem(it *journalItem) bool {
+	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
+		return false
+	}
+	for _, f := range []string{it.Title, it.GUID, it.InfoURL, it.DownloadURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
+		if len(f) > maxPersistedFieldBytes {
+			return false
+		}
+	}
+	if len(it.Categories) > maxPersistedCategories {
+		return false
+	}
+	for _, category := range it.Categories {
+		if category <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// pruneJournalFeed drops every item one persisted journal feed carries that
+// the shared decode gate refuses, returning the kept items and how many were
+// dropped (the count the reader WARNs per tracker feed, see snapshotScrub).
+func pruneJournalFeed(feed []journalItem) (kept []journalItem, dropped int) {
+	kept = feed[:0]
+	for i := range feed {
+		if !validPersistedItem(&feed[i]) || !validJournalRecord(&feed[i]) {
+			dropped++
+			continue
+		}
+		kept = append(kept, feed[i])
+	}
+	return kept, dropped
+}
+
+// validJournalRecord reports whether one item carries the two journal identity
+// fields the schema guarantees: a stable Key (the identity the
+// carry gates and the download-URL rebuilds match on) and a nonzero FirstSeen
+// (the age the bounded journal window prunes against).
+func validJournalRecord(it *journalItem) bool {
+	return it.Key != "" && !it.FirstSeen.IsZero()
+}
+
+// unmarshalSnapshot decodes persisted snapshot bytes under the entry caps and
+// gives every owned release the form the served feed relies on.
+func unmarshalSnapshot(data []byte) (snapshot, error) {
+	var snap snapshot
+	lim := jsonx.Limits{MaxBytes: maxFeedBytes, MaxElements: maxSnapshotElements}
+	if err := jsonx.Unmarshal(data, &snap, lim); err != nil {
+		return snapshot{}, err
+	}
+	if err := snap.withinCaps(); err != nil {
+		return snapshot{}, err
+	}
+	for _, releases := range snap.Owners {
+		for i := range releases {
+			r := &releases[i]
+			r.dropUnservableTwin()
+			r.Title = fitsRow(r.Title)
+			if r.SonarrTitle = fitsRow(r.SonarrTitle); r.SonarrTitle == "" {
+				r.clearTwinSet()
+			}
+		}
+	}
+	return snap, nil
+}
+
+// publicationLogEntriesWithinDecodeCap reports whether a publication log of
+// entries entries clears the per-map cardinality bound the DECODE side applies
+// (withinCaps), and is the half of persist's pre-flight that mirrors it. The two
+// must move together: the decode accepts a map of exactly maxSnapshotMapEntries and
+// refuses the entry after it, so a writer refusing AT the cap would freeze the
+// feed one entry before its own reader would - and tell the operator to
+// re-baseline a snapshot that would have loaded.
+func publicationLogEntriesWithinDecodeCap(entries int) bool {
+	return entries <= maxSnapshotMapEntries
+}
+
+// decodeSnapshot unmarshals persisted snapshot bytes and applies the gate BOTH
+// consumers share (the server's readSnapshot and the writer's loadPrevious): valid
+// JSON, a PRESENT and SUPPORTED schema version, and the two required facts - the
+// curation ownership map and the publication log (the writer always persists both, even
+// empty, so nil identifies a structurally invalid snapshot without rejecting a valid
+// empty feed).
+func decodeSnapshot(data []byte) (snap snapshot, scrub snapshotScrub, reason string, err error) {
+	snap, err = unmarshalSnapshot(data)
+	if err != nil {
+		return snapshot{}, snapshotScrub{}, "", err
+	}
+	if snap.Version == 0 {
+		// A document that does not IDENTIFY itself is corruption, not a version skew,
+		// and the two must not be conflated: `null`, `{}`, a truncated write and a
+		// retired pre-version file all land here.
+		return snapshot{}, snapshotScrub{}, "missing schema version", nil
+	}
+	if snap.Version != currentFeedVersion {
+		// A document that DOES identify itself is trusted about that much, so a foreign
+		// version RE-BASELINES rather than being refused.
+		return snapshot{Version: snap.Version}, snapshotScrub{}, "", nil
+	}
+	if snap.Owners == nil || snap.Published == nil {
+		return snapshot{}, snapshotScrub{}, "missing required curation ownership or publication log", nil
+	}
+	var nyaaDropped, abDropped int
+	snap.NyaaFeed, nyaaDropped = pruneJournalFeed(snap.NyaaFeed)
+	snap.ABFeed, abDropped = pruneJournalFeed(snap.ABFeed)
+	normalizeSnapshotItems(snap.NyaaFeed)
+	normalizeSnapshotItems(snap.ABFeed)
+	normalizeSnapshotPubDates(snap.NyaaFeed)
+	normalizeSnapshotPubDates(snap.ABFeed)
+	scrub = snapshotScrub{
+		blankedInfoURLs: map[string]int{
+			upstreamNyaa: sanitizeSnapshotInfoURLs(snap.NyaaFeed),
+			upstreamAB:   sanitizeSnapshotInfoURLs(snap.ABFeed),
+		},
+		droppedItems: map[string]int{
+			upstreamNyaa: nyaaDropped,
+			upstreamAB:   abDropped,
+		},
+	}
+	return snap, scrub, "", nil
+}
+
+// snapshotScrub carries decodeSnapshot's at-rest corrections keyed by TRACKER SCOPE
+// rather than summed.
+type snapshotScrub struct {
+	blankedInfoURLs map[string]int
+	droppedItems    map[string]int
+}
+
+// normalizeSnapshotPubDates restores the journal's PubDate-mirrors-FirstSeen
+// invariant (see journalItem) on every accepted item, for BOTH consumers: the
+// reader renders PubDate straight into the served <pubDate>, and the writer's
+// non-curated carry arm keeps a stored item verbatim, so a persisted PubDate
+// that diverged from FirstSeen (a hand-edited or legacy snapshot) would
+// otherwise be advertised to the arrs for the item's whole journal window - a
+// far-future value can hold a release behind a delay profile indefinitely and
+// mis-sorts a newest-first view.
+func normalizeSnapshotPubDates(feed []journalItem) {
+	for i := range feed {
+		feed[i].PubDate = feed[i].FirstSeen
+	}
+}
+
+// snapshot is the materialized feed a cycle produces and the server serves:
+// ONE store holding TWO FACTS (per-entry curation ownership and the
+// append-only publication log) plus the two materialized RSS journals and the
+// harvested-title cache. The search index is a PROJECTION of the ownership
+// fact, derived in memory on load rather than persisted. Each member names the
+// one rule every pass writes it by (buildSnapshot).
+type snapshot struct {
+	// Owners is FACT 1, the PRESENT: per-entry curation ownership, an AniList id
+	// (ownerKey) mapped to the set of releases that entry contributes. Every pass
+	// holds the whole catalogue, so it replaces the member as a whole.
+	Owners map[string][]ownedRelease `json:"owners"`
+	// Published is FACT 2, the PAST: the append-only publication log, recorded at the
+	// moment an item ENTERS a feed and never on refusal. No pass deletes from it
+	// (appendPublished).
+	Published map[string]bool `json:"published"`
+	// Titles is the harvested tracker title per journal key, never an app edit,
+	// carried in the form the loader vouched for. Older builds kept edited titles
+	// under "titles", an unknown key here, so those items are harvested again.
+	Titles map[string]string `json:"harvested_titles,omitempty"`
+	// HarvestCursor is the title harvest's persisted resumption state: the bare
+	// "<scope>:<alID>" rotation cursor (see decodeHarvestCursor), carried like Titles.
+	HarvestCursor string `json:"harvest_cursor,omitempty"`
+	// NyaaFeed and ABFeed are appended to, and an item leaves by the age of its own
+	// FirstSeen, never by its absence from a pass's input.
+	NyaaFeed []journalItem `json:"nyaa_feed"`
+	ABFeed   []journalItem `json:"ab_feed"`
+	// Version is the schema envelope (currentFeedVersion). Any other value re-baselines
+	// rather than being refused - see currentFeedVersion for why the key exists at all
+	// and why re-baseline is the right answer.
+	Version int `json:"version"`
+}
+
+// withinCaps refuses a snapshot over the item and entry caps. An owner counts as
+// one entry and so does each of its releases, which share the feeds' item cap too.
+func (s *snapshot) withinCaps() error {
+	releases := 0
+	for _, list := range s.Owners {
+		releases += len(list)
+	}
+	owned := len(s.Owners) + releases
+	if max(len(s.NyaaFeed), len(s.ABFeed)) > maxSnapshotFeedItems ||
+		releases+len(s.NyaaFeed)+len(s.ABFeed) > 2*maxSnapshotFeedItems {
+		return fmt.Errorf("snapshot: too many feed items or releases (max %d a feed, %d together)",
+			maxSnapshotFeedItems, 2*maxSnapshotFeedItems)
+	}
+	if n := max(owned, len(s.Published), len(s.Titles)); n > maxSnapshotMapEntries {
+		return fmt.Errorf("snapshot: too many entries (%d, max %d)", n, maxSnapshotMapEntries)
+	}
+	if n := owned + len(s.Published) + len(s.Titles); n > maxSnapshotMapEntriesTotal {
+		return fmt.Errorf("snapshot: entry budget exceeded (%d, max %d)", n, maxSnapshotMapEntriesTotal)
+	}
+	return nil
+}
+
+// supportedVersion reports whether a decoded snapshot is one this binary may
+// read. It is the ONE home of that test, so the writer's baseline decision and
+// the reader's serve-empty decision cannot disagree about which files are
+// readable.
+func (s *snapshot) supportedVersion() bool { return s.Version == currentFeedVersion }
+
+// FeedWriterConfig configures NewFeedWriter. Path is where the snapshot is persisted
+// (config.DefaultIndexerFeedPath in production).
+type FeedWriterConfig struct {
+	Path string
+	// Server is the Torznab feed server running in THIS process, when there is one (the
+	// daemon runs the compare loop and the feed together).
+	Server *Indexer
+	// TagFilter is the operator's filters.exclude_tags policy, asked about the
+	// feed surface. Its zero value - the default - excludes nothing, so a
+	// torrent SeaDex tags Broken is curated, journaled and served like any
+	// other.
+	TagFilter tagfilter.Filter
+	UpstreamConfig
+}
+
+// FeedWriter builds the feed snapshot from a SeaDex fetch, persists it
+// atomically, and hands it to the in-process feed server when one runs here. It
+// holds no SeaDex/animap clients of its own - the compare cycle owns the shared
+// fetch and hands the results to Rebuild - and no Prowlarr clients either: the
+// title harvest is its own component (harvester, see harvest.go), held here as a
+// single collaborator because Rebuild is where it runs.
+type FeedWriter struct {
+	log     *slog.Logger
+	now     func() time.Time
+	harvest *harvester
+	// cache is the in-process feed server's snapshot cache, or nil when no server runs
+	// in this process (the `poll` subcommand).
+	cache *snapshotCache
+	tags  tagfilter.Filter
+	// enablement is the operator's per-tracker input, held whole rather than flattened
+	// into derived booleans, mirroring Indexer.enablement: enabled(scope) is the
+	// package's one home for the scope-to-config dispatch (see
+	// UpstreamConfig.torznabURL), so the writer evaluates the same expression the
+	// server's gates do and a third tracker stays one case.
+	enablement UpstreamConfig
+	path       string
+}
+
+// NewFeedWriter returns a FeedWriter for cfg. client is the HTTP client the title
+// harvest queries Prowlarr with (nil disables harvesting - items then keep their
+// synthesized titles) and log may be nil (falls back to slog.Default).
+func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client) *FeedWriter {
+	if log == nil {
+		log = slog.Default()
+	}
+	w := &FeedWriter{
+		log:        log,
+		now:        time.Now,
+		tags:       cfg.TagFilter,
+		path:       cfg.Path,
+		enablement: cfg.enablementOnly(),
+	}
+	if cfg.Server != nil {
+		w.cache = cfg.Server.cache
+	}
+	// A closure over w, not a copy of w.now: tests replace w.now after construction.
+	w.harvest = newHarvester(log, func() time.Time { return w.now() },
+		wireUpstreams(client, log, cfg.UpstreamConfig))
+	return w
+}
+
+// Rebuild refreshes the persisted feed from the WHOLE SeaDex catalogue
+// (categorized and titled via info, the metadata the cycle builds over its
+// persisted state; the zero FeedInfo is valid and falls back to file-name
+// synthesis). kind says which loop iteration runs it; see run.
+func (w *FeedWriter) Rebuild(ctx context.Context, entries []seadex.Entry, info FeedInfo, kind Pass) error {
+	return w.run(ctx, entries, info, kind)
+}
+
+// persist atomically writes the snapshot and hands it to the in-process feed server.
+// The snapshot streams into the temp file in encoding/json's format (the encoder
+// flushes between values, so it never sits whole in memory), under the reader's size
+// bound: a snapshot the reload would reject must not replace the last-good file, or
+// the next restart starts with an empty feed.
+func (w *FeedWriter) persist(ctx context.Context, snap *snapshot) error {
+	stripDownloadURLs(snap.ABFeed)
+	stripDownloadURLs(snap.NyaaFeed)
+	pf, err := filesafe.NewPendingFile(ctx, w.path,
+		filesafe.WithLogger(w.log),
+		filesafe.WithMkdirMode(feedDirMode), filesafe.WithMode(feedFileMode),
+		filesafe.WithMaxBytes(maxFeedBytes))
+	if err != nil {
+		return fmt.Errorf("indexer: write feed snapshot %s: %w", w.path, err)
+	}
+	// Cleanup is a no-op after Commit, so deferring it covers every error path.
+	defer func() {
+		if clErr := pf.Cleanup(); clErr != nil {
+			w.log.Warn("could not remove pending feed snapshot temp file", "path", pf.Name(), "error", clErr)
+		}
+	}()
+	encErr := jsonv2.MarshalWrite(pf, snap, json.DefaultOptionsV1())
+	staged := pf.BytesWritten()
+	var tooLarge *filesafe.FileTooLargeError
+	if errors.As(encErr, &tooLarge) {
+		staged = tooLarge.Size
+	}
+	// Crossing maxFeedBytes refuses every subsequent persist and freezes the served
+	// RSS journal with no self-heal, so warn while there is still headroom to act,
+	// and on every refusal.
+	if degradation.ApproachingLimit(staged, maxFeedBytes) {
+		w.log.Warn("indexer feed snapshot approaching the size limit; a rebuild that exceeds it is refused and the served feed freezes",
+			"path", w.path, "bytes", staged, "limit", maxFeedBytes)
+	}
+	switch {
+	case tooLarge != nil:
+		return fmt.Errorf("indexer: feed snapshot exceeds max %d bytes; keeping previous feed: %w", maxFeedBytes, encErr)
+	case encErr != nil:
+		return fmt.Errorf("indexer: encode feed snapshot: %w", encErr)
+	}
+	if _, err := pf.Commit(ctx); err != nil {
+		return fmt.Errorf("indexer: write feed snapshot %s: %w", w.path, err)
+	}
+	w.publishSnapshot(snap)
+	return nil
+}
+
+// publishSnapshot hands the completed pass's snapshot to the feed server running
+// in this process, so serving it never waits on - or depends on - a file read.
+func (w *FeedWriter) publishSnapshot(snap *snapshot) {
+	if w.cache == nil {
+		return
+	}
+	info, err := os.Stat(w.path)
+	if err != nil {
+		// Field-name-only at Debug: nothing is broken (the write succeeded and
+		// the snapshot is still published), and the only consequence is one
+		// redundant read on the server's next tick.
+		w.log.Debug("indexer feed snapshot stat after write failed; the server will re-read the file once",
+			"path", w.path, "error", err)
+		info = nil
+	}
+	w.cache.publish(snap, info)
+}
+
+// stripDownloadURLs blanks every feed item's download URL before persistence: BOTH
+// feeds are GUID-only at rest.
+func stripDownloadURLs(feed []journalItem) {
+	for i := range feed {
+		feed[i].DownloadURL = ""
+	}
+}
+
+// feedState is the loaded feed, VALIDATED - and it is the ONLY view of it.
+type feedState struct {
+	reason    string
+	cursor    string
+	published map[string]bool
+	titles    map[string]string
+	nyaaFeed  []journalItem
+	abFeed    []journalItem
+	baseline  bool
+	stamped   bool
+}
+
+// loadPrevious reads the persisted feed ONCE and returns the one validated view of it.
+func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
+	data, err := w.readPrevious(ctx)
+	if err != nil {
+		return w.classifyPreviousReadError(err)
+	}
+	snap, _, structReason, decodeErr := decodeSnapshot(data)
+	if decodeErr != nil {
+		// Bounded like the reader's sibling gate (reload.go): a decoder error
+		// can embed the offending document text, and feed.json is a
+		// tamperable boundary.
+		w.log.Warn(msgSnapshotMalformed, "path", w.path, "error", logParam(decodeErr.Error()))
+		return feedState{baseline: true, reason: reasonMalformed}, nil
+	}
+	if structReason != "" {
+		// The offending value itself is never logged: it can be
+		// attacker-shaped multi-megabyte text.
+		w.log.Warn(msgSnapshotMalformed, "path", w.path, "reason", structReason)
+		return feedState{baseline: true, reason: reasonMalformed}, nil
+	}
+	if !snap.supportedVersion() {
+		w.log.Info("previous feed snapshot has an unsupported schema version; re-baselining the feed",
+			"path", w.path, "version", snap.Version, "supported", currentFeedVersion)
+		return feedState{baseline: true, reason: reasonSchemaVersion}, nil
+	}
+	if !publicationLogWithinLimits(snap.Published) {
+		// The log is carried forward verbatim and never pruned: an over-limit key would
+		// persist, and a false member (never written) can let a published release pass as new.
+		w.log.Warn(msgSnapshotMalformed,
+			"path", w.path, "reason", "publication log is invalid or exceeds its size cap")
+		return feedState{baseline: true, reason: reasonMalformed}, nil
+	}
+	titles, droppedTitles := retainValidTitles(snap.Titles)
+	if droppedTitles > 0 {
+		// A count, never the value: a cached title can be attacker-shaped
+		// multi-megabyte text.
+		w.log.Warn("previous feed snapshot dropped over-limit cached titles; the harvest re-earns them",
+			"path", w.path, "dropped", droppedTitles, "max_bytes", maxPersistedFieldBytes)
+	}
+	cursor := snap.HarvestCursor
+	if len(cursor) > maxPersistedCursorBytes {
+		// The cursor is carried forward verbatim while no group consumes a query, so an
+		// oversized one can exhaust every later snapshot's byte budget and wedge persist.
+		w.log.Warn("previous feed snapshot harvest cursor exceeds size cap; restarting the harvest rotation",
+			"path", w.path, "max_bytes", maxPersistedCursorBytes, "cursor_bytes", len(cursor))
+		cursor = ""
+	}
+	return feedState{
+		published: snap.Published,
+		nyaaFeed:  snap.NyaaFeed,
+		abFeed:    snap.ABFeed,
+		titles:    titles,
+		cursor:    cursor,
+		stamped:   snap.stamped(),
+	}, nil
+}
+
+// publicationLogWithinLimits reports whether every publication-log entry respects the
+// producer contract: a bounded identity key mapped to true membership, and the log as a
+// WHOLE within maxPublicationLogBytes.
+func publicationLogWithinLimits(published map[string]bool) bool {
+	total := 0
+	for k, wasPublished := range published {
+		if len(k) > maxPersistedFieldBytes || !wasPublished {
+			return false
+		}
+		// Charge each entry as its escaped key plus `:true,` (the last one's comma too):
+		// encoding/json escapes quotes, backslashes, control bytes and the HTML set ('<' becomes \u003c).
+		encodedKey, _ := json.Marshal(k)
+		total += len(encodedKey) + len(`:true,`)
+		if total > maxPublicationLogBytes {
+			return false
+		}
+	}
+	return true
+}
+
+// readPrevious reads the persisted snapshot CONFINED to its own directory, the
+// same shape the mapping loader's overrides read uses.
+func (w *FeedWriter) readPrevious(ctx context.Context) ([]byte, error) {
+	dir := filepath.Dir(w.path)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		// A non-directory parent returns ENOTDIR, which classifyPreviousReadError reads
+		// as a fresh install, so the deployment error surfaces at the write.
+		if fi, statErr := os.Stat(dir); statErr == nil && !fi.IsDir() {
+			return nil, fmt.Errorf("%w: feed snapshot parent %s", syscall.ENOTDIR, dir)
+		}
+		return nil, err
+	}
+	defer func() {
+		if clErr := root.Close(); clErr != nil {
+			w.log.Warn("indexer: could not close feed snapshot directory handle",
+				"dir", dir, "error", clErr)
+		}
+	}()
+	return filesafe.ReadBoundedInRoot(ctx, root, filepath.Base(w.path), maxFeedBytes)
+}
+
+// classifyPreviousReadError is loadPrevious's transient-versus-baseline decision for a
+// snapshot read failure.
+func (w *FeedWriter) classifyPreviousReadError(err error) (feedState, error) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		return feedState{baseline: true, reason: "fresh-install"}, nil
+	case errors.Is(err, filesafe.ErrFileTooLarge):
+		w.log.Warn("previous feed snapshot exceeds size cap; re-baselining the feed journal",
+			"path", w.path, "max_bytes", int64(maxFeedBytes), "error", err)
+		return feedState{baseline: true, reason: "oversized"}, nil
+	default:
+		return feedState{}, fmt.Errorf("indexer: read previous feed snapshot %s: %w", w.path, err)
+	}
+}
+
+// retainValidTitles copies the harvested-title cache forward, dropping the
+// entries a rebuild must not apply and reporting how many were dropped: an
+// empty title (nothing to upgrade a synthesized one with) and an entry whose
+// key or title exceeds maxPersistedFieldBytes.
+func retainValidTitles(titles map[string]string) (kept map[string]string, dropped int) {
+	kept = make(map[string]string, len(titles))
+	for k, title := range titles {
+		if title == "" {
+			continue
+		}
+		if len(k) > maxPersistedFieldBytes || len(title) > maxPersistedFieldBytes {
+			dropped++
+			continue
+		}
+		kept[k] = title
+	}
+	return kept, dropped
+}
+
+// warnedSet is the exclusion set splitCurationWarned builds and the carry side consumes
+// as one value: keys holds the distinct tracker keys of the excluded listings
+// (also the warned_excluded operator count), and ids holds every excluded
+// identity signal (tracker key AND info hash), over whole release identities
+// (collectWarnedIdentities).
+type warnedSet struct {
+	keys map[string]struct{}
+	ids  map[string]struct{}
+}
+
+// retracts reports whether a carried journal item whose key the kept curation
+// does not hold shares a warned identity: its key is excluded, or its stored
+// info hash is warned under any tracker key.
+func (ws *warnedSet) retracts(it *journalItem) bool {
+	if _, bad := ws.keys[it.Key]; bad {
+		return true
+	}
+	if it.InfoHash != "" {
+		if _, bad := ws.ids[it.InfoHash]; bad {
+			return true
+		}
+	}
+	return false
+}
+
+// splitCurationWarned partitions the catalogue for the feed: it returns a copy of
+// entries without every listing of a warned release identity (ids, every
+// listing's), plus the warnedSet the carry side consumes.
+func splitCurationWarned(entries []seadex.Entry, tags tagfilter.Filter, ids *identities) (kept []seadex.Entry, ws warnedSet) {
+	var visited []bool
+	ws.keys, ws.ids, visited = collectWarnedIdentities(entries, tags, ids)
+	kept = make([]seadex.Entry, len(entries))
+	// visited holds one mark per torrent, entry by entry.
+	node := 0
+	for i := range entries {
+		kept[i] = entries[i]
+		n := len(entries[i].Torrents)
+		if unwarned, changed := filterWarnedTorrents(entries[i].Torrents, visited[node:node+n]); changed {
+			kept[i].Torrents = unwarned
+		}
+		node += n
+	}
+	return kept, ws
+}
+
+// collectWarnedIdentities marks, one mark per torrent in entry order, the
+// listings the operator's tag policy excludes from the feed surface and every
+// listing of their release identities (ids): visited is the one decision
+// which listings leave the feed, keys holds their tracker keys, and all every
+// identity signal they carry (identitySignals), so a listing sharing a
+// warned torrent's info hash under another or no tracker key leaves too.
+func collectWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter, ids *identities) (keys, all map[string]struct{}, visited []bool) {
+	keys, all = make(map[string]struct{}), make(map[string]struct{})
+	visited, warned := warnedSeeds(entries, tags, ids)
+	node := 0
+	for i := range entries {
+		ts := entries[i].Torrents
+		for j := range ts {
+			t := &ts[j]
+			if visited[node] || warned[ids.of(journalKey(t), validInfoHash(t.InfoHash))] {
+				visited[node] = true
+				for _, signal := range identitySignals(t) {
+					all[signal] = struct{}{}
+				}
+				if k := journalKey(t); k != "" {
+					keys[k] = struct{}{}
+				}
+			}
+			node++
+		}
+	}
+	return keys, all, visited
+}
+
+// warnedSeeds marks, one mark per torrent in entry order, the listings the
+// tag policy excludes from the feed surface, and returns the release
+// identities they are of; a listing with no key and no hash is of none.
+func warnedSeeds(entries []seadex.Entry, tags tagfilter.Filter, ids *identities) (seeds []bool, warned map[string]bool) {
+	warned = make(map[string]bool)
+	for i := range entries {
+		ts := entries[i].Torrents
+		for j := range ts {
+			t := &ts[j]
+			excluded := tags.Excludes(t.Tags, tagfilter.SurfaceFeed)
+			seeds = append(seeds, excluded)
+			if root := ids.of(journalKey(t), validInfoHash(t.InfoHash)); excluded && root != "" {
+				warned[root] = true
+			}
+		}
+	}
+	return seeds, warned
+}
+
+// filterWarnedTorrents returns ts without the torrents the warned traversal
+// visited (visited holds ts's node marks) and reports whether it removed any,
+// leaving the shared input unmutated.
+func filterWarnedTorrents(ts []seadex.Torrent, visited []bool) ([]seadex.Torrent, bool) {
+	if !slices.Contains(visited, true) {
+		return ts, false
+	}
+	unwarned := make([]seadex.Torrent, 0, len(ts))
+	for j := range ts {
+		if !visited[j] {
+			unwarned = append(unwarned, ts[j])
+		}
+	}
+	return unwarned, true
+}

@@ -1,0 +1,26 @@
+# Local agent state
+**/.app-review/
+**/.judgement/
+**/.steering-maintenance/
+
+# Local env file for compose interpolation (keeps API keys out of git)
+.env
+*.env
+
+# Bind-mounted runtime config from the compose example (generated config.yaml
+# can hold API keys; state/feed/reports are runtime data) — never commit it
+/config/
+
+# go.work / go.work.sum are local-dev only (never committed)
+go.work
+go.work.sum
+
+
+# gitleaks scan artifacts (generated locally by security scans, never committed)
+gitleaks-history.sarif
+
+# pgregory.net/rapid failure-repro artifacts (regenerated on demand, never committed)
+**/testdata/rapid/
+
+# Agent workflow scratch
+.agents/

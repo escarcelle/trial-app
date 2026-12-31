@@ -1,0 +1,52 @@
+package library
+
+import (
+	"strings"
+	"testing"
+)
+
+// FuzzSafeLogURL fuzzes the logging trust-boundary sanitizer on the security
+// invariant: secrets placed in the userinfo, query and fragment of a constructed
+// arr URL never appear in the sanitized output, whatever the fuzzer does around
+// them. net/url reshuffling cannot move the markers out of the stripped components
+// (an extra "@" in the host only extends the userinfo, a "?" in the path only
+// starts the query earlier) and a parse failure yields "". A reparse or idempotence
+// oracle is deliberately NOT used: net/url's round-trip is lossy on degenerate
+// input ("//@// " renders "//%20"), which is harmless for a log string.
+func FuzzSafeLogURL(f *testing.F) {
+	f.Add("sonarr.example", "series/frieren")
+	f.Add("[::1", "path")
+	f.Add("", "")
+	f.Add("host:8989", "movie/1")
+	f.Add("a@b", "p")
+	f.Add("h", "x?y#z")
+	f.Fuzz(func(t *testing.T, host, path string) {
+		if strings.Contains(host+path, "SCRT") {
+			return // the fuzzer injected the marker itself; skip to keep the oracle honest
+		}
+		checkNoLeak := func(raw string) {
+			t.Helper()
+			got := SafeLogURL(raw)
+			for _, secret := range []string{"SCRTpass", "SCRTquery", "SCRTfrag"} {
+				if strings.Contains(got, secret) {
+					t.Errorf("SafeLogURL(%q) = %q leaks %q across the logging trust boundary", raw, got, secret)
+				}
+			}
+		}
+		suffix := host + "/" + path + "?apikey=SCRTquery#SCRTfrag"
+		checkNoLeak("https://user:SCRTpass@" + suffix)
+		// The scheme-less arm: "user:pass@host/..." parses as an OPAQUE URL
+		// (scheme "user", the credential inside u.Opaque where the userinfo
+		// strip cannot reach it), which must be dropped, not passed through.
+		checkNoLeak("user:SCRTpass@" + suffix)
+		// The malformed-hierarchical arm: a single-slash scheme form like
+		// "https:/user:pass@host/..." parses with an empty Host and the whole
+		// credentialed authority inside Path, where the userinfo strip cannot
+		// reach it; the host-required guard must drop it, not pass it through.
+		checkNoLeak("https:/user:SCRTpass@" + suffix)
+		// The port-only-authority arm: "https://:443/user:pass@host/..." parses
+		// with a NON-empty Host but an empty Hostname and the credentialed text
+		// inside Path, so the hostname-required guard must drop it.
+		checkNoLeak("https://:443/user:SCRTpass@" + suffix)
+	})
+}
