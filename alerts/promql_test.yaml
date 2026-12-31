@@ -1,0 +1,839 @@
+# promtool test rules alerts/promql_test.yaml
+# Fixtures for every rule in alerts/promql.yaml.
+rule_files:
+  - promql.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: the target rules fire on a failed or missing scrape
+    interval: 1m
+    input_series:
+      - series: 'up{job="plex-exporter", instance="exporter:9594"}'
+        values: '0x20'
+      - series: 'up{job="other", instance="other:9100"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: PlexExporterTargetDown
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PlexExporterTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+            exp_annotations:
+              summary: "plex-exporter is not being scraped successfully"
+              description: >
+                No successful scrape of plex-exporter for 15m, so every Plex metric
+                is stale and the other rules are blind. Check the container, its
+                port and your scrape config.
+      - eval_time: 16m
+        alertname: PlexExporterTargetAbsent
+        exp_alerts: []
+
+  - name: the absent rule fires when no plex-exporter target exists
+    interval: 1m
+    input_series:
+      - series: 'up{job="other", instance="other:9100"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PlexExporterTargetAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+            exp_annotations:
+              summary: "plex-exporter has no scrape target at all"
+              description: >
+                No up{job="plex-exporter"} series exists, so the exporter is no
+                longer a configured scrape target. Every other rule is blind. Check
+                service discovery and your scrape config.
+
+  - name: the Plex API and session poll rules follow the reachability gauges
+    interval: 1m
+    input_series:
+      - series: 'plex_http_reachable{job="plex-exporter", instance="exporter:9594"}'
+        values: '0x12 1x20'
+      - series: 'plex_session_poll_reachable{job="plex-exporter", instance="exporter:9594"}'
+        values: '0x32'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PlexExporterAPIUnreachable
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PlexExporterAPIUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+            exp_annotations:
+              summary: "Plex API unreachable to its exporter at exporter:9594"
+              description: >
+                plex-exporter is running but its authenticated poll of the Plex API
+                has returned plex_http_reachable=0 for 10m. The usual cause is a
+                revoked or invalid PLEX_TOKEN. Metrics are stale until it recovers.
+      - eval_time: 14m
+        alertname: PlexExporterAPIUnreachable
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PlexExporterSessionPollFailing
+        exp_alerts: []
+      - eval_time: 24m
+        alertname: PlexExporterSessionPollFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+            exp_annotations:
+              summary: "Plex session poll failing at exporter:9594"
+              description: >
+                The /status/sessions poll has failed for 10m while the rest of the
+                Plex API answers, so every session metric is absent or stale. If it
+                fails only during playback, look for a decode error in the log.
+    # The Plex server tile on the bundled dashboard shows while the alert fires and clears after it resolves.
+    promql_expr_test:
+      - expr: '(0 * max(ALERTS{alertname="PlexExporterAPIUnreachable", alertstate="firing"})) or ((max((plex_http_reachable == 0) and (count_over_time((plex_http_reachable == 0)[12m:1m]) >= 12))) unless on () count(max_over_time(ALERTS{alertname="PlexExporterAPIUnreachable"}[12m])))'
+        eval_time: 11m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: '(0 * max(ALERTS{alertname="PlexExporterAPIUnreachable", alertstate="firing"})) or ((max((plex_http_reachable == 0) and (count_over_time((plex_http_reachable == 0)[12m:1m]) >= 12))) unless on () count(max_over_time(ALERTS{alertname="PlexExporterAPIUnreachable"}[12m])))'
+        eval_time: 14m
+        exp_samples: []
+
+  - name: collection errors fire per type once two land in 45m
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="updater_fetch"}'
+        values: '0+1x60'
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="refresh"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              type: updater_fetch
+            exp_annotations:
+              summary: "Plex exporter erroring on 'updater_fetch' collection"
+              description: >
+                plex-exporter has counted at least two 'updater_fetch' errors
+                in 45m, so Plex metrics of that type are incomplete. The usual
+                causes are a Plex API change after a server upgrade or an auth
+                issue.
+
+  # Two errors in 45m is the threshold, so one never reaches an operator
+  # however long it sits in the window.
+  - name: a single collection error never fires the rule
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="updater_fetch"}'
+        values: '0+0x9 1+0x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  # The rule counts per exporter, so one error at each of two exporters is not
+  # two errors at either, however close together they land.
+  - name: one error at each of two exporters never fires the rule
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter-a:9594", type="prefs_fetch"}'
+        values: '0x40 1x60'
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter-b:9594", type="prefs_fetch"}'
+        values: '0x50 1x60'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  # The two 15m reads, the updater check and the preferences read, step their
+  # counter once per 15m, so a permanent fault on either puts three errors in
+  # the window. This is the case the route-read rule exists for, and the only
+  # one of the two rules it belongs to: the collection rule's matcher excludes
+  # both types.
+  - name: an error once every 15m fires the rule
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="prefs_fetch"}'
+        values: '0x14 1x14 2x14 3x14 4x14 5x14 6x14'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: &prefs_fetch_firing
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              type: prefs_fetch
+            exp_annotations:
+              summary: "Plex exporter erroring on 'prefs_fetch' collection"
+              description: >
+                plex-exporter has counted at least two 'prefs_fetch' errors in
+                45m, so Plex metrics of that type are incomplete. The usual
+                causes are a Plex API change after a server upgrade or an auth
+                issue.
+      - eval_time: 75m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: *prefs_fetch_firing
+      - eval_time: 100m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: *prefs_fetch_firing
+      - eval_time: 50m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+
+  # The fast end of the split. sessions_fetch records once per 5-second poll,
+  # so two errors are ten seconds of fault. Neither rule may page for it: the
+  # route-read rule does not hold the type, and the collection rule's rate falls
+  # back to zero 15m after the last error, well short of its 30m `for`.
+  - name: two errors ten seconds apart on a fast read fire neither rule
+    interval: 5s
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="sessions_fetch"}'
+        values: '0 1 2x900'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+
+  # A fast read that keeps failing is the case the collection rule exists for.
+  # The watch-history read runs every 5m, so a permanent fault on it holds the
+  # 15m rate above zero without a break and pages after the 30m `for`.
+  - name: a five-minute read failing without a break fires the collection rule
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="history_fetch"}'
+        values: '0+0x4 1+0x4 2+0x4 3+0x4 4+0x4 5+0x4 6+0x4 7+0x4 8+0x4 9+0x4 10+0x4 11+0x4 12+0x4 13+0x4 14+0x4'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              type: history_fetch
+            exp_annotations:
+              summary: "Plex exporter erroring on 'history_fetch' collection"
+              description: >
+                plex-exporter has recorded 'history_fetch' errors with no 20m
+                break for 30m, so Plex metrics of that type are incomplete. The
+                usual causes are a Plex API change after a server upgrade or an
+                auth issue.
+      - eval_time: 45m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  # A read erroring once an hour cannot hold the 15m rate up for 30m, so the
+  # library walk reaches neither rule and stays PlexExporterLibraryWalkStale's
+  # to report.
+  - name: an hourly read erroring every pass fires neither rule
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="library_walk"}'
+        values: '0+0x59 1+0x59 2+0x59 3+0x59'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  # The slowest read on the collection rule, and the one the window is sized
+  # for. The item-count read runs when 15m have passed under a 5-second tick,
+  # so its errors land 15m05s apart, which the 20m window still spans: the
+  # rate never reads zero between two passes, the 30m `for` runs once, and the
+  # page lands about an hour after the first failure. A window as long as the
+  # cadence would read zero once per pass and restart the `for` for ever.
+  - name: a count read failing on every 15m pass fires the collection rule
+    interval: 5s
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="library_items"}'
+        values: '0+0x180 1+0x180 2+0x180 3+0x180 4+0x180 5+0x180 6+0x180 7+0x180'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: &library_items_firing
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              type: library_items
+            exp_annotations:
+              summary: "Plex exporter erroring on 'library_items' collection"
+              description: >
+                plex-exporter has recorded 'library_items' errors with no 20m
+                break for 30m, so Plex metrics of that type are incomplete. The
+                usual causes are a Plex API change after a server upgrade or an
+                auth issue.
+      - eval_time: 75m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: *library_items_firing
+      - eval_time: 75m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  # The history bootstrap's backoff, which this rule's comment and
+  # docs/monitoring.md describe in prose. It records once per failed attempt,
+  # doubling from 5m, and a scrape sees each increment on the poll after it, so
+  # attempts at 0, 5m, 15m and 35m read as steps at 1m, 6m, 16m and 36m. The
+  # first three gaps fit inside the 20m window and hold the rate up with no
+  # break, so this rule does page on a bootstrap that keeps failing, at 31m.
+  # From the fourth retry on, at 40m gaps and wider, the rate reads zero
+  # between two attempts and nothing in this file covers it.
+  - name: a failing history bootstrap pages before its backoff outruns the window
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="history_fetch"}'
+        values: '0 1+0x4 2+0x9 3+0x19 4+0x39 5+0x9'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              type: history_fetch
+            exp_annotations:
+              summary: "Plex exporter erroring on 'history_fetch' collection"
+              description: >
+                plex-exporter has recorded 'history_fetch' errors with no 20m
+                break for 30m, so Plex metrics of that type are incomplete. The
+                usual causes are a Plex API change after a server upgrade or an
+                auth issue.
+      - eval_time: 60m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 85m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  # One failed pass is one error and no fault to page on, so the rate falls
+  # back to zero 20m later, well short of the 30m `for`.
+  - name: a single failed count pass fires nothing
+    interval: 1m
+    input_series:
+      - series: 'plex_exporter_errors_total{job="plex-exporter", instance="exporter:9594", type="library_items"}'
+        values: '0 1 1x100'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PlexExporterCollectionErrors
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PlexExporterRouteReadErrors
+        exp_alerts: []
+
+  - name: dropped sessions fire the session map rule until 15m pass without a drop
+    interval: 1m
+    input_series:
+      - series: 'plex_sessions_dropped_total{job="plex-exporter", instance="exporter:9594"}'
+        values: '0x5 1 2 3 3x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PlexExporterSessionMapFull
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: PlexExporterSessionMapFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+            exp_annotations:
+              summary: "plex-exporter is dropping Plex sessions from its tracker"
+              description: >
+                The session tracker is at its cap of 256, so new Plex sessions
+                publish no series and count(plex_plays_active) undercounts. Check
+                plex_sessions_tracked, the concurrent stream count and how fast
+                Plex mints session keys.
+      - eval_time: 30m
+        alertname: PlexExporterSessionMapFull
+        exp_alerts: []
+    # The Session tracker full tile on the bundled dashboard shows while the alert fires and clears after it resolves.
+    promql_expr_test:
+      - expr: '(0 * max(ALERTS{alertname="PlexExporterSessionMapFull", alertstate="firing"})) or ((0 * max((increase(plex_sessions_dropped_total[15m]) > 0) and (count_over_time((increase(plex_sessions_dropped_total[15m]) > 0)[2m:1m]) >= 2))) unless on () count(max_over_time(ALERTS{alertname="PlexExporterSessionMapFull"}[2m])))'
+        eval_time: 7m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: '(0 * max(ALERTS{alertname="PlexExporterSessionMapFull", alertstate="firing"})) or ((0 * max((increase(plex_sessions_dropped_total[15m]) > 0) and (count_over_time((increase(plex_sessions_dropped_total[15m]) > 0)[2m:1m]) >= 2))) unless on () count(max_over_time(ALERTS{alertname="PlexExporterSessionMapFull"}[2m])))'
+        eval_time: 30m
+        exp_samples: []
+
+  - name: three refresh deadline misses in 15m fire the refresh rule
+    interval: 1m
+    input_series:
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="resources"}'
+        values: '0x5 1 2 2x30'
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="bandwidth"}'
+        values: '0x6 1 2 2x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+            exp_annotations:
+              summary: "plex-exporter is running out of time on its Plex refresh"
+              description: >
+                Refresh cycles hit their deadline before the reads at the end of
+                the cycle ran, so the plex_host_* gauges and
+                plex_transmit_bytes_total go absent and plex_library_items serves
+                an older value. plex_http_reachable still reads 1. Check the Plex
+                server's own load.
+      - eval_time: 30m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts: []
+    # The Plex Pass data stale tile on the bundled dashboard shows while the alert fires and clears after it resolves.
+    promql_expr_test:
+      - expr: '(0 * max(ALERTS{alertname="PlexExporterRefreshIncomplete", alertstate="firing"})) or ((0 * max((sum without (fetch) (increase(plex_refresh_deadline_exceeded_total[15m])) >= 3) and (count_over_time((sum without (fetch) (increase(plex_refresh_deadline_exceeded_total[15m])) >= 3)[2m:1m]) >= 2))) unless on () count(max_over_time(ALERTS{alertname="PlexExporterRefreshIncomplete"}[2m])))'
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: '(0 * max(ALERTS{alertname="PlexExporterRefreshIncomplete", alertstate="firing"})) or ((0 * max((sum without (fetch) (increase(plex_refresh_deadline_exceeded_total[15m])) >= 3) and (count_over_time((sum without (fetch) (increase(plex_refresh_deadline_exceeded_total[15m])) >= 3)[2m:1m]) >= 2))) unless on () count(max_over_time(ALERTS{alertname="PlexExporterRefreshIncomplete"}[2m])))'
+        eval_time: 30m
+        exp_samples: []
+
+  # A cycle that only ran slow misses the two statistics reads at the end of
+  # it, which is the case the threshold sits above. increase() extrapolates to
+  # its window, so two misses read a little over 2 and the rule counts whole
+  # reads to stay quiet for them.
+  - name: a slow cycle's two deadline misses stay quiet
+    interval: 1m
+    input_series:
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="resources"}'
+        values: '0x5 1 2 2x30'
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="bandwidth"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts: []
+
+  # A Plex hung on one library's item count spends the budget inside that
+  # read, so the pass carrying it misses the item count and both statistics
+  # reads: the smallest server reaching this rule, and the shape that reached
+  # nothing while the item count recorded no deadline miss of its own.
+  - name: a hung item count's own pass fires the refresh rule
+    interval: 1m
+    input_series:
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="library_items"}'
+        values: '0x5 1 1x30'
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="resources"}'
+        values: '0x5 1 1x30'
+      - series: 'plex_refresh_deadline_exceeded_total{job="plex-exporter", instance="exporter:9594", fetch="bandwidth"}'
+        values: '0x5 1 1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+            exp_annotations:
+              summary: "plex-exporter is running out of time on its Plex refresh"
+              description: >
+                Refresh cycles hit their deadline before the reads at the end of
+                the cycle ran, so the plex_host_* gauges and
+                plex_transmit_bytes_total go absent and plex_library_items serves
+                an older value. plex_http_reachable still reads 1. Check the Plex
+                server's own load.
+      - eval_time: 30m
+        alertname: PlexExporterRefreshIncomplete
+        exp_alerts: []
+
+  - name: a library that loses most of its items fires after 30m
+    interval: 1m
+    input_series:
+      - series: 'plex_library_items{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="movie", library="Movies", library_id="1", content_type="movies"}'
+        values: '100x180 10x120'
+      - series: 'plex_library_items{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="show", library="TV", library_id="2", content_type="shows"}'
+        values: '100x300'
+    alert_rule_test:
+      - eval_time: 205m
+        alertname: PlexExporterLibraryItemsCollapsed
+        exp_alerts: []
+      - eval_time: 215m
+        alertname: PlexExporterLibraryItemsCollapsed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              server: Plex
+              server_id: id1
+              library_type: movie
+              library: Movies
+              library_id: "1"
+              content_type: movies
+            exp_annotations:
+              summary: "Plex library 'Movies' lost >50% of its items"
+              description: >
+                Plex library 'Movies' has held less than half its
+                item count of 1 to 2 hours ago for 30m. Likely a partly lost media
+                mount or a bulk delete. Check the media mount and the library in
+                Plex.
+
+  - name: a library never read, or read too long ago, fires once the exporter is 6h old
+    interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="plex-exporter", instance="exporter:9594"}'
+        values: '0x400'
+      - series: 'plex_library_walk_pass_duration_seconds{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1"}'
+        values: '60x400'
+      - series: 'plex_library_walkable{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="movie", library_id="1"}'
+        values: '1x400'
+      - series: 'plex_library_walk_last_success_timestamp_seconds{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="movie", library_id="1"}'
+        values: '0x400'
+      - series: 'plex_library_walkable{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="show", library_id="2"}'
+        values: '1x400'
+      - series: 'plex_library_walkable{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="show", library_id="3"}'
+        values: '1x400'
+      - series: 'plex_library_walk_last_success_timestamp_seconds{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="show", library_id="3"}'
+        values: '0+60x400'
+    alert_rule_test:
+      - eval_time: 385m
+        alertname: PlexExporterLibraryWalkStale
+        exp_alerts: []
+      - eval_time: 395m
+        alertname: PlexExporterLibraryWalkStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              server: Plex
+              server_id: id1
+              library_type: movie
+              library_id: "1"
+            exp_annotations:
+              summary: "Plex library 1 has not been read item by item"
+              description: >
+                plex-exporter has not completed a read of library
+                1 for over 4h plus twice its last pass time.
+                The largest-items, storage and watch figures for it are out of
+                date. Check the exporter log for "library walk failed".
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              server: Plex
+              server_id: id1
+              library_type: show
+              library_id: "2"
+            exp_annotations:
+              summary: "Plex library 2 has not been read item by item"
+              description: >
+                plex-exporter has not completed a read of library
+                2 for over 4h plus twice its last pass time.
+                The largest-items, storage and watch figures for it are out of
+                date. Check the exporter log for "library walk failed".
+
+  - name: a library Plex has not scanned in two intervals plus an hour fires after 15m
+    interval: 1m
+    input_series:
+      - series: 'plex_server_scheduled_scan_interval_seconds{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1"}'
+        values: '3600x220'
+      - series: 'plex_library_last_scan_timestamp_seconds{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="movie", library_id="1"}'
+        values: '0x220'
+      - series: 'plex_library_last_scan_timestamp_seconds{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", library_type="show", library_id="2"}'
+        values: '0+60x220'
+    alert_rule_test:
+      - eval_time: 190m
+        alertname: PlexExporterLibraryScanOverdue
+        exp_alerts: []
+      - eval_time: 200m
+        alertname: PlexExporterLibraryScanOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              server: Plex
+              server_id: id1
+              library_type: movie
+              library_id: "1"
+            exp_annotations:
+              summary: "Plex has not scanned library 1 on its schedule"
+              description: >
+                Plex last scanned library 1 more than twice
+                its library scan interval plus an hour ago, while Scan my library
+                periodically is on, so that library's contents are going stale.
+
+  # The rule reads the state, not the exporter's own history of it, so an
+  # exporter that starts while the schedule is already unknown pages like any
+  # other. A Plex offering no such setting reaches the operator the same way,
+  # which is the case to silence rather than repair.
+  - name: a schedule unknown from the first scrape fires after an hour
+    interval: 1m
+    input_series:
+      - series: 'plex_server_scan_schedule_unknown{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1"}'
+        values: '1x180'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: PlexExporterScanScheduleUnknown
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PlexExporterScanScheduleUnknown
+        exp_alerts: &schedule_unknown_firing
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: exporter:9594
+              server: Plex
+              server_id: id1
+            exp_annotations:
+              summary: "Plex's library scan schedule is not known"
+              description: >
+                plex-exporter has published no Plex library scan interval for an
+                hour, so PlexExporterLibraryScanOverdue has no threshold to
+                evaluate and reports no overdue scan for any library.
+      - eval_time: 180m
+        alertname: PlexExporterScanScheduleUnknown
+        exp_alerts: *schedule_unknown_firing
+
+  # Losing a schedule Plex used to name is the same state and the same hour.
+  # The settings read runs every 15m, so the hour spans four reads and no
+  # single odd answer pages, and the alert resolves once an answer names the
+  # schedule again rather than on a window ageing out.
+  - name: a schedule Plex named and no longer names fires after an hour
+    interval: 1m
+    input_series:
+      - series: 'plex_server_scan_schedule_unknown{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1"}'
+        values: '0x5 1x70 0x20'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PlexExporterScanScheduleUnknown
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PlexExporterScanScheduleUnknown
+        exp_alerts: *schedule_unknown_firing
+      - eval_time: 90m
+        alertname: PlexExporterScanScheduleUnknown
+        exp_alerts: []
+
+  # The dashboard's Watch time by delivery Direct play query, with $server, its 5m slice and
+  # $__from filled in, so the bar at 10m covers 10m to 15m, in hours. promtool loads input
+  # samples only up to a group's latest eval_time, so each group ends by reading the total at 15m.
+  # TestDashboard_watch_time_bars_are_the_tested_query fails when the query and the dashboard differ.
+  - name: "Watch time: a bar counts the time played in its slice"
+    interval: 1m
+    input_series:
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="1"}'
+        values: '0+60x30'
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="2"}'
+        values: '0+30x30'
+    promql_expr_test:
+      - expr: &watch_time 'sum((last_over_time(plex_play_seconds_total{server=~".+", stream_type="directplay"}[5m] offset -5m) - plex_play_seconds_total{server=~".+", stream_type="directplay"} and min_over_time(plex_play_seconds_total{server=~".+", stream_type="directplay"}[5m] offset -5m) >= plex_play_seconds_total{server=~".+", stream_type="directplay"}) or (last_over_time(plex_play_seconds_total{server=~".+", stream_type="directplay"}[5m] offset -5m) and min_over_time(plex_play_seconds_total{server=~".+", stream_type="directplay"}[5m] offset -5m) < plex_play_seconds_total{server=~".+", stream_type="directplay"}) or (last_over_time(plex_play_seconds_total{server=~".+", stream_type="directplay"}[5m] offset -5m) - min_over_time(plex_play_seconds_total{server=~".+", stream_type="directplay"}[5m] offset -5m))) / 3600 and on () (vector(time()) >= 0 / 1000)'
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.125
+      - expr: 'sum(plex_play_seconds_total)'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 1350
+  - name: "Watch time: a stream that plays through an exporter restart counts its time after the restart"
+    interval: 1m
+    input_series:
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="1"}'
+        values: '0+60x11 0+60x10'
+    promql_expr_test:
+      - expr: *watch_time
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.05
+      - expr: 'sum(plex_play_seconds_total)'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 180
+  - name: "Watch time: a session first seen inside the slice counts its growth there, not the time it carried in"
+    interval: 1m
+    input_series:
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="1"}'
+        values: '_x12 3000+60x10'
+    promql_expr_test:
+      - expr: *watch_time
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.05
+      - expr: 'sum(plex_play_seconds_total)'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 3180
+  - name: "Watch time: a session that starts inside the slice leaves out its time before its first scrape"
+    interval: 1m
+    input_series:
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="1"}'
+        values: '_x11 30+60x10'
+    promql_expr_test:
+      - expr: *watch_time
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.06666666666666667
+      - expr: 'sum(plex_play_seconds_total)'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 270
+  - name: "Watch time: a session that ended before the slice draws no bar"
+    interval: 1m
+    input_series:
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="1"}'
+        values: '0+60x9'
+    promql_expr_test:
+      - expr: *watch_time
+        eval_time: 10m
+        exp_samples: []
+      - expr: 'sum(plex_play_seconds_total)'
+        eval_time: 15m
+        exp_samples: []
+  - name: "Watch time: a scrape outage that leaves no stale marker moves its play time into the slice after it"
+    interval: 1m
+    input_series:
+      - series: 'plex_play_seconds_total{job="plex-exporter", instance="exporter:9594", server="Plex", server_id="id1", stream_type="directplay", session="1"}'
+        values: '0+60x3 _x5 540+60x10'
+    promql_expr_test:
+      - expr: *watch_time
+        eval_time: 0m
+        exp_samples:
+          - labels: '{}'
+            value: 0.05
+      - expr: *watch_time
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.11666666666666667
+      - expr: 'sum(plex_play_seconds_total)'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 900
+
+  # Plex lists no plays from the start of the series on: the last success stands
+  # still. A server that confirms its history every 5 minutes never pages.
+  - name: a watch history nobody confirmed for a day pages, one that is read does not
+    interval: 5m
+    input_series:
+      - series: 'plex_history_last_success_timestamp_seconds{job="plex-exporter", instance="old:9594", server="Home", server_id="a"}'
+        values: "0x293 88200+300x6"
+      - series: 'plex_history_last_success_timestamp_seconds{job="plex-exporter", instance="second:9594", server="Home", server_id="a"}'
+        values: "0+300x300"
+      - series: 'plex_history_last_success_timestamp_seconds{job="plex-exporter", instance="new:9594", server="Loft", server_id="b"}'
+        values: "0+300x300"
+      - series: 'plex_library_watch_history_confirmed_timestamp_seconds{job="plex-exporter", instance="old:9594", server="Home", server_id="a", library_type="movie", library_id="1"}'
+        values: "0x300"
+      - series: 'plex_library_watch_history_confirmed_timestamp_seconds{job="plex-exporter", instance="new:9594", server="Loft", server_id="b", library_type="movie", library_id="1"}'
+        values: "0+300x300"
+      - series: 'plex_library_watch_history_confirmed_timestamp_seconds{job="plex-exporter", instance="old:9594", server="Home", server_id="a", library_type="show", library_id="2"}'
+        values: "0+300x300"
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: PlexExporterWatchHistoryStale
+        exp_alerts: []
+      - eval_time: 24h30m
+        alertname: PlexExporterWatchHistoryStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: plex-exporter
+              instance: old:9594
+              server: Home
+              server_id: a
+            exp_annotations:
+              summary: "Never-played and last-played figures are over a day old"
+              description: >
+                Plex has not confirmed its watch history, or a library was not
+                counted since. Check the exporter log for "history not
+                confirmed" and "library walk failed". If you cleared the history
+                in Plex yourself, restart plex-exporter.
+    # The Watch history stale tile on the bundled dashboard shows after half an hour without the history. At 24h30m Plex has
+    # just given it again and the library is not counted yet, so the tile shows by the alert alone.
+    promql_expr_test:
+      - expr: 'max(time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) and on (server, server_id) ALERTS{alertname="PlexExporterWatchHistoryStale", alertstate="firing", server=~".*"}) or (max((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) > 86400) and (count_over_time((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) > 86400)[17m:1m]) >= 17)) unless on () count(max_over_time(ALERTS{alertname="PlexExporterWatchHistoryStale"}[17m]))) or max((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"})) and on (server, server_id) (time() - min by (server, server_id) (plex_history_last_success_timestamp_seconds{server=~".*"}) > 1800)) or -1 * max(max by (server, server_id) (plex_history_read_status{server=~".*", status="failed"}) == 1 unless on (server, server_id) plex_history_last_success_timestamp_seconds{server=~".*"})'
+        eval_time: 25m
+        exp_samples: []
+      - expr: 'max(time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) and on (server, server_id) ALERTS{alertname="PlexExporterWatchHistoryStale", alertstate="firing", server=~".*"}) or (max((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) > 86400) and (count_over_time((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) > 86400)[17m:1m]) >= 17)) unless on () count(max_over_time(ALERTS{alertname="PlexExporterWatchHistoryStale"}[17m]))) or max((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"})) and on (server, server_id) (time() - min by (server, server_id) (plex_history_last_success_timestamp_seconds{server=~".*"}) > 1800)) or -1 * max(max by (server, server_id) (plex_history_read_status{server=~".*", status="failed"}) == 1 unless on (server, server_id) plex_history_last_success_timestamp_seconds{server=~".*"})'
+        eval_time: 35m
+        exp_samples:
+          - labels: '{}'
+            value: 2100
+      - expr: 'max(time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) and on (server, server_id) ALERTS{alertname="PlexExporterWatchHistoryStale", alertstate="firing", server=~".*"}) or (max((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) > 86400) and (count_over_time((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"}) > 86400)[17m:1m]) >= 17)) unless on () count(max_over_time(ALERTS{alertname="PlexExporterWatchHistoryStale"}[17m]))) or max((time() - min by (server, server_id) (plex_library_watch_history_confirmed_timestamp_seconds{server=~".*"})) and on (server, server_id) (time() - min by (server, server_id) (plex_history_last_success_timestamp_seconds{server=~".*"}) > 1800)) or -1 * max(max by (server, server_id) (plex_history_read_status{server=~".*", status="failed"}) == 1 unless on (server, server_id) plex_history_last_success_timestamp_seconds{server=~".*"})'
+        eval_time: 24h30m
+        exp_samples:
+          - labels: '{}'
+            value: 88200
