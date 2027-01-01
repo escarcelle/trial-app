@@ -1,0 +1,525 @@
+/* `.search-pop` is the skin and reveal shared by every floating search box: the
+   transcript's Ctrl-F bar, History, the configuration browser and the git view's
+   two panels. `.chat-find` and `.page-find` add only placement and layout: the
+   transcript's box sits in a wrapper that does not scroll, while a page's view
+   IS its scroller, where a box placed inside would scroll away from the toolbar
+   button that opened it. */
+
+/* Both legs animate because the box is a legacy-ui popup: the widget
+   un-hides the `[hidden]` attribute, forces a reflow and adds `is-open`; on
+   close it swaps `is-open` for `is-leaving` and waits for this element's
+   transitionend before `[hidden]` lands. INVARIANT: the RESTING state below is
+   the leave target, so one transition covers both directions; the global
+   `.hidden` utility (`display: none !important`) would cut the close dead.
+   `transition-behavior: allow-discrete` snapped shut here (21-shell-panel.css). */
+
+.search-pop {
+  z-index: 60;
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  box-shadow:
+    var(--shadow-ambient),
+    0 1px 2px rgb(0 0 0 / 20%),
+    0 6px 16px rgb(0 0 0 / 28%);
+
+  /* RESTING = closed, and therefore also the leave target. A diagonal shrink
+     back into the top-right corner the box is anchored to, which is the same
+     gesture the open plays in reverse. */
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
+
+  /* The leave keeps the box in the layout until its transition ends, and it is
+     positioned over the page at z-index 60 — so for the length of the fade a
+     fully transparent rectangle would still be taking clicks meant for the
+     content under it. Restored on .is-open below. */
+  pointer-events: none;
+}
+
+/* Open. The library adds this after a forced reflow, so the transition from the
+   resting state above plays rather than collapsing into one frame. */
+.search-pop.is-open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition:
+    opacity var(--dur-enter) var(--ease-enter),
+    transform var(--dur-enter) var(--ease-enter);
+}
+
+/* Anchored top-right of the transcript. Its containing block is
+   `#messages-wrap-outer` (13-messages.css), which sits INSIDE the view and so
+   already below the title bar — so there is nothing here to clear, and
+   `--below-chat-toolbar` would be 60px of dead offset. `.turn-map` occupies the
+   same box and takes the same inset for the same reason. */
+.chat-find {
+  position: absolute;
+  inset-block-start: var(--sp-3);
+  inset-inline-end: var(--sp-3);
+  display: flex;
+
+  /* A COLUMN, because the counter and the note are LINES UNDER THE CONTROLS. It
+     carries no `gap` for `.page-find`'s reason one section down — a column gap
+     applies whatever those lines' heights are, which is what made an empty box 4px
+     taller than its own contents — so the row's own `align-items`/`gap` live on
+     `.chat-find-row` and each line pays for its spacing with its own margin. */
+  flex-direction: column;
+
+  /* A MAX rather than `.page-find`'s fixed `inline-size`, and the divergence is
+     deliberate: the page box always holds a sentence, so pinning it at 24rem is
+     right there. This one is usually a `3 of 17` counter between two buttons, so
+     a fixed width would pad it out permanently; a max lets it size to its content
+     and only bounds it when the note arrives and has to wrap. */
+  max-inline-size: min(24rem, calc(100vw - 2 * var(--sp-3)));
+
+  /* THE TWO INLINE INSETS DIFFER because the edge children differ in height, and the
+     taller sets the row: the buttons (`--btn-h`) on a mouse, the field (`--field-h`)
+     under a finger. On a mouse `--sp-1` at the block and inline-end edges puts the ×'s
+     ink 15px from the border on all three sides, and the shorter input centres with
+     4px above and below, which `--sp-2` at the start matches. The block-end padding
+     sits under the note, which takes no height while empty. */
+  padding-block: var(--sp-1);
+  padding-inline: var(--sp-2) var(--sp-1);
+}
+
+/* ==========================================================================
+   The page search popup: History, the configuration browser, the git panels.
+
+   FIXED, not absolute, and that is forced rather than chosen. `#history-view`,
+   `#docs-view` and `#git-view` are each their own scroller (16-login.css), so a
+   box positioned inside one would scroll up out of sight while the list it is
+   filtering stays put — and it would scroll away from the toolbar button that
+   opened it. Fixed against the viewport, at the transcript box's right edge, and
+   below the page's sticky header rather than at the transcript box's height: a
+   page header holds tabs the box would otherwise half-cover. The right edge is
+   the viewport's because the content area is flush right; the sidebar is on the
+   left.
+
+   A COLUMN, unlike the transcript's row: the note here is a sentence ("No
+   matches in the 12 most recent conversations…", "3 of 47 shown."), not a "3 of
+   17" counter that fits between two buttons.
+   ========================================================================== */
+
+.page-find {
+  position: fixed;
+  /* search-popup.ts writes the page header's bottom here, so the box sits under the header's tabs. */
+  inset-block-start: var(--below-page-header, var(--below-chat-toolbar));
+  inset-inline-end: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+
+  /* NO `gap`, deliberately: the note is the only thing it ever separated, and a
+     gap applies whatever that note's height is — which is what made an empty
+     box 4px taller than its own contents. The spacing is the note's own margin
+     now (see `.page-find-note`), so a third child added here would need one. */
+  padding-block: var(--sp-1);
+  padding-inline: var(--sp-2) var(--sp-1);
+  inline-size: min(24rem, calc(100vw - 2 * var(--sp-3)));
+}
+
+/* The controls row of BOTH find bars: the transcript's is byte-identical to the
+   page box's, so it joins this selector list rather than getting a second rule
+   the two could drift apart in. */
+.chat-find-row,
+.page-find-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* The kind's glyph, and the ONE place a reader learns which of the two this box
+   is: a MAGNIFIER reaches past what is on screen (History reads every chat file
+   on disk), a FUNNEL only narrows rows already loaded (the configuration
+   browser, the git panels). It is the same node the toolbar button paints, from
+   the same producer (`findGlyph`), so the control that opened the box and the box
+   itself cannot tell a reader two different stories.
+
+   This is a revision of an earlier answer, recorded because the earlier one was
+   defensible: with every box opened BY a magnifier, a second glyph inside the
+   field looked like the same thing twice. It is not the same thing — the button
+   says WHERE the box is, the glyph says WHAT it does — and dropping it flattened a
+   distinction the page boxes genuinely have. */
+.page-find-icon {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+}
+
+/* No in-field magnifier on any of these, and that retires a question rather
+   than answering it. The two shell-built boxes disagreed — History carried a
+   magnifier (it reaches past what is on screen) and the docs filter carried
+   nothing (it narrows what is already there) — while the two git boxes carried a
+   third spelling, an absolutely-positioned SVG with the input padded around it.
+   The glyph is now the KIND's (see `.page-find-icon` above), one producer for the
+   box and the toolbar button, so the disagreement cannot come back. */
+.page-find-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: var(--field-h);
+  font: inherit;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--c-text-primary);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  touch-action: manipulation;
+  transition: border-color var(--dur-micro) var(--ease-standard);
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--c-accent);
+  }
+
+  &::placeholder {
+    color: var(--c-text-tertiary);
+  }
+}
+
+/* The note reports what was NOT read — a truncated cross-chat scan, an in-chat
+   answer cut at the hit cap — or how much of a list is showing. Tertiary ink
+   because it describes the results rather than being one, the same correction
+   `.fb-search-note` needed.
+
+   IT TAKES NO HEIGHT WHILE IT SAYS NOTHING, and it used to take 20 of the box's
+   66px. A `min-block-size: 1rem` plus the column's gap reserved a line for a
+   note that is silent by design until a query is typed: `filterNote` returns ""
+   with no filter (a count restating an unfiltered list is noise), and both
+   search boxes clear it on an empty query. So the resting box held 16px of
+   nothing with 4px of gap above it. An empty box is now its row plus its
+   padding, and it GROWS when there is something to report.
+
+   STILL RENDERED WHEN EMPTY, at zero height, rather than `display: none`. It is
+   an `aria-live` region, and a region that is absent from the accessibility
+   tree at the moment its text arrives is a region a screen reader can fail to
+   announce — the announcement is a mutation of a region that was already there.
+   Present and empty is the shape a live region wants; zero-height is free.
+
+   IT ALSO MEANS THE GROWTH ANIMATES, in CSS alone and with no rule of its own on
+   the box. `:empty` is the resting state and therefore the leave target (the
+   same shape `.search-pop` above uses for the popup's own reveal), so one pair
+   of rules covers both directions: the note wipes open from zero while its text
+   fades in, and the parent — a `position: fixed` column anchored by its TOP edge,
+   with no block-end inset — tracks that height every frame, so it grows downward
+   and nothing above it moves. Measured on the
+   real box at 1440: note 0 → 15px and box 46 → 65px over `--dur-enter`, with
+   opacity at 0.45 by 25ms on `--ease-enter`'s steep front.
+
+   `block-size: 0 → auto` interpolates because `interpolate-size:
+   allow-keywords` is set on `:root` (01-tokens.css); 26-dock.css collapses
+   the same way. So no max-height is guessed here and
+   then found wrong for the History box's two-line sentence.
+
+   THE ENTER ANIMATES AND THE LEAVE DOES NOT, and that asymmetry is a property of
+   the wire rather than a missing declaration. `auto` resolves against the
+   CONTENT, and `setNote` removes the text in the same style change that makes
+   `:empty` match — so on the way in `auto` is the arriving text's height and the
+   wipe has somewhere to travel, while on the way out the element is already
+   empty when the transition starts, `auto` is already 0, and only the 4px margin
+   has a distance to cover (measured: box 49 → 46 over `--dur-exit`). A fixed
+   leave height would animate it and would clip History's second line, so the
+   trade goes this way. Animating the collapse needs the TEXT to survive it,
+   which is a JS change (hold the string, toggle a class) that this pair would
+   then pick up for free.
+
+   `overflow: clip` hides the text mid-wipe, and `min-block-size: 0` is what lets
+   the height reach zero at all. This is a flex item, so its `min-block-size:
+   auto` resolves to its CONTENT-based minimum, and the text lands in the same
+   style change that stops `:empty` matching — so without the explicit 0 the enter
+   would be clamped to the text's own height from its first frame and the wipe
+   would not exist. Measured on the real box: `min-height` computes to 16px there
+   with `overflow: clip` already in force, so the overflow value alone does NOT
+   release the clamp the way the flexbox rule's wording suggests.
+
+   13-messages.css records the one hazard here — a height transition on content
+   that changes faster than the animation flickers — and it does not reach this
+   note. Its text is rewritten at most once per debounce, and a rewrite that
+   lands on the same number of lines changes no transitioned value at all, so
+   only a WRAP change re-runs the animation. Reduced motion is covered by
+   40-a11y.css's global duration override, and nothing here waits on
+   transitionend. */
+.chat-find-note,
+.page-find-note,
+.search-status {
+  overflow: clip;
+  block-size: 0;
+  min-block-size: 0;
+  margin-block-start: 0;
+  opacity: 0;
+  transition:
+    block-size var(--dur-exit) var(--ease-exit),
+    margin-block-start var(--dur-exit) var(--ease-exit),
+    opacity var(--dur-exit) var(--ease-exit);
+}
+
+.chat-find-note,
+.page-find-note {
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+}
+
+/* THE MATCH COUNTER OF BOTH FIND BARS, and it is a LINE UNDER THE CONTROLS rather
+   than a slot between the field and the buttons — which is what it was, in two
+   byte-identical rules (`.chat-find-count` here and `.editor-find-count` in
+   20-editor.css), each `min-inline-size: 4.5rem` + `white-space: nowrap`.
+
+   THAT PAIR IS WHY THE TEXT PAINTED OVER THE BUTTONS. Both writers put whole
+   SENTENCES in this element, not just a cursor: `domCounter` prints an
+   `emptyNote` for an empty walk ("No matches in 1,204 messages; not everything
+   was searched") and `paintHitPosition` appends `·`-joined per-press notices to
+   the cursor ("… · the rest are in delegate pages and run tabs · only in this
+   call's diff, which did not load"). A DECLARED `min-inline-size` REPLACES a flex
+   item's automatic minimum size, so 4.5rem let the box shrink to 72px under its
+   own text while `nowrap` refused to wrap it and the default `overflow: visible`
+   painted it straight across the four buttons and out through the popup's border.
+   Measured on the real box at 1440, fine pointer: `1 of 200 · 347 in chat` was
+   116px of ink in a 78px box, 34px over the `Aa` button; the empty-state sentence
+   was 342px of ink over ALL FOUR buttons and 55px past the border; the worst
+   composed string 600px of ink, 291px past it. The editor's bar has the same two
+   declarations and reached the same state from ~480px of bar width down (3 buttons
+   at 480, 4 at 360). Neither was width-dependent in the way it looked: the first
+   case overlaps at 1440 and not at 390, because the field's own shrink is what
+   frees the room.
+
+   So the fix is the LINE, not a bigger floor: on its own row nothing fixed-width
+   sits beside it, it wraps instead of overflowing, and the box grows — the same
+   collapse-and-grow the note above uses, shared by adding this class to that pair
+   rather than by a third mechanism. `interpolate-size: allow-keywords` (01-tokens)
+   is what makes `block-size: 0 → auto` interpolate; `min-block-size: 0` is what
+   lets it reach zero at all.
+
+   `:empty` therefore keeps the RESTING bar one row: `domCounter` answers "" for an
+   empty query, so a box just opened costs exactly its controls row, and the second
+   line arrives with the first keystroke.
+
+   The one hazard the note's own comment names — a height transition on content
+   that changes faster than the animation — does not reach this line either, for a
+   different reason: this text is rewritten per debounce AND per step, but a step
+   only moves digits inside one line, and `block-size: auto` resolves to the same
+   height, so nothing transitioned moves. Only a WRAP change animates.
+
+   `text-align` is the default START, where the slot centred its cursor in 4.5rem:
+   a wrapping sentence has to read as a line of text, and it lines up with the note
+   under it. `tabular-nums` stays, so stepping does not jiggle the digits. */
+.search-status {
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shown: the line's own height, plus the gap the column no longer carries. */
+.chat-find-note:not(:empty),
+.page-find-note:not(:empty),
+.search-status:not(:empty) {
+  block-size: auto;
+  margin-block-start: var(--sp-1);
+  opacity: 1;
+  transition:
+    block-size var(--dur-enter) var(--ease-enter),
+    margin-block-start var(--dur-enter) var(--ease-enter),
+    opacity var(--dur-enter) var(--ease-enter);
+}
+
+/* THE BUTTONS OF BOTH FIND BARS. One rule, because they were two byte-identical
+   15-declaration rules plus two identical state rules apiece, and the
+   `.page-find-btn` copy said so in a comment ("takes the same shape as the
+   transcript bar's buttons, for the same reasons") — which is the drift risk
+   written down rather than removed.
+
+   `--btn-h`, matching .fb-search-btn: the two bars disagreed at 1.75rem versus
+   the token, and 1.75rem was also short of the input beside it, so the row read
+   as misaligned before anything was centred.
+
+   `line-height: 0` is the centring half, and it is only correct because these
+   buttons hold an SVG. A replaced element sits on the baseline, so the line box's
+   STRUT is what oversizes it; collapsing the strut leaves a box that is the
+   glyph's own, and `align-items: center` then centres the ink. `.tab-close` and
+   `.shell-header-btn` are the same pairing — it is this app's convention for
+   every correctly-centred icon button.
+
+   The glyphs used to be TEXT (`↑` `↓` `×`), and no authored value could have
+   centred them: `align-items: center` centres a text item's LINE BOX, `×` is a
+   math operator drawn about the math axis, an arrow follows neither the cap nor
+   the x-height band, and each font answers differently — so the offset was
+   platform-dependent by construction. `text-box: trim-both cap alphabetic` (the
+   composer packet's fix for the pill labels) does not reach them either: it trims
+   to the CAP band, and only a letterform fills that. Hence SVG for these three
+   and the trim for `Aa` below, which IS a letterform. */
+.chat-find-btn,
+.page-find-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  inline-size: var(--btn-h);
+  block-size: var(--btn-h);
+  padding: 0;
+  color: var(--c-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--r);
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard);
+}
+
+.chat-find-btn:hover,
+.page-find-btn:hover {
+  color: var(--c-text-primary);
+  background: var(--c-hover);
+}
+
+.chat-find-btn:focus-visible,
+.page-find-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.chat-find-input {
+  inline-size: 12rem;
+  max-inline-size: 45vw;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--c-text-primary);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-size: var(--fs-base);
+  touch-action: manipulation;
+  transition: border-color var(--dur-micro) var(--ease-standard);
+}
+
+.chat-find-input:focus-visible {
+  outline: none;
+  border-color: var(--c-accent);
+}
+
+/* `.chat-find-count` carries only the no-results tint below; its shape is
+   `.search-status` above, shared with the editor's counter. */
+
+.chat-find-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* The bar's buttons take the shared rule above, beside the page find bar's. */
+
+/* Match case: the one LATCHED control in the bar, so it needs a resting-on
+   state the momentary buttons beside it do not, and the one whose glyph stays
+   TEXT — the letters ARE the affordance, where an icon for "match case" would
+   have to be learned.
+
+   So it takes the OTHER centring fix and needs both halves. `line-height: normal`
+   undoes the sibling rule's strut collapse (that answer is for a replaced
+   element, and this content is a text node), and `text-box: trim-both cap
+   alphabetic` makes the box edges the cap band, so centring the box centres the
+   letterforms with no value authored per font. `A` is a cap and `a` sits on the
+   baseline, so the band is exactly full — which is why the trim works here and
+   would not for `×` or an arrow. 15-input.css carries the long-form derivation.
+
+   No numeric line-height: the vertical offset formula has no line-height term
+   (CSS2.1 10.8.1 splits leading symmetrically), so one would move the glyphs by
+   zero — label-centring.test.ts pins that reasoning for the pill labels. */
+.chat-find-case {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+}
+
+/* Fill, edge and ink: 70-selection.css. The inset shadow it drew was a border
+ * in disguise; the control reserves a real one there. */
+
+/* No-results affordance: tint the field + counter without restructuring. */
+.chat-find-no-results .chat-find-input {
+  border-color: var(--c-red);
+}
+
+.chat-find-no-results .chat-find-count {
+  color: var(--c-red);
+}
+
+/* Match highlights: every surface that marks a match joins this rule, so all of
+   them share one colour.
+
+   `scroll-margin` keeps a match clear of the floating bar (and any sticky chrome)
+   when scrolled into view. */
+mark.find-hit,
+mark.fb-search-mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--c-accent) 32%, transparent);
+  border-radius: var(--r-sm);
+  scroll-margin-block: 20vh;
+}
+
+mark.find-hit-current {
+  color: var(--c-on-accent);
+  background: var(--c-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+
+/* Container selection, for the hits that have no mark to land on: a `message`
+   hit locates a whole message, and a match the renderer never painted (a link
+   target, an emphasis marker, a collapsed tool output drawn as pixels) lands on
+   its block. Same "look here" grammar as the settings deep-link flash
+   (17-settings.css): a pulse, stripped on animationend with a timer backstop.
+   `scroll-margin` for the same floating-bar clearance the marks get. */
+@keyframes find-target-flash {
+  0%,
+  100% {
+    outline-color: transparent;
+    background-color: transparent;
+  }
+
+  15%,
+  55% {
+    outline-color: var(--c-accent);
+    background-color: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  }
+}
+
+.find-target-flash {
+  border-radius: var(--r-sm);
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  animation: find-target-flash 1.6s var(--ease-standard);
+  scroll-margin-block: 20vh;
+}
+
+/* A flash is a "look here" cue, not information: a reader who has asked for no
+   motion still gets the scroll, and a steady ring instead of a pulsing one.
+   The class is stripped on a timer as well as on animationend, so suppressing
+   the animation here cannot leave the ring on permanently. */
+@media (prefers-reduced-motion: reduce) {
+  .find-target-flash {
+    outline-color: var(--c-accent);
+    animation: none;
+  }
+}
+
+/* Mobile LAYOUT for the two find bars, no sizes: both button bases declare
+   `inline-size`/`block-size: var(--btn-h)`, one value on every tier, and the
+   pointer tier grows only their targets. In THIS file rather than 50-mobile.css: a
+   surface's mobile overrides live beside the surface (the house pattern;
+   50-mobile.css carries only the cross-surface shell rules). */
+@media (width <= 40rem) {
+  .chat-find {
+    inset-inline: var(--sp-2);
+  }
+
+  .page-find {
+    inset-inline: var(--sp-2);
+    inline-size: auto;
+  }
+
+  .chat-find-input {
+    flex: 1;
+    inline-size: auto;
+    max-inline-size: none;
+  }
+}

@@ -1,0 +1,600 @@
+/* The workflow run card: a run's RECORD in the transcript (head, alert, one row per
+   step, foot). It renders no step CONTENT: each row is a door into `/run/{id}` with
+   that node selected. The head is the run's IDENTITY row and the foot its OUTCOME
+   row; one fact, one row. Three boxes nest (turn card, this card, step row), so the
+   radius ladder stops at --r, and each level's inline padding keeps the corners
+   concentric (child = parent radius − parent padding). Uncapped and unindented,
+   like every other evidence block (.tool-call). */
+
+.run-card {
+  /* The COLLAPSED card's content height — head, foot row, foot hairline — which is
+     the smallest real card, since only the body is inside the disclosure. Reads the
+     tokens the head and `.run-foot` read so it moves with the pointer tier; a
+     literal here under-stated a coarse card by 20px once. Under-stating an OPEN card
+     is the right error: the container grows rather than shrinking under a reader.
+     `block-heights.ts` shadows the resolved values. */
+  --run-card-content: calc(var(--row-tap) + var(--action-band-h) + 1px);
+
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--run-card-content);
+  background: var(--c-bg-secondary);
+
+  /* No leading rail. The box, its tinted border and the header glyph already say
+     "work that is not this agent's own"; a fourth channel read as decoration
+     rather than as state. The outcome tint lives on this border. */
+  border: 1px solid color-mix(in srgb, var(--c-accent) 35%, transparent);
+  border-radius: var(--r-lg);
+  font-size: var(--fs-base);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+/* The outcome tint travels on the whole BORDER, so a scan down the transcript
+   still answers "did that run work" with no reading. Shape carries it too — the
+   header glyph and every step's badge — because tint alone is one channel
+   (WCAG 1.4.1). Colour-mixed at the same 35% the resting border uses: a full
+   1px --c-red hairline around a tall card reads as an alert box. */
+.run-card[data-status="completed"] {
+  border-color: color-mix(in srgb, var(--c-green) 35%, transparent);
+}
+
+.run-card[data-status="failed"] {
+  border-color: color-mix(in srgb, var(--c-red) 35%, transparent);
+}
+
+.run-card[data-status="aborted"],
+.run-card[data-status="cancelled"] {
+  border-color: color-mix(in srgb, var(--c-yellow) 35%, transparent);
+}
+
+.run-card[data-status="paused"] {
+  border-color: color-mix(in srgb, var(--c-blue) 35%, transparent);
+}
+
+/* An unanswered ask is the run's most actionable state and it is a SECOND axis,
+   not a status: KAS blocks the asking step's turn and leaves the run `running`, so
+   `data-status` still says running and would report nothing wrong. Yellow is the
+   app's wants-you ink (see --c-dot-input in 01-tokens.css). */
+.run-card[data-asking="true"] {
+  border-color: color-mix(in srgb, var(--c-yellow) 35%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   Head — identity and verdict
+   -------------------------------------------------------------------------- */
+
+.run-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+
+  /* The same floor `.run-step-head` below and `.tool-group-header` /
+     `.subagent-header` / `.tool-header` in 14-tools.css read. A box header takes a
+     declared control-height tier; leaving it to the identity row's line box is
+     what made sibling cards in one transcript disagree by a few pixels. */
+  min-height: var(--row-tap);
+  cursor: pointer;
+  min-width: 0;
+  transition: background var(--dur-micro) var(--ease-standard);
+}
+
+/* The shared box-header recipe, not an accent tint of its own; 14-tools.css
+   `.tool-group-header` carries the rule and the gate's reason. */
+@media (any-hover: hover) {
+  .run-head:hover {
+    background: var(--c-hover);
+  }
+}
+
+.run-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--c-accent);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.run-card[data-status="completed"] .run-icon {
+  color: var(--c-green);
+}
+
+.run-card[data-status="failed"] .run-icon {
+  color: var(--c-red);
+}
+
+/* A ZERO flex basis, which is what makes this the only item in the row that yields:
+   it absorbs all the free space, so `.run-count` keeps its content width and never
+   has to ellipsize — which it could not do. `flex: 1; min-width: 0` is
+   `.tool-title`'s spelling (14-tools.css). */
+.run-name {
+  color: var(--c-accent);
+  font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Tabular digits because the counter changes under the reader's eye. It declares no
+   flex and no `white-space`: `.run-name` above absorbs the row's free space, so this
+   sits at its content width. */
+.run-count {
+  /* A box centring its compact form, so the form's runs sit where the row's alignment rule puts
+     them (15-input.css); on a line of its own the form would sit on the strut's baseline. */
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-toggle {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+
+  /* A control's label, not a hint (see --c-text-control in 01-tokens.css).
+     No background/border reset: this is a span, not a button. */
+  color: var(--c-text-control);
+  padding: 0 var(--sp-1);
+}
+
+.run-card:not(.collapsed) .run-toggle > .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+/* --------------------------------------------------------------------------
+   Alert — what the run needs from a person
+   -------------------------------------------------------------------------- */
+
+/* The state is carried by the WASH plus the lifted ink, not by a
+   state-coloured edge. The edge said the same thing the wash behind it already
+   says — the decision `.pill-status-content` records in `15-input.css`, where a
+   2px status-coloured left border went for being a second rendering of the dot
+   two pixels away, in the one channel the card uses for its own edge. The
+   non-colour channel is the alert's own text: `fundamentals/run-card.ts` writes
+   the state into `alert.textContent`, on a `role="status"` live region. */
+/* A notice is a hue wash of its state over the container, never a rung. Every
+   kind `renderAlert` writes has an arm, so the base carries no fill. */
+.run-alert {
+  margin: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--c-text-primary);
+}
+
+.run-alert[data-kind="paused"] {
+  background: color-mix(in srgb, var(--c-blue) 8%, transparent);
+}
+
+.run-alert[data-kind="failed"] {
+  background: color-mix(in srgb, var(--c-red) 8%, transparent);
+}
+
+/* The two stopped-short states share the amber the footer glyph gives them. */
+.run-alert[data-kind="input"],
+.run-alert[data-kind="stopped"] {
+  background: color-mix(in srgb, var(--c-yellow) 10%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   Body — the step rows
+   -------------------------------------------------------------------------- */
+
+/* The disclosure region. Its padding lives here rather than on the card so the
+   region collapses to a true zero height (the same reason the git panel's
+   collapsible sections put padding on an inner wrapper). */
+.run-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border-block-start: 1px solid var(--c-border);
+  min-width: 0;
+  overflow: hidden;
+  transition: height var(--dur-standard) var(--ease-standard);
+}
+
+.run-body[aria-hidden="true"] {
+  padding-block: 0;
+  border-block-start: none;
+}
+
+.run-steps {
+  display: flex;
+  flex-direction: column;
+  /* A coarse step head is 44px, so its own height spaces the steps. */
+  gap: max(var(--sp-05), var(--sp-1) - var(--hit-grow));
+  min-width: 0;
+}
+
+/* A CONTAINER (a loop, a parallel, a nested sequence) is structure, not work, so it
+   is a plain label over its members rather than another step box: no state mark, no
+   clock, no rail. Its members hang off a 1px rule under the kind glyph, which is the
+   one seam (a fill step here would be a fifth rung inside the card). */
+.run-group {
+  display: flex;
+  flex-direction: column;
+  gap: max(var(--sp-05), var(--sp-1) - var(--hit-grow));
+  min-width: 0;
+}
+
+/* The inline padding is `.run-step-head`'s plus its 1px border, so the kind glyph
+   sits in the same column as the step marks beside it. */
+.run-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) calc(var(--sp-2) + 1px) 0;
+  min-width: 0;
+}
+
+.run-group-glyph {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  min-inline-size: 1rem;
+  color: var(--c-text-tertiary);
+}
+
+.run-group-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-group-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* The rule lands under the glyph's centre: the head's inline padding plus half the
+   1rem glyph column. */
+.run-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: max(var(--sp-05), var(--sp-1) - var(--hit-grow));
+  min-width: 0;
+  margin-inline-start: calc(var(--sp-2) + 1px + 0.5rem);
+  padding-inline-start: calc(var(--sp-2) + 0.5rem);
+  border-inline-start: 1px solid var(--c-border);
+}
+
+.run-group-body:empty {
+  display: none;
+}
+
+.run-step {
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-well);
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* A step that needs reading is the one a scan must find, so failure gets a rail
+   of its own. Everything else stays quiet: twenty green rails would be noise. */
+.run-step[data-status="fail"] {
+  border-color: color-mix(in srgb, var(--c-red) 45%, var(--c-border));
+}
+
+.run-step[data-status="running"] {
+  border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-border));
+}
+
+/* A step waiting on a person is the other row a scan must find, and unlike a
+   failure it is still actionable — so it earns a rail too. Blue for a pause (KAS
+   stopped it and may resume on its own), yellow for an unanswered ask (nothing
+   moves until somebody clicks), which is the same pair the head's status word and
+   the alert use. */
+.run-step[data-status="waiting"] {
+  border-color: color-mix(in srgb, var(--c-blue) 45%, var(--c-border));
+}
+
+.run-step[data-status="input"] {
+  border-color: color-mix(in srgb, var(--c-yellow) 55%, var(--c-border));
+}
+
+/* A step that never ran recedes rather than disappearing: the reader still needs
+   to know it is in the plan, which is exactly what the spine cannot say once the
+   card is open. */
+.run-step[data-status="pending"],
+.run-step[data-status="skipped"] {
+  opacity: 0.6;
+}
+
+.run-step-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  min-height: var(--row-tap);
+  cursor: pointer;
+  min-width: 0;
+  transition: background var(--dur-micro) var(--ease-standard);
+}
+
+@media (any-hover: hover) {
+  .run-step-head:hover {
+    background: var(--c-hover);
+  }
+}
+
+/* Touch: the row is 44px under a finger, so the facts take a second line under the name
+   rather than its width, as a run bar row's do; the clock stays on the first. An empty
+   facts line is a zero-height track with no row gap, so that row's name stays centred. */
+:where(:root[data-pointer="coarse"]) .run-step-head {
+  display: grid;
+  grid-template-columns: [glyph] auto [name] minmax(0, 1fr) [dur] auto [end];
+  align-content: center;
+  row-gap: 0;
+
+  & > .run-step-glyph {
+    grid-area: 1 / glyph / span 2;
+  }
+
+  & > .run-step-name {
+    grid-area: 1 / name;
+  }
+
+  & > .run-step-meta {
+    grid-area: 2 / name / auto / end;
+  }
+
+  & > .run-step-dur {
+    grid-area: 1 / dur;
+  }
+}
+
+/* THE MARK SLOT RENDERS BOTH AN SVG AND A BARE CHARACTER, because this vocabulary
+   holds both: `ok` / `fail` / `warn` are solid road-sign SVGs from the shared
+   outcome set, `input` and `skipped` keep a character, and the in-flight
+   states are the rings below. Either way outcome is a shape and not only a
+   tint. A grid box centres both kinds, blockifies the SVG, and holds a fixed size
+   so every row's name starts on one x whatever mark it carries; `font-size` and
+   `line-height` stay for the two character states. */
+.run-step-glyph {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  font-size: var(--fs-sm);
+  line-height: 1;
+  color: var(--c-text-tertiary);
+}
+
+.run-step[data-status="ok"] .run-step-glyph {
+  color: var(--c-green);
+}
+
+.run-step[data-status="fail"] .run-step-glyph {
+  color: var(--c-red);
+}
+
+.run-step[data-status="warn"] .run-step-glyph {
+  color: var(--c-yellow);
+}
+
+/* An unanswered ask reads as a "?" rather than as another ring, because it is the
+   one step state a reader is meant to ACT on and a shape says that where a hue
+   cannot (WCAG 1.4.1 — the same reason every state here carries a shape). It is one
+   of the two states that keep a CHARACTER rather than taking a silhouette. Still,
+   not animated: motion in this app means in flight, and a step waiting on a person
+   is not. */
+.run-step[data-status="input"] .run-step-glyph {
+  color: var(--c-yellow);
+  font-weight: var(--fw-semibold);
+}
+
+/* Running and waiting have no badge character, so a RING is the glyph, and the two
+   differ by MOTION, the axis the tab dot and the tool card use: the running step's
+   `.spinner` (`paintStateMark`) means work is happening, this still ring means the
+   step is open and nothing is moving. `--dot-size` plus `border-box` make it the
+   settled mark's size (`state-column-size.test.ts`); the slot is `place-items:
+   center`, so it centres what fits. */
+.run-step[data-status="waiting"] .run-step-glyph::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  inline-size: var(--dot-size);
+  block-size: var(--dot-size);
+  border: 0.125rem solid var(--c-blue);
+  border-radius: 50%;
+}
+
+.run-step-glyph > .spinner {
+  --spinner-size: var(--dot-size);
+}
+
+/* Shrinkable, or the row overflows and `.run-step`'s clip eats `.run-step-dur`:
+   `.run-step-meta` is `flex: 1`, so once it has given back its grown width a zero
+   flex basis leaves it nothing more to absorb. That ordering is why no shrink
+   weighting is needed — the meta yields first, this name only once it must. */
+.run-step-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Agent, model, retries, failure reason — the facts KAS reports per step (the
+   pass and the branch are the enclosing group's), in one line that ellipsizes
+   rather than wrapping, because a step row that grows to two lines makes a
+   ten-step run unscannable. */
+.run-step-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.run-step-dur {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A step's captured output is its RESULT, so it sits on the row rather than behind
+   a disclosure with its working transcript — the same rule the delegated-work
+   card's footer follows. Two lines, then it clamps: the full text is on the run
+   page, which is where the row leads.
+
+   THE TRAILING SPACE IS A MARGIN, NOT PADDING. `overflow: hidden` clips at the
+   PADDING box, so a `-webkit-line-clamp` box with block-end padding paints the
+   clipped line INSIDE that band — the ellipsis says two lines and a half-height
+   third one renders under it (measured in Chromium 151: a 7px sliver in an 8px
+   band). A margin is outside the clip region, and the visible gap inside
+   `.run-step` survives because that row is `overflow: hidden`: it establishes a BFC,
+   so the margin cannot collapse out of it, and the capture is the row's last
+   child. */
+.run-step-capture {
+  padding: 0 var(--sp-2) 0 calc(var(--sp-2) + 1rem + var(--sp-2));
+  margin-block-end: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* `.run-step-body` is DELETED, and with it the `content-visibility: hidden` rule
+   that made a closed row cheap to lay out. It hosted the step's own transcript
+   through the same block dispatcher as the main one, and `content-visibility`
+   skips layout and paint but NOT construction — so every tool card and reasoning
+   trace of every step was built in the transcript whether or not a row was opened.
+   The row is a door into `/run/{id}` now and the step's transcript is rendered
+   there. Nothing replaces the rule: there is no closed region left to skip. */
+
+/* --------------------------------------------------------------------------
+   Outputs — what the run produced
+   -------------------------------------------------------------------------- */
+
+/* Artifacts and captured outputs merged into one key/value list: KAS keeps them
+   apart because they are produced differently, but to a reader they are the same
+   question. A two-column grid rather than a dl's default block flow so the values
+   line up and a long one wraps under itself instead of pushing the keys. */
+.run-outputs {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-2) 0;
+  border-block-start: 1px solid var(--c-border);
+  font-size: var(--fs-xs);
+}
+
+.run-output-key {
+  font-family: var(--font-mono);
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+/* A value is rendered markdown (markdown.ts gives it `.cp .cp-prose`): `none` because `.cp`
+   paints its host with the library's page surface, `inherit` because it sets its own UI
+   type over the list's `--fs-xs`, and the prose owns line breaks. */
+.run-output-val {
+  --cp-measure: none;
+
+  margin: 0;
+  min-width: 0;
+  color: var(--c-text-primary);
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* A step that captured but said nothing. Rendered rather than dropped, because KAS
+   writes a key only for a step that CAPTURED — so an empty value is the step
+   reporting it finished silently, which is indistinguishable from "never ran" if the
+   row is omitted. Quiet: it is a sentence about the absence. */
+.run-output-val-empty {
+  color: var(--c-text-tertiary);
+}
+
+/* --------------------------------------------------------------------------
+   Foot — the outcome, and the way out
+   -------------------------------------------------------------------------- */
+
+/* Outside the disclosure, so a collapsed card still states its result. The band is the
+   turn footer's (29-turns.css): `--action-band-h` with `.run-open` centred in it, so its
+   hover fill keeps the footer buttons' air above and below. Box rung with a rule, like
+   every nested foot. */
+.run-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  /* The band plus the hairline above it, which the border box counts. */
+  min-height: calc(var(--action-band-h) + 1px);
+  padding-block: 0;
+  padding-inline: var(--sp-3);
+  border-block-start: 1px solid var(--c-border);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-ledger {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  color: var(--c-text-secondary);
+  text-decoration: none;
+
+  /* The turn footer's control box height (61-mcp-tools.css), its own target on both
+     tiers. The `padding-inline` is the hover wash's inset, not the target. The foot's
+     `--sp-3` inline padding exceeds the card's inner radius, so the wash's corner sits
+     clear of the card's arc and `--r-sm` needs no concentric radius. */
+  height: var(--btn-h-sm);
+  padding-inline: var(--sp-1);
+  border-radius: var(--r-sm);
+  transition:
+    color var(--dur-micro),
+    background var(--dur-micro) var(--ease-standard);
+}
+
+.run-open:hover {
+  color: var(--c-text-primary);
+  background: color-mix(in srgb, var(--c-text-primary) 8%, transparent);
+}
+
+.run-open-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}

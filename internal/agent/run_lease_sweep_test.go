@@ -1,0 +1,904 @@
+package agent
+
+// The unacceptable failure is cancelling a live run, so most cases assert a refusal.
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/marotte/internal/marotte"
+	"github.com/cplieger/marotte/internal/runlease"
+)
+
+// kasRuns builds a workflow/list reply, defaulting `workflowName` to `name` as the wire always carries both.
+func kasRuns(t *testing.T, rows ...map[string]any) json.RawMessage {
+	t.Helper()
+	if rows == nil {
+		rows = []map[string]any{}
+	}
+	for _, row := range rows {
+		if _, ok := row["workflowName"]; !ok {
+			row["workflowName"] = row["name"]
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"runs": rows})
+	if err != nil {
+		t.Fatalf("marshal runs: %v", err)
+	}
+	return raw
+}
+
+// inspectReply builds a KAS inspect reply. It takes the workflow id: the predicate refuses a reply naming another run.
+// inspectOfRow is KAS's inspect reply for a run whose state carries row's fields, as its list row shows them.
+func inspectOfRow(t *testing.T, row map[string]any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"workflowId": row["workflowId"], "state": row})
+	if err != nil {
+		t.Fatalf("Setup: marshal inspect: %v", err)
+	}
+	return raw
+}
+
+func inspectReply(t *testing.T, workflowID string, status marotte.RunStatus, reason string) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"workflowId": workflowID,
+		"state": map[string]any{
+			"status": status, "pauseReason": reason, "parentSessionId": testLaunchSession,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal inspect: %v", err)
+	}
+	return raw
+}
+
+// inspectLaunched is inspectReply for a run of recipe launched from parent, the origin a run verb hosts it from.
+func inspectLaunched(t *testing.T, workflowID string, status marotte.RunStatus, parent, recipe string) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"workflowId": workflowID,
+		"state":      map[string]any{"status": status, "parentSessionId": parent, "workflowName": recipe},
+	})
+	if err != nil {
+		t.Fatalf("marshal inspect: %v", err)
+	}
+	return raw
+}
+
+// fromParent is an inspect reply raw with its state naming parent as the run's launching session.
+func fromParent(t *testing.T, raw json.RawMessage, parent string) json.RawMessage {
+	t.Helper()
+	var reply map[string]any
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatalf("Setup: unmarshal inspect: %v", err)
+	}
+	state, _ := reply["state"].(map[string]any)
+	if state == nil {
+		t.Fatal("Setup: the inspect reply has no state")
+	}
+	state["parentSessionId"] = parent
+	out, err := json.Marshal(reply)
+	if err != nil {
+		t.Fatalf("Setup: marshal inspect: %v", err)
+	}
+	return out
+}
+
+// launchedHead is the gate's head for a run of recipe launched from parent.
+func launchedHead(status marotte.RunStatus, parent, recipe string) *runHead {
+	return &runHead{Status: string(status), ParentSessionID: parent, WorkflowName: recipe}
+}
+
+// inspectPaused is the ordinary positive shape: this run, paused, for this reason.
+func inspectPaused(t *testing.T, workflowID, reason string) json.RawMessage {
+	t.Helper()
+	return inspectReply(t, workflowID, marotte.RunStatusPaused, reason)
+}
+
+// reason and detail are separate since they can disagree. `occurredAt` is written because KAS sends
+// it.
+func inspectPausedWithDetail(t *testing.T, workflowID, reason string, d pauseDetail) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"workflowId": workflowID,
+		"state": map[string]any{
+			"status":      marotte.RunStatusPaused,
+			"pauseReason": reason,
+			"pauseDetail": map[string]any{
+				"class": d.Class, "code": d.Code,
+				"occurredAt": "2026-09-04T12:03:43.000Z",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal inspect: %v", err)
+	}
+	return raw
+}
+
+// A parallel branch's pause, verbatim from a real run (KAS 2.21.0): the sentence matches no reason arm and
+// the detail equals a plain step's.
+const branchWrapperReason = "Parallel 'phase1' is waiting on branch 'live-verify' " +
+	"(branch paused on transient error EAI_AGAIN)."
+
+// branchWaitReason is the same wrapper with no cause, which interruptions, failures and need-input parks all produce.
+const branchWaitReason = "Parallel 'phase1' is waiting on branch 'live-verify'."
+
+// KAS's pauseVerdict reasons verbatim (kiro-cli 2.32.0 unless suffixed), never derived from the production
+// prefixes, so a reword shows here.
+const (
+	interruptedReason      = "Step interrupted (agent shutdown or connection reset); resuming the run retries the step."
+	modelServiceReason     = "Model service error (service 5xx or throttling); resuming the run retries the step."
+	stallReason            = "Model stream stalled (no data received from the model); the run is paused and can be resumed."
+	permanentReason        = "Step paused after a transient error; resuming the run retries the step."
+	interruptedReason2311  = "Step interrupted (agent shutdown or connection reset); will resume."
+	modelServiceReason2311 = "Transient model service error (service 5xx/throttling); will resume."
+	permanentReason2311    = "Step paused after a transient error; will resume."
+)
+
+func transientDetail() pauseDetail {
+	return pauseDetail{
+		Class: transientErrorClass,
+		Code:  "EAI_AGAIN",
+	}
+}
+
+// TestSweepLeases_NeverTouchesARunItDoesNotOwn pins that each case is live or not marotte's, and each would be
+// cancelled by one plausible widening. Bridge presence is unused: after a restart no run has one.
+func TestSweepLeases_NeverTouchesARunItDoesNotOwn(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		lease  *runlease.Lease
+		status marotte.RunStatus
+		reason string
+	}{
+		"a TUI-launched run, which has no lease": {
+			lease: nil, status: marotte.RunStatusPaused, reason: stalePauseReason,
+		},
+		"an agent-launched run, which its chat resumes": {
+			lease:  &runlease.Lease{WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish"},
+			status: marotte.RunStatusPaused, reason: stalePauseReason,
+		},
+		"a run paused by a policy stop": {
+			lease:  &runlease.Lease{WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish"},
+			status: marotte.RunStatusPaused, reason: "Maximum iterations reached",
+		},
+		"a run paused by a person on purpose": {
+			lease:  &runlease.Lease{WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish"},
+			status: marotte.RunStatusPaused, reason: "Paused by user request",
+		},
+		"a run that is still running": {
+			lease:  &runlease.Lease{WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish"},
+			status: "running", reason: "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			br.callResults = map[string]json.RawMessage{
+				methodKiroWorkflowList: kasRuns(t, map[string]any{
+					"workflowId": "wf_1", "name": "publish", "status": tc.status,
+				}),
+				methodKiroWorkflowInspect: inspectPaused(t, "wf_1", tc.reason),
+				methodKiroWorkflowCancel:  json.RawMessage(`{}`),
+			}
+			if tc.lease != nil {
+				if err := h.runs.leaseStore().Put(t.Context(), tc.lease); err != nil {
+					t.Fatalf("Put: %v", err)
+				}
+			}
+			// No live bridge in any case, as after a restart.
+			if h.bridge.mgr.get(runChatOf("wf_1")) != nil {
+				t.Fatal("the fixture registered a bridge; the sweep must be wrong-by-default without one")
+			}
+
+			h.runs.sweepLeases(t.Context())
+
+			if got := h.runs.endReason("wf_1"); got != "" {
+				t.Errorf("the sweep recorded %q against a run it does not own", got)
+			}
+			for _, m := range br.callLog() {
+				if m == methodKiroWorkflowCancel {
+					t.Fatal("the sweep CANCELLED a live run; this is the failure the predicate " +
+						"is narrow to prevent")
+				}
+			}
+			if tc.lease != nil {
+				if _, held := h.runs.lease("wf_1"); !held {
+					t.Error("the sweep released the lease of a run it must leave alone")
+				}
+			}
+		})
+	}
+}
+
+// TestSweepLeases_ReleasesTerminalLeasesImmediately pins that bookkeeping for both origins; an agent lease
+// outliving its run keeps its chat exempt from eviction.
+func TestSweepLeases_ReleasesTerminalLeasesImmediately(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowList: kasRuns(t, map[string]any{
+			"workflowId": "wf_1", "name": "publish", "status": "completed",
+		}),
+	}
+	leaseRun(t, h, runlease.Lease{WorkflowID: "wf_1", Recipe: "publish", ChatID: "c-live"})
+
+	h.runs.sweepLeases(t.Context())
+
+	if _, held := h.runs.lease("wf_1"); held {
+		t.Error("a terminal run kept its lease")
+	}
+	if slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+		t.Fatal("the bookkeeping arm cancelled a run KAS already reported terminal")
+	}
+	if got := h.runs.endReason("wf_1"); got != "" {
+		t.Errorf("a terminal run was recorded as %q; nothing was cancelled", got)
+	}
+}
+
+// A lease whose launching session is in no chat goes at the boot without a word to kiro-cli, whatever its run's state:
+// an earlier release's run stopped with its engine. One that records no launching session stays until the list or a
+// chat settles it.
+func TestSweepLeases_DropsTheLeaseOfARunNoChatHereStarted(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: kasRuns(t,
+		map[string]any{"workflowId": "wf_old", "name": "publish", "status": "paused"},
+		map[string]any{"workflowId": "wf_chat", "name": "publish", "status": "paused"},
+		map[string]any{"workflowId": "wf_unknown", "name": "publish", "status": "paused"},
+	)}
+	for _, l := range []runlease.Lease{
+		{WorkflowID: "wf_old", Recipe: "publish", ParentSessionID: "sess_host"},
+		{WorkflowID: "wf_unknown", Recipe: "publish"},
+		{WorkflowID: "wf_chat", Recipe: "publish", ChatID: "c-live"},
+	} {
+		if err := h.runs.leaseStore().Put(t.Context(), &l); err != nil {
+			t.Fatalf("Setup: lease: %v", err)
+		}
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	for id, want := range map[string]bool{"wf_old": false, "wf_chat": true, "wf_unknown": true} {
+		if _, held := h.runs.lease(id); held != want {
+			t.Errorf("lease of %s held = %v, want %v", id, held, want)
+		}
+	}
+	if slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+		t.Error("the sweep cancelled a run")
+	}
+}
+
+// TestSweepLeases_AbsenceStartsAClockWithoutReleasing pins the first miss.
+func TestSweepLeases_AbsenceStartsAClockWithoutReleasing(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: kasRuns(t)}
+	br.callErrs = map[string]error{methodKiroWorkflowInspect: errHoldFault}
+	if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+		WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish",
+	}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	got, held := h.runs.lease("wf_1")
+	if !held {
+		t.Fatal("an absent run lost its lease without terminal evidence")
+	}
+	if got.FirstAbsentAt.IsZero() {
+		t.Error("an absent run did not start its continuous-absence clock")
+	}
+	if slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+		t.Fatal("absence caused a cancel; the backstop is bookkeeping-only")
+	}
+}
+
+// TestRecipeIdle_ReappearanceClearsTheAbsenceClock pins continuity.
+func TestRecipeIdle_ReappearanceClearsTheAbsenceClock(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowList: kasRuns(t, map[string]any{
+			"workflowId": "wf_1", "name": "publish", "status": "running",
+		}),
+	}
+	if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+		WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish",
+		FirstAbsentAt: time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	if err := h.runs.recipeIdle(t.Context(), "another-recipe"); err != nil {
+		t.Fatalf("recipeIdle(another-recipe): %v", err)
+	}
+	got, held := h.runs.lease("wf_1")
+	if !held {
+		t.Fatal("a listed live run lost its lease")
+	}
+	if !got.FirstAbsentAt.IsZero() {
+		t.Errorf("FirstAbsentAt = %v after reappearance, want zero", got.FirstAbsentAt)
+	}
+}
+
+// TestSweepLeases_InspectUnknownReleasesImmediately pins the definitive
+// per-run answer KAS gives after its stale-run reconciliation.
+func TestSweepLeases_InspectUnknownReleasesImmediately(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: kasRuns(t)}
+	br.callRPCErrs = map[string]*marotte.RPCError{
+		methodKiroWorkflowInspect: workflowNotFoundErr(),
+	}
+	if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+		WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish",
+	}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	if _, held := h.runs.lease("wf_1"); held {
+		t.Error("inspect confirmed an unknown workflow, but its lease survived")
+	}
+}
+
+// TestSweepLeases_InspectFailureStartsTheClock pins the fail-safe branch.
+func TestSweepLeases_InspectFailureStartsTheClock(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: kasRuns(t)}
+	br.callErrs = map[string]error{methodKiroWorkflowInspect: errHoldFault}
+	if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+		WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish",
+	}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	got, held := h.runs.lease("wf_1")
+	if !held || got.FirstAbsentAt.IsZero() {
+		t.Errorf("lease after inspect failure = %+v, held=%v; want held with absence clock", got, held)
+	}
+}
+
+// TestSweepLeases_EmptySuccessfulListReleasesNothing pins that one short reply must not drop every lease.
+func TestSweepLeases_EmptySuccessfulListReleasesNothing(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: kasRuns(t)}
+	br.callErrs = map[string]error{methodKiroWorkflowInspect: errHoldFault}
+	for _, id := range []string{"wf_1", "wf_2", "wf_3"} {
+		if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+			WorkflowID: id, ChatID: "c-" + id, Recipe: "publish",
+		}); err != nil {
+			t.Fatalf("Put(%s): %v", id, err)
+		}
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	if got := len(h.runs.leaseStore().List()); got != 3 {
+		t.Errorf("leases after empty successful list = %d, want 3", got)
+	}
+}
+
+// A run kiro-cli's list has not held for longer than the absence budget, and that inspect cannot settle, gives its lease
+// back: nothing else ever would. It is not cancelled, since nobody knows that it still runs.
+func TestSweepLeases_ContinuousAbsenceBackstopReleases(t *testing.T) {
+	logs := captureLogs(t)
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: kasRuns(t)}
+	br.callErrs = map[string]error{methodKiroWorkflowInspect: errHoldFault}
+	if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+		WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish", FirstAbsentAt: time.Now().Add(-6 * time.Hour),
+	}); err != nil {
+		t.Fatalf("Put lease: %v", err)
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	if _, held := h.runs.lease("wf_1"); held {
+		t.Error("a lease continuously absent past the budget was not released")
+	}
+	if slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+		t.Fatal("the absence backstop cancelled the run")
+	}
+	if out := logs.String(); !strings.Contains(out, `"level":"WARN"`) ||
+		!strings.Contains(out, "no terminal signal was ever seen") {
+		t.Errorf("absence backstop log = %s, want WARN stating no terminal signal was seen", out)
+	}
+}
+
+// TestSweepLeases_LeavesEveryLeaseAloneWhenTheListFails pins that at boot kiro-cli may still be installing.
+func TestSweepLeases_LeavesEveryLeaseAloneWhenTheListFails(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callErrs = map[string]error{methodKiroWorkflowList: errHoldFault}
+	if err := h.runs.leaseStore().Put(t.Context(), &runlease.Lease{
+		WorkflowID: "wf_1", ChatID: "c-wf_1", Recipe: "publish",
+	}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	h.runs.sweepLeases(t.Context())
+
+	if _, held := h.runs.lease("wf_1"); !held {
+		t.Error("an unreadable run list released a lease, so a live run's envelope is gone")
+	}
+	for _, m := range br.callLog() {
+		if m == methodKiroWorkflowCancel {
+			t.Fatal("the sweep cancelled a run it could not see the status of")
+		}
+	}
+}
+
+// TestRecipeIdle_RefusesALabelledRunOfTheSameRecipe pins that `name` is `runLabel ?? workflowName`, so matching on it failed open.
+func TestRecipeIdle_RefusesALabelledRunOfTheSameRecipe(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowList: kasRuns(t, map[string]any{
+			"workflowId": "wf_live", "status": "running",
+			// KAS's watch stamp made the name `<recipe>-<targetId>`.
+			"name": "publish-pr-4127", "workflowName": "publish",
+		}),
+	}
+
+	if err := h.runs.recipeIdle(t.Context(), "publish"); err == nil {
+		t.Fatal("admission allowed a second live run of a recipe whose live run wears a label")
+	}
+}
+
+// TestRecipeIdle_StillRefusesEveryBlockingRowItCannotExplain pins that only KAS's list sees agent and TUI runs.
+func TestRecipeIdle_StillRefusesEveryBlockingRowItCannotExplain(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		lease  *runlease.Lease
+		status marotte.RunStatus
+		reason string
+	}{
+		"a TUI-launched run, unleased": {
+			lease: nil, status: marotte.RunStatusPaused, reason: stalePauseReason,
+		},
+		"an agent-launched run": {
+			lease:  &runlease.Lease{WorkflowID: "wf_old", Recipe: "publish"},
+			status: marotte.RunStatusPaused, reason: stalePauseReason,
+		},
+		"a leased run that is still running": {
+			lease:  &runlease.Lease{WorkflowID: "wf_old", Recipe: "publish"},
+			status: "running", reason: "",
+		},
+		"a leased run paused on purpose": {
+			lease:  &runlease.Lease{WorkflowID: "wf_old", Recipe: "publish"},
+			status: marotte.RunStatusPaused, reason: "Paused by user request",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			br.callResults = map[string]json.RawMessage{
+				methodKiroWorkflowList: kasRuns(t, map[string]any{
+					"workflowId": "wf_old", "name": "publish", "status": tc.status,
+				}),
+				methodKiroWorkflowInspect: inspectPaused(t, "wf_old", tc.reason),
+				methodKiroWorkflowCancel:  json.RawMessage(`{}`),
+			}
+			if tc.lease != nil {
+				if err := h.runs.leaseStore().Put(t.Context(), tc.lease); err != nil {
+					t.Fatalf("Put: %v", err)
+				}
+			}
+
+			if err := h.runs.recipeIdle(t.Context(), "publish"); err == nil {
+				t.Fatal("admission allowed a second live run of one recipe")
+			}
+			for _, m := range br.callLog() {
+				if m == methodKiroWorkflowCancel {
+					t.Fatal("admission cancelled a run it cannot explain")
+				}
+			}
+		})
+	}
+}
+
+// TestLeaseSweepBudget_ExceedsThePerCallTimeout pins that the sequential inspects need a budget above one call.
+func TestLeaseSweepBudget_ExceedsThePerCallTimeout(t *testing.T) {
+	t.Parallel()
+	if leaseSweepBudget <= sessionListTimeout {
+		t.Errorf("leaseSweepBudget = %v, not longer than one call's %v, so the sweep would "+
+			"time out before its first inspect could answer", leaseSweepBudget, sessionListTimeout)
+	}
+	if leaseSweepBudget > 5*time.Minute {
+		t.Errorf("leaseSweepBudget = %v; a boot goroutine holding the engine that long "+
+			"is a stall, not a sweep", leaseSweepBudget)
+	}
+}
+
+// TestResumablePause_CoversEveryInvoluntaryPauseAndNothingElse pins that of KAS's pause causes (involuntary, waiting
+// on a human, policy) only the first may resume unasked; the negatives include what a loose prefix swallows.
+func TestResumablePause_CoversEveryInvoluntaryPauseAndNothingElse(t *testing.T) {
+	t.Parallel()
+	transient := transientDetail()
+
+	for name, tc := range map[string]struct {
+		detail *pauseDetail
+		reason string
+		want   bool
+	}{
+		// The reason arm, no detail. Involuntary.
+		"the reconcile's restart literal": {nil, stalePauseReason, true},
+		"an interrupted step":             {nil, interruptedReason, true},
+		"a transient model 5xx":           {nil, modelServiceReason, true},
+		"a transient network code":        {nil, "Transient connection error (EAI_AGAIN); the run is paused and can be resumed.", true},
+		"a different network code":        {nil, "Transient connection error (ECONNRESET); the run is paused and can be resumed.", true},
+		// A run paused before the upgrade keeps the older wording on disk.
+		"an interrupted step, 2.31.1 wording":   {nil, interruptedReason2311, true},
+		"a transient model 5xx, 2.31.1 wording": {&transient, modelServiceReason2311, true},
+		"a stalled stream":                      {&transient, stallReason, true},
+
+		// KAS's permanent arm: a resume retries the step, but nobody chose it as transient.
+		"a permanent fault":                 {nil, permanentReason, false},
+		"a permanent fault, 2.31.1 wording": {nil, permanentReason2311, false},
+
+		// Waiting on a human.
+		"a step that asked for input":   {nil, "Step requested user input via send_message.", false},
+		"a step awaiting the next turn": {nil, "Step 'review' is waiting for the next user message.", false},
+		"a step awaiting user input":    {nil, "Step 'design' is waiting for user input.", false},
+
+		// Policy or over.
+		"a repeat at maxIterations":   {nil, "Repeat 'implement' reached maxIterations.", false},
+		"a repeat aborted at the cap": {nil, "Repeat 'implement' aborted at maxIterations.", false},
+		"a recorded failure":          {nil, "Run failed: the reviewer never approved", false},
+		"a deliberate pause":          {nil, "Paused by user request", false},
+
+		// Shapes a careless prefix would swallow, detail-less so the prefix stays tested.
+		"no reason at all":                           {nil, "", false},
+		"the network phrase mid-sentence":            {nil, "Step failed: Transient connection error (EAI_AGAIN)", false},
+		"the network phrase without its parenthesis": {nil, "Transient connection error EAI_AGAIN", false},
+		"a permanent connection failure":             {nil, "Permanent connection error (ENOTFOUND); the run failed.", false},
+		"the interruption literal truncated":         {nil, "Step interrupted (agent shutdown or connection reset)", false},
+		"the restart literal in different case":      {nil, "interrupted by agent restart; the previously running step was paused for resume.", false},
+
+		// The detail arm, with no accepted reason: executeParallel's wrapper matches nothing.
+		"a transient fault inside a parallel branch": {&transient, branchWrapperReason, true},
+		// Unseen prose: the class still decides.
+		"a classified fault under prose no arm knows": {&transient, "Something upstream re-worded this.", true},
+		// No prose at all: the class is still a verdict.
+		"a classified fault with no reason at all": {&transient, "", true},
+
+		// A class match, not presence.
+		"a permanent fault carrying a detail": {
+			&pauseDetail{Class: "permanent", Code: "ENOTFOUND"},
+			branchWaitReason, false,
+		},
+		"a detail with an empty class": {
+			&pauseDetail{Code: "EAI_AGAIN"},
+			branchWaitReason, false,
+		},
+		"a detail whose class is a prefix of the transient one": {
+			&pauseDetail{Class: "transient", Code: "EAI_AGAIN"},
+			branchWaitReason, false,
+		},
+		// A parallel need-input park: the wrapper without detail stays false (run_ask.go's signal handles it).
+		"a need-input park inside a parallel branch": {nil, branchWaitReason, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := resumablePause(tc.reason, tc.detail); got != tc.want {
+				t.Errorf("resumablePause(%q, %+v) = %v, want %v",
+					tc.reason, tc.detail, got, tc.want)
+			}
+		})
+	}
+}
+
+// An automatic resume takes a pause nobody chose: kiro-cli's restart literal, an interrupted step and a transient fault,
+// read from the detail where the reason is a parallel branch's wrapper, and never the wrapper alone, since that one
+// sentence covers a step waiting for an answer, an interruption and a permanent failure alike.
+func TestResumablePause_TakesThePausesNobodyChose(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		reply json.RawMessage
+		want  bool
+	}{
+		"kiro-cli's restart literal":         {inspectPaused(t, "wf_1", stalePauseReason), true},
+		"an interrupted step":                {inspectPaused(t, "wf_1", interruptedReason), true},
+		"a transient model 5xx":              {inspectPaused(t, "wf_1", modelServiceReason), true},
+		"a transient network code":           {inspectPaused(t, "wf_1", "Transient connection error (EAI_AGAIN); the run is paused and can be resumed."), true},
+		"a branch wrapper, transient detail": {inspectPausedWithDetail(t, "wf_1", branchWrapperReason, transientDetail()), true},
+		"a branch wrapper with no detail":    {inspectPaused(t, "wf_1", branchWaitReason), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			br.callResults = map[string]json.RawMessage{methodKiroWorkflowInspect: tc.reply}
+			if resume, _ := autoResumable(t, h.runs, "wf_1"); resume != tc.want {
+				t.Errorf("an automatic resume = %v, want %v", resume, tc.want)
+			}
+		})
+	}
+}
+
+// TestAutomaticResume_KeepsItsSiblingsThreeConditions pins that only the reason predicate is wider; status is
+// re-read since a reason outlives its pause.
+func TestAutomaticResume_KeepsItsSiblingsThreeConditions(t *testing.T) {
+	t.Parallel()
+	transient := "Transient connection error (EAI_AGAIN); the run is paused and can be resumed."
+
+	t.Run("an involuntary pause on this paused run is resumable", func(t *testing.T) {
+		h, _, br := newTestHub(t)
+		br.callResults = map[string]json.RawMessage{
+			methodKiroWorkflowInspect: inspectPaused(t, "wf_1", transient),
+		}
+		if resume, _ := autoResumable(t, h.runs, "wf_1"); !resume {
+			t.Error("an automatic resume = false for a transient-network pause on this very run")
+		}
+	})
+
+	for name, reply := range map[string]json.RawMessage{
+		"a run KAS says is running":  inspectReply(t, "wf_1", "running", transient),
+		"a run KAS says completed":   inspectReply(t, "wf_1", "completed", transient),
+		"a reply carrying no status": inspectReply(t, "wf_1", "", transient),
+	} {
+		t.Run(name+" is not resumable", func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			br.callResults = map[string]json.RawMessage{methodKiroWorkflowInspect: reply}
+			if resume, read := autoResumable(t, h.runs, "wf_1"); resume || !read {
+				t.Errorf("an automatic resume = %v, read %v for %s, want false on a read reply", resume, read, name)
+			}
+		})
+	}
+
+	t.Run("a failed inspect leaves the run paused", func(t *testing.T) {
+		h, _, br := newTestHub(t)
+		br.callErrs = map[string]error{methodKiroWorkflowInspect: errHoldFault}
+		if resume, read := autoResumable(t, h.runs, "wf_1"); resume || read {
+			t.Errorf("an automatic resume = %v, read %v for a failed inspect, want neither", resume, read)
+		}
+	})
+
+	t.Run("a reply naming a different run leaves the run paused, unread", func(t *testing.T) {
+		h, _, br := newTestHub(t)
+		br.callResults = map[string]json.RawMessage{methodKiroWorkflowInspect: inspectPaused(t, "wf_other", transient)}
+		if resume, read := autoResumable(t, h.runs, "wf_1"); resume || read {
+			t.Errorf("an automatic resume = %v, read %v for another run's reply, want neither", resume, read)
+		}
+	})
+
+	t.Run("an empty workflow id is not resumable", func(t *testing.T) {
+		h, _, _ := newTestHub(t)
+		if resume, _ := autoResumable(t, h.runs, ""); resume {
+			t.Error("an automatic resume(\"\") = true")
+		}
+	})
+}
+
+// TestReleaseIfOver_ReleasesTheLeaseOfARunThatStoppedWithoutAFrame pins that a cancel of a run with no in-flight node
+// sends no `run_complete`; a real run stayed on /api/runs/live 27 hours after reaching `aborted`.
+func TestReleaseIfOver_ReleasesTheLeaseOfARunThatStoppedWithoutAFrame(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowInspect: inspectReply(t, "wf_1", "aborted", ""),
+	}
+	leased(t, h.runs, "wf_1")
+
+	h.runs.releaseIfOver(t.Context(), "wf_1")
+
+	if _, held := h.runs.lease("wf_1"); held {
+		t.Error("the lease outlived a run KAS reports as aborted, so /api/runs/live " +
+			"keeps advertising it and its chat can never be evicted")
+	}
+}
+
+// TestReleaseIfOver_RefusesEveryReplyThatDoesNotSayTheRunIsOver pins that releasing a live run's lease unbounds it,
+// silences the unattended floor and strands its blocking row.
+func TestReleaseIfOver_RefusesEveryReplyThatDoesNotSayTheRunIsOver(t *testing.T) {
+	t.Parallel()
+	for name, reply := range map[string]json.RawMessage{
+		"a reply naming a DIFFERENT run": inspectReply(t, "wf_other", "aborted", ""),
+		"a run KAS says is running":      inspectReply(t, "wf_1", "running", ""),
+		"a run KAS says is paused":       inspectPaused(t, "wf_1", stalePauseReason),
+		"a reply carrying no status":     inspectReply(t, "wf_1", "", ""),
+	} {
+		t.Run(name+" keeps the lease", func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			br.callResults = map[string]json.RawMessage{methodKiroWorkflowInspect: reply}
+			leased(t, h.runs, "wf_1")
+
+			h.runs.releaseIfOver(t.Context(), "wf_1")
+
+			if _, held := h.runs.lease("wf_1"); !held {
+				t.Errorf("the lease was released for %s", name)
+			}
+		})
+	}
+}
+
+// TestReleaseIfOver_LeavesARunItCouldNotReadAlone pins that inspect reports an unknown run as an error like a dead
+// bridge's, so it keeps the lease, the cheaper mistake.
+func TestReleaseIfOver_LeavesARunItCouldNotReadAlone(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callErrs = map[string]error{methodKiroWorkflowInspect: errHoldFault}
+	leased(t, h.runs, "wf_1")
+
+	h.runs.releaseIfOver(t.Context(), "wf_1")
+
+	if _, held := h.runs.lease("wf_1"); !held {
+		t.Error("an unreadable inspect released the lease; a failed RPC must never " +
+			"be read as a terminal run")
+	}
+}
+
+// TestReleaseIfOver_AsksNothingWhenThereIsNoLeaseToRelease pins that the early return before the RPC.
+func TestReleaseIfOver_AsksNothingWhenThereIsNoLeaseToRelease(t *testing.T) {
+	t.Parallel()
+	for name, id := range map[string]string{
+		"a run whose lease is already gone": "wf_1",
+		"an empty workflow id":              "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			br.callResults = map[string]json.RawMessage{
+				methodKiroWorkflowInspect: inspectReply(t, id, "aborted", ""),
+			}
+
+			h.runs.releaseIfOver(t.Context(), id)
+
+			if slices.Contains(br.callLog(), methodKiroWorkflowInspect) {
+				t.Errorf("%s put an inspect on the wire; the reconcile costs one RPC per "+
+					"DELIBERATE stop and none on any other path", name)
+			}
+		})
+	}
+}
+
+// TestSweepLeases_ReportsWhetherItReachedKAS so the composition root can retry when kiro-cli was still
+// installing. An empty store reports reached: a retry finds the same.
+func TestSweepLeases_ReportsWhetherItReachedKAS(t *testing.T) {
+	t.Parallel()
+	t.Run("a run list that answered", func(t *testing.T) {
+		h, _, br := newTestHub(t)
+		br.callResults = map[string]json.RawMessage{
+			methodKiroWorkflowList: kasRuns(t, map[string]any{
+				"workflowId": "wf_1", "name": "nightly", "status": "running",
+			}),
+		}
+		leased(t, h.runs, "wf_1")
+
+		if !h.runs.sweepLeases(t.Context()) {
+			t.Error("a sweep that read the run list reported unreached, so the caller " +
+				"pays for a retry it does not need")
+		}
+	})
+
+	t.Run("a run list the engine could not serve", func(t *testing.T) {
+		h, _, br := newTestHub(t)
+		br.callErrs = map[string]error{
+			methodKiroWorkflowList: errors.New("engine start: kiro-cli is not available yet"),
+		}
+		leased(t, h.runs, "wf_1")
+
+		if h.runs.sweepLeases(t.Context()) {
+			t.Error("a sweep that never read the run list reported reached; this is the " +
+				"one failure the caller retries, and it would be silently dropped")
+		}
+		if _, held := h.runs.lease("wf_1"); !held {
+			t.Error("the sweep touched a lease without reading the run list")
+		}
+	})
+
+	t.Run("no leases at all", func(t *testing.T) {
+		h, _, _ := newTestHub(t)
+		if !h.runs.sweepLeases(t.Context()) {
+			t.Error("an empty lease store reported unreached, so every boot with no runs " +
+				"parks a goroutine waiting for an install it has no use for")
+		}
+	})
+}
+
+// autoResumable reports whether an automatic resume takes the run, and whether the run was read.
+func autoResumable(t *testing.T, rs *Runs, workflowID string) (resume, read bool) {
+	t.Helper()
+	r := rs.readPauseState(t.Context(), workflowID)
+	return runTransitions[healResume][r.seen] == actHeal, r.seen != seenUnreadable
+}
+
+// Only a reply about the run seeds its step sessions; any other is still answered, with its bytes and why it did
+// not decode.
+func TestRawInspect_SeedsOnlyAReplyAboutTheRun(t *testing.T) {
+	t.Parallel()
+	about := func(id string) string {
+		return `{"workflowId":"` + id + `","state":{"workflowId":"` + id + `","status":"running","root":{"nodeId":"` + id +
+			`","type":"sequence","children":[{"nodeId":"build","type":"step","sessionId":"sess_build"}]}}}`
+	}
+	for name, c := range map[string]struct {
+		reply string
+		seeds bool
+	}{
+		"about the run":     {about("wf_1"), true},
+		"about another run": {about("wf_2"), false},
+		"not JSON":          {`{`, false},
+		"null":              {`null`, false},
+		"an array":          {`[]`, false},
+		"a string":          {`"a string"`, false},
+		"no state":          {`{"workflowId":"wf_1","state":null}`, false},
+		"a state naming no run": {`{"workflowId":"wf_1","state":{"status":"running","root":{"nodeId":"wf_1",` +
+			`"type":"sequence","children":[{"nodeId":"build","type":"step","sessionId":"sess_build"}]}}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _, br := newTestHub(t)
+			t.Cleanup(func() { shutdownHub(t, h) })
+			br.setCallResult(methodKiroWorkflowInspect, json.RawMessage(c.reply))
+
+			r, err := h.runs.rawInspect(t.Context(), "wf_1")
+			if err != nil {
+				t.Fatalf("rawInspect = %v, want the reply answered", err)
+			}
+			if string(r.raw) != c.reply || (r.undecoded == nil) != c.seeds || r.in.OK != c.seeds {
+				t.Errorf("rawInspect = %s ok=%v undecoded=%v, want %s decoded=%v", r.raw, r.in.OK, r.undecoded, c.reply, c.seeds)
+			}
+			if _, routed := h.runs.router.StepRun("sess_build"); routed != c.seeds {
+				t.Errorf("the router places sess_build = %v, want %v", routed, c.seeds)
+			}
+			if placed := h.translator.StepAttribution("wf_1", "sess_build", nil).NodePath != ""; placed != c.seeds {
+				t.Errorf("the translator places sess_build = %v, want %v", placed, c.seeds)
+			}
+		})
+	}
+}
+
+// A reply whose top-level id is the run but whose state names another run is not about the run: no reader takes that
+// run's ending or pause as this one's.
+func TestInspectReaders_AStateNamingAnotherRunIsNotTheRun(t *testing.T) {
+	t.Parallel()
+	split := func(status string) json.RawMessage {
+		return json.RawMessage(`{"workflowId":"wf_1","state":{"workflowId":"wf_other","status":"` + status + `"}}`)
+	}
+	hub := func(t *testing.T, reply json.RawMessage) *Runtime {
+		t.Helper()
+		h, _, br := newTestHub(t)
+		t.Cleanup(func() { shutdownHub(t, h) })
+		br.setCallResult(methodKiroWorkflowInspect, reply)
+		return h
+	}
+	t.Run("readEnding", func(t *testing.T) {
+		t.Parallel()
+		h := hub(t, split("completed"))
+		_, over, err := h.runs.readEnding(t.Context(), "wf_1")
+		if over || !errors.Is(err, errInspectUndecoded) {
+			t.Errorf("readEnding = over %v, %v; want not over, errInspectUndecoded", over, err)
+		}
+	})
+	t.Run("readsTerminal", func(t *testing.T) {
+		t.Parallel()
+		h := hub(t, split("completed"))
+		if h.runs.readsTerminal(t.Context(), "wf_1") {
+			t.Error("readsTerminal = true, want false")
+		}
+	})
+	t.Run("kasPaused", func(t *testing.T) {
+		t.Parallel()
+		h := hub(t, split("paused"))
+		if paused, err := h.runs.kasPaused(t.Context(), "wf_1"); paused || err != nil {
+			t.Errorf("kasPaused = %v, %v; want false, nil", paused, err)
+		}
+	})
+	t.Run("releaseIfOver", func(t *testing.T) {
+		t.Parallel()
+		h := hub(t, split("completed"))
+		leaseRun(t, h, runlease.Lease{WorkflowID: "wf_1", ParentSessionID: testLaunchSession})
+		h.runs.releaseIfOver(t.Context(), "wf_1")
+		if _, held := h.runs.lease("wf_1"); !held {
+			t.Error("releaseIfOver released the lease")
+		}
+	})
+}

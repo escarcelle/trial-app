@@ -1,0 +1,1588 @@
+/* ==========================================================================
+   Messages
+   ========================================================================== */
+
+[id="messages-wrap-outer"] {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+
+  /* THE GUTTER COLUMN, declared once on the box both its occupants position
+   * against: the turn map (29-turns.css, which owns the reasoning) and the
+   * resume control docked at its foot. `--rail-inset-end` is the distance from
+   * this box's inline-END to the column; `--rail-inset-start` is the same column
+   * from the other side, so a control pinned there grows toward the end, into the gutter
+   * instead of back over the cards. 2.75rem is kept because narrowing it moves
+   * both insets, the resume control's dock and both measured container thresholds. */
+  --rail-w: 2.75rem;
+
+  /* THE TIMELINE'S COLUMN inside it: the rows' bar, the step buttons and the docked resume
+   * control share its width and its centre line. */
+  --rail-col-start: var(--sp-1);
+  --rail-col-w: var(--ctl-h-sm);
+  --rail-inset-end: calc(50% - var(--content-max-w) / 2 - var(--rail-w) - var(--sp-2));
+  --rail-inset-start: calc(100% - var(--rail-inset-end) - var(--rail-w));
+
+  /* The map's reserved FOOT, which the docked resume control sits in. Reserved
+   * UNCONDITIONALLY where it docks, because the control appears only once the reader has
+   * scrolled up and the map may not move then. It clears the control's target: `--ctl-h-sm`
+   * painted, lifted to the hit floor where the floor is taller. */
+  --rail-foot: calc(var(--sp-3) + max(var(--ctl-h-sm), var(--hit-floor)) + var(--sp-2));
+
+  /* The resume control's inset from the box's end where the map is not drawn: `--sp-2`, or the
+   * safe-area inset where wider. */
+  --resume-inset-end: calc(var(--scrollbar-w, 0px) + max(var(--sp-2), var(--safe-inline-end)));
+}
+
+/* A FINGER'S DOCK, on a touch device or in touch mode, is the `--btn-h` box, and the map's last step
+ * takes a finger's target past its own box (29-turns.css), so the `--sp-2` is from that target. A
+ * selector cannot OR an attribute with a media query. */
+:root[data-pointer="coarse"] [id="messages-wrap-outer"] {
+  --rail-foot: calc(
+    var(--sp-3) + var(--btn-h) + var(--sp-2) +
+      max(0px, (var(--hit-floor-touch) - var(--ctl-h-sm)) / 2)
+  );
+}
+
+@media (any-pointer: coarse) {
+  [id="messages-wrap-outer"] {
+    --rail-foot: calc(
+      var(--sp-3) + var(--btn-h) + var(--sp-2) +
+        max(0px, (var(--hit-floor-touch) - var(--ctl-h-sm)) / 2)
+    );
+  }
+}
+
+/* While the scroll owner (scroll-controller.ts) holds the clamp floor, the space a shrink frees goes below the
+ * content, so nothing above the shrink moves before the owner answers it. */
+[data-scroll-owner] [data-scroll-floor] {
+  justify-content: flex-start;
+}
+
+[id="messages-wrap"] {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The column's side inset sits here, outside the `--content-max-w` cap, at the `--sp-4` the
+ * `.bottom-bar` uses (19-files.css), so the transcript and the composer share one measure. A
+ * classic scrollbar takes its width out of the content box, so the end side gives `--scrollbar-w`
+ * back (measured by scroll.ts) and `stable` keeps that subtraction unconditional. The safe-area
+ * insets, by inline edge (01-tokens.css), are one more `max()` term, inert where a device reports
+ * none. The cover takes the same
+ * geometry, gutter included, so its column lands on the transcript's. */
+[id="messages-wrap"],
+.transcript-cover {
+  /* Named for the column's end reserve below, which subtracts it. */
+  --wrap-pad-end: max(0px, calc(var(--sp-4) - var(--scrollbar-w, 0px)), var(--safe-inline-end));
+
+  padding-inline: max(var(--sp-4), var(--safe-inline-start)) var(--wrap-pad-end);
+  scrollbar-gutter: stable;
+}
+
+/* UNDER 57.5rem THE COLUMN LEAVES NO GUTTER, so the map sits `--sp-2` inside the chat area's end,
+ * clear of a classic scrollbar, and the column gives up its strip. */
+@container chat-area (width < 57.5rem) {
+  [id="messages-wrap-outer"] {
+    --rail-inset-end: calc(var(--scrollbar-w, 0px) + var(--sp-2));
+  }
+
+  @media (width > 48rem) and (height > 30rem) {
+    [id="messages-wrap-outer"] {
+      --end-occupant: calc(var(--rail-inset-end) + var(--rail-w) + var(--sp-2));
+    }
+  }
+}
+
+/* NO HALF-VIEWPORT RESERVE WHILE STREAMING — third attempt at one, so do not add
+ * a fourth. Where the live edge lands is the scroll owner's to decide
+ * (scroll-controller.ts `followTarget`), and a CSS reserve cannot see its pin.
+ * On a short chat the box below is `min-height: 100%` + border-box +
+ * `flex-end`, so bottom padding LIFTS the card
+ * rather than adding room under it, with `scrollHeight === clientHeight` so no
+ * correction is possible; on a tall one `scrollToBottom()` stops on the padding.
+ * More air for the live edge belongs in `LIVE_ANCHOR_AIR_PX`. */
+[id="messages"] {
+  /* The MULTIPLEXER: one `.transcript-view` child per resident chat view, the
+   * active one carrying `.is-active`. It must hand the scroller's definite height
+   * down — the views' `min-height: 100%` resolves against THIS box, and an
+   * auto-height block would resolve it to nothing and collapse the flex-end
+   * geometry on short chats. `height` rather than `min-height` for the same
+   * reason: a min-height-only box still measures auto for its children. */
+  height: 100%;
+}
+
+/* THE TRANSCRIPT COVER (transcript-cover.ts), out of flow over the scroller, so nothing moves
+ * under it. Shown only once a held switch has not painted for its show window, and opaque from
+ * that frame, so the transcript under it never shows through; above the turn map (z-index 4),
+ * whose markers name the outgoing chat, and below the banners and the resume control. Only the
+ * skeleton fades in. The release fades the whole cover out, taking no input from its first
+ * frame, on a decelerating curve so the content shows from the fade's first frames; its
+ * `animationend` hides it. */
+.transcript-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  background: var(--c-bg-primary);
+
+  &[data-state="released"] {
+    pointer-events: none;
+    animation: vk-fade-out var(--dur-exit) var(--ease-enter) forwards;
+
+    /* Paused where it stands, so the fade shows no jump: in WebKit a pulse still running over
+     * the content the release uncovers held that content's first frame back by about 45 ms. */
+    & .skeleton {
+      animation-play-state: paused;
+    }
+  }
+}
+
+/* One resident chat view, and the cover's column over it. Carries ALL the column declarations,
+ * so inter-turn spacing, the centred cap and the flex-end geometry are per-view state that
+ * parks and unparks with the chat, and the cover's skeleton turn lands on the latest real one. */
+.transcript-view,
+.transcript-cover-body {
+  padding-block: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: var(--content-max-w);
+  margin: 0 auto;
+  width: 100%;
+  min-height: 100%;
+  justify-content: flex-end;
+
+  /* THE COLUMN'S END GIVES UP ONLY WHAT AN END OCCUPANT REACHES OF IT, so its start stays on the
+   * composer's. `--end-occupant` is the occupant's reach from the reading area's end, gap included;
+   * the column box already sits the scrollbar, the scroller's end inset and its gutter (`50%` is half
+   * of `#messages`) from that end. Padding on the capped box, not the scroller, which would re-centre it. */
+  padding-inline-end: max(
+    0px,
+    calc(
+      var(--end-occupant, 0px) - var(--scrollbar-w, 0px) - var(--wrap-pad-end) -
+        max(0px, 50% - var(--content-max-w) / 2)
+    )
+  );
+}
+
+.transcript-cover-body {
+  height: 100%;
+  animation: vk-fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+/* The skeleton turn fills the column, the shape a chat opens on at its newest turn: the prompt
+ * band at the top, the reply down to the footer band. The reply shows whole lines only: each bar
+ * is one `1lh` row (30-utilities.css), and the bars past the last row that fits flow into a second
+ * full-width column, past the clip. */
+.transcript-cover {
+  & .turn {
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+
+  & :is(.turn-body, .msg-row, .message) {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    min-block-size: 0;
+  }
+
+  & .message > .skeleton-text {
+    display: grid;
+    flex: 1 1 0;
+    grid-auto-columns: 100%;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(auto-fill, 1lh);
+    min-block-size: 0;
+    overflow: hidden;
+  }
+}
+
+/* THE HISTORY EDGE (scroll-controller.ts `topSentinel`). `order: -1` seats it
+ * above every card whatever the DOM order, and the negative margin cancels the column `gap` flex draws below a
+ * zero-height first item, so the first turn sits where it would with no marker. */
+.transcript-top {
+  position: relative;
+  order: -1;
+  block-size: 0;
+  margin-block-end: calc(-1 * var(--sp-3));
+}
+
+/* THE ROOM ABOVE LOADED HISTORY (scroll-controller.ts `roomPaint`): over the view's block-start margin, which
+ * paints nothing, out of flow so it moves no text. Its cards stack up from one gap above the first card, and the
+ * paint containment clips the ones past its top. */
+.transcript-room {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: var(--sp-3);
+  block-size: var(--room, 0);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  contain: strict;
+
+  /* Still, at the pulse's mean (30-utilities.css): a room of cards above the reader would run dozens of infinite
+   * animations on every frame of a scroll through loaded history. */
+  & .skeleton {
+    animation: none;
+    opacity: 0.275;
+  }
+}
+
+/* A parked view keeps its DOM and rendering state but costs the page nothing.
+ * The box's own metrics are zeroed because content-visibility only skips the
+ * CONTENTS — its padding and min-height would otherwise stack a viewport of
+ * empty space under the active view inside the shared scroller. `inert` rides
+ * along in JS (messages.ts parkView): cv:hidden removes the subtree from focus
+ * per spec, but cross-browser a11y exposure diverges. */
+.transcript-view:not(.is-active) {
+  content-visibility: hidden;
+  min-height: 0;
+  padding-block: 0;
+}
+
+/* The empty chat's mark (empty-chat-logo.ts). A size container, so the mark scales with
+ * the pane's shorter side and a phone's short pane above the composer shrinks it too. */
+.empty-chat-logo {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+/* Grey in both themes: --c-text-primary has zero chroma. 3:5 is the #vk-logo symbol's
+ * viewBox. */
+.empty-chat-logo svg {
+  block-size: min(26cqmin, 10.75rem);
+  aspect-ratio: 3 / 5;
+  color: var(--c-text-primary);
+  opacity: 0.12;
+}
+
+/* Message rows with avatars */
+.msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3rem;
+}
+
+/* A skippable transcript box near the scrollport (`scroll-controller.ts` `NEAR_LEAD`): laid out
+ * ahead, with the containment `auto` applies, so `[id="messages-wrap"]` outranks each
+ * box's own `content-visibility`. `content`, never `layout style paint`: Gecko reflows a
+ * `content-visibility` flip only when the effective containment changes (`CalcDifference` in
+ * https://searchfox.org/mozilla-central/source/layout/style/nsStyleStruct.cpp), `auto` already
+ * implies those three, and a box skipped at the flip stays a blank band at its intrinsic size.
+ * `content` carries a bit of its own, so no skippable box may already be `contain: content`, and
+ * no state rule on one may declare a `contain`: it ties this rule's specificity and can win. */
+[id="messages-wrap"] [data-near] {
+  content-visibility: visible;
+  contain: content;
+}
+
+/* A RESERVED BLOCK SLOT TAKES NO ROW UNTIL IT HAS SOMETHING TO SHOW, and the node
+ * must stay in the DOM for it: `padBlocks` reserves an index whose frame has not
+ * arrived, and the mounter is append-only, so that empty bubble IS the position
+ * its text fills into. `display: none` is what removes the gap too — a
+ * zero-height flex item is still an item. `.is-empty` is absent while streaming,
+ * so a live bubble keeps its caret; a class rather than `:has()` because the
+ * row's subtree mutates every frame while a turn streams. */
+.msg-row.is-empty {
+  display: none;
+}
+
+/* THE BLOCK CONTAINER is `.turn-body` (29-turns.css): a turn's entries are its
+ * direct children and its flex gap is the only spacing between them, so nothing
+ * between the card and an entry groups or spaces anything. */
+
+/* The rendered-markdown host. markdown.ts gives it `.cp .cp-prose`, whose rules in
+ * @cplieger/ui/css/system style every element the renderer emits; what follows is
+ * marotte's own: the host's box and type, the live caret and fades, and the
+ * objects marotte's hooks build. */
+.message {
+  /* NO INLINE PADDING: the turn card already has a gutter (`.turn-body` padding),
+   * and a second one on the prose alone put the text 16px right of every box in the
+   * same body — a tool card's border, a tool group, a subagent card, a
+   * plan card, a refusal callout and a reasoning bar all start on `.turn-body`'s
+   * own content edge. */
+
+  /* NO BLOCK PADDING EITHER — `.turn-body`'s gap owns it. Inside the border box it
+   * made prose the only kind that spaced itself, so a reply sat 24px from the
+   * card's edge while every neighbour sat at 12px. */
+  padding-inline: 0;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+
+  &.assistant {
+    /* No background and no border-radius: inside a turn card the reply sits on the
+     * card's own surface, and a second box around it is a bubble by another name.
+     * `none` because `.cp` paints its host with the library's page surface.
+     *
+     * NO `max-width` on the host: evidence beside it (tool cards, diffs, output)
+     * runs the full body width, and a cap here is a dead gutter on every reply.
+     * The same holds for the prose's `--cp-measure` on its blocks.
+     * The editor's rendered-markdown view declares its own measure. */
+    --cp-measure: none;
+
+    color: var(--c-text-primary);
+    background: none;
+    position: relative;
+    width: 100%;
+
+    /* Streaming height is deliberately NOT transitioned: `interpolate-size` plus a
+     * height transition retriggered a 200ms animation per text delta, and chunks land
+     * faster than that. The per-chunk fade-in supplies the perception of motion. */
+
+    /* Blinking caret LEADING the text, attached to the element the renderer is
+     * writing into (`data-vk-caret`), so it sits after the last word: a container
+     * `::after` lands after the last BLOCK child, which is the "cursor is on the next
+     * line" report. The :empty arm covers a bubble with no element to carry the
+     * attribute yet. Gated on .streaming, so a stale attribute costs nothing. */
+    &.streaming:empty::after,
+    &.streaming [data-vk-caret]::after {
+      /* A terminal bar cursor. An empty inline box paints its background over its
+       * padding and its font's content area, ascender to descender, so the bar spans
+       * that band in whatever text it follows and adds no height to the line box. Not
+       * a border: that is a coloured leading edge (notice-edge-css.test.ts). */
+      content: "";
+      margin-inline-start: 0.125rem;
+      padding-inline-start: 2px;
+      background: var(--c-accent);
+      animation: vk-stream-caret 1.1s steps(2, jump-none) infinite;
+
+      /* At 1.25 (125% zoom) 2px is 2.5 device pixels, painted with a half-covered
+       * column. 1.6px is two whole ones. */
+      @media (resolution: 1.25dppx) {
+        padding-inline-start: 1.6px;
+      }
+    }
+
+    /* Per-chunk fade-in: markdown.ts wraps each text emission outside code in
+     * `<span data-vk-chunk-enter>`. */
+    /* Fill mode is `backwards`. One span per 3-10 streamed characters makes this the
+     * site where a forwards fill did visible damage; the measurement is at the
+     * keyframe library (03-base.css). */
+    & [data-vk-chunk-enter] {
+      animation: vk-fade-in var(--dur-micro) var(--ease-enter) backwards;
+    }
+
+    /* A span the renderer moved when it unwrapped an inline token whose delimiter
+     * never closed. Re-inserting a node restarts its animation, so without this the
+     * fade re-runs over text already on screen. */
+    & [data-vk-chunk-settled] {
+      animation: none;
+    }
+
+    /* Per-BLOCK fade for a container block that completed off screen (markdown.ts
+     * tags only those): a code block's text takes no chunk span, which would split
+     * the text its highlighter reads. */
+    & > :is(.cp-code, blockquote, .cp-table-scroll)[data-vk-block-enter] {
+      animation: vk-fade-in var(--dur-enter) var(--ease-enter) backwards;
+    }
+
+    /* Replaces an image that failed to load, naming the file it asked for. Reads as
+     * a note rather than an error: an absent frame is usually a stale path. */
+    & .img-missing {
+      display: inline-block;
+      padding: var(--sp-1) var(--sp-2);
+      border: 1px dashed var(--c-border);
+      border-radius: var(--r);
+      color: var(--c-text-secondary);
+      font-size: var(--fs-sm);
+      font-family: var(--font-mono);
+      overflow-wrap: anywhere;
+    }
+
+    /* A workspace audio file the agent presented with `![](…)`. The native
+       player's own chrome is the whole widget; only its width is ours, the
+       column's, like every object in the transcript. */
+    & .media-audio {
+      display: block;
+      width: 100%;
+      margin-block: var(--sp-2);
+    }
+
+    /* The download affordance for a presented file that is neither image nor audio.
+     * An object rather than a prose link: a full-width block, so the sentence around
+     * it breaks above and below. */
+    & .media-download {
+      display: flex;
+      width: 100%;
+      margin-block: var(--sp-2);
+      align-items: center;
+      gap: 0.35rem;
+      padding: var(--sp-1) var(--sp-2);
+      border: 1px solid var(--c-border);
+      border-radius: var(--r);
+      color: var(--c-text-primary);
+      font-size: var(--fs-sm);
+      text-decoration: none;
+    }
+
+    /* `holdObjectTail` (markdown.ts): the punctuation after a block object,
+     * shown again once the object is an inline link. */
+    & :is(.preview-card, .media-audio, .media-download) + .block-object-tail {
+      display: none;
+    }
+
+    & .media-download:hover {
+      background: var(--c-hover);
+      border-color: var(--c-accent);
+    }
+
+    /* A rendered ```svg fence. The image inside the figure is inert by specification
+     * (svg-block.ts), so there is nothing to hover and no cursor to change. */
+    & .svg-diagram {
+      /* An SVG has no intrinsic pixel size to preserve, so a cap is the only
+         thing stopping it claiming the full column. */
+      max-width: 100%;
+      height: auto;
+      /* The source is not ours to restyle, and its ink assumes a white page. */
+      background: var(--c-foreign-canvas);
+      border: 1px solid var(--c-border);
+      border-radius: var(--r);
+      padding: var(--sp-2);
+    }
+  }
+}
+
+/* Reasoning/thinking block (collapsible). NO bar and no indent: the trace sits
+ * flush on `.turn-body`'s content edge, the same left edge the prose and every
+ * evidence card start from. Subordination is carried by `--c-text-aside`, the
+ * italic and the smaller type step; an accent border-inline-start read as
+ * decoration and pushed the block off the measure. */
+.reasoning-block {
+  max-width: var(--content-max-w);
+
+  /* No block margin: `.turn-body` is a flex column with a gap, so one here would
+   * stack on top of it and space a trace 20px from its neighbours at 12px. */
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-aside);
+
+  /* NO `opacity`. At 0.7 it took hint ink to 2.792:1 dark / 2.742:1 light here —
+   * under even the 3:1 a graphic needs, for the model's whole reasoning — and an
+   * opacity is invisible to both contrast gates, so the number the tools reported
+   * was never the number on screen. */
+
+  /* No height transition: streamed growth would replay it per chunk. The open/close slide is
+   * `disclosure-row.ts` `slideBox`, which runs only at a state flip. */
+}
+
+/* NO ANIMATION ON A REASONING SELECTOR: a pulsing dot is reserved to tabs and
+ * workflow-agent surfaces, which report work the reader cannot see. A live trace
+ * mounts open, its text grows, and its label reads "Thinking…" until `seal()`
+ * rewrites it. `reasoning-live-cue.test.ts` fails if one grows an animation. */
+
+/* The summary row. `display: flex` and `list-style: none` are load-bearing:
+ * without them the native <details> marker paints beside the real chevron and the
+ * label wraps to its own line. */
+.reasoning-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  list-style: none;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  font-style: italic;
+  padding: var(--sp-1) 0;
+  min-block-size: var(--row-tap-sm);
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+/* Gated for the reason 14-tools.css `.tool-group-header` states: the summary is a
+ * disclosure trigger, so on a touch device the finger is still on it when the tap
+ * ends and `:hover` latches until the next tap elsewhere. */
+@media (any-hover: hover) {
+  .reasoning-summary:hover {
+    color: var(--c-text-primary);
+  }
+}
+
+/* The label holds its width so the COUNT is what gives on a narrow row: the
+ * label is the block's state and the count annotates it, so an ellipsized label
+ * would drop the sentence and keep the footnote. The chevron declares its own
+ * `flex-shrink: 0`, so pinning the label redirects the squeeze onto the count.
+ * `reasoning-live-cue.test.ts` pins all three. */
+.reasoning-label {
+  flex-shrink: 0;
+}
+
+/* The trace's word count: collapsed, the state alone says nothing about how much
+ * is folded behind it. `tabular-nums` because it repaints on every streamed
+ * chunk and proportional digits would twitch the row. `overflow: hidden` is
+ * load-bearing twice: it clips to the ellipsis, and it is what lets this item
+ * shrink past its own content at all — a flex item's automatic minimum size only
+ * applies while overflow is visible. */
+.reasoning-count {
+  flex-shrink: 1;
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* NO `max-height` AND NO `overflow`. A scrollbar inside an OPEN live trace pins
+ * the newest text below the fold: the scroller that follows the live edge is the
+ * TRANSCRIPT's and cannot see inside a nested one. Unbounded, the trace grows the
+ * document, and `getLiveAnchor()` answers null while no top-level bubble streams,
+ * which the controller reads as "follow the document bottom".
+ * `overflow-wrap: anywhere` replaces what the removed overflow was incidentally
+ * containing: one unbroken token would run past the card.
+ * The body is rendered markdown (markdown.ts gives it `.cp .cp-prose`), whose host
+ * `.cp` paints with the library's page surface, ink and UI type: `none` and
+ * `inherit` keep the block's own aside ink and `--fs-sm` type on the turn card. */
+.reasoning-body {
+  --cp-measure: none;
+
+  margin: 0;
+  padding: var(--sp-2) 0;
+  color: inherit;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+/* Each block of text takes its direction from its own first strong letter, so Hebrew or Arabic reads right to left in
+ * an English page. Code and tables keep the page's. */
+:is(.message, .reasoning-body) :is(p, li, h1, h2, h3, h4, h5, h6, blockquote),
+.turn-req-text,
+.turn-req-full,
+.steer-note-text {
+  unicode-bidi: plaintext;
+}
+
+/* Licensed-code attribution footnote (v3 _kiro/code_references). A quiet,
+ * collapsible note at the bottom of an assistant turn: a scale glyph + count
+ * that expands to the license + source link per reference. Turn-scoped (the
+ * wire carries no span to anchor it finer). */
+.code-refs {
+  max-width: var(--content-max-w);
+
+  /* No margin: `.turn-body` is a flex column with a gap, so a block margin stacks
+   * on it, and `margin-inline: auto` on a flex item beats the container's
+   * `stretch` and would shrink-to-fit this box. */
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* Paints at its fine size; the shared summary expander (61-mcp-tools.css) is its target,
+   and .code-refs-list's margin keeps that target off the first link. */
+.code-refs-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  font-variant-numeric: tabular-nums;
+  transition:
+    color var(--dur-micro) var(--ease-standard),
+    border-color var(--dur-micro) var(--ease-standard);
+}
+
+/* Scale glyph is the affordance; hide the native disclosure triangle. */
+.code-refs > summary {
+  list-style: none;
+}
+
+.code-refs-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Gated for `.reasoning-summary`'s reason: a disclosure trigger latches its hover
+ * after a tap. */
+@media (any-hover: hover) {
+  .code-refs-summary:hover {
+    color: var(--c-text-secondary);
+    border-color: color-mix(in srgb, var(--c-accent) 40%, var(--c-border));
+  }
+}
+
+.code-refs-summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.code-refs-summary svg {
+  flex-shrink: 0;
+}
+
+.code-refs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+
+  /* Half a tap gap, so the head's expander meets the first link's box instead of covering it. */
+  margin: max(var(--sp-1), calc(var(--tap-gap-sm) / 2)) 0 0;
+  padding-inline-start: var(--sp-4);
+}
+
+.code-refs-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.code-refs-license {
+  font-weight: 600;
+  color: var(--c-text-secondary);
+}
+
+.code-refs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  /* THE FLOOR IS RESTATED HERE, at (0,1,0), because the app-wide one cannot reach
+     this anchor: code-refs.ts builds each reference as an `<li class="code-refs-item">`,
+     so 61-mcp-tools.css's WCAG 2.5.8 inline exception
+     (`:where(p, li, td, dd, …) :where(a[href])`) zeroes the floor for it, and both
+     rules score zero — the exception is later in the bundle, so it wins. Item 9
+     deleted a width-keyed `@media (width <= 40rem)` block that spelled 44px here,
+     on the premise that the `<summary>` above keeps the floor and this link is
+     prose. Both halves are true and together they were the defect: nothing
+     replaced the literal and the link measured 20px at every width on BOTH tiers.
+     The exception describes a citation constrained by the line around it, and this
+     link is not one — it owns its row in a list, so growing it breaks no leading.
+     `min-height` alone: the box is ~115px wide, so the floor's `min-width` was
+     never what carried it. */
+  min-height: var(--hit-floor);
+  color: var(--c-accent);
+  text-decoration: none;
+  touch-action: manipulation;
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.code-refs-link:hover {
+  color: var(--c-accent-hover);
+  text-decoration: underline;
+}
+
+.code-refs-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--r);
+}
+
+.code-refs-link svg {
+  flex-shrink: 0;
+}
+
+/* Boundary divider for `compressed` / `model_switched` (a new ACP session) and
+ * `interrupted` (the server's own account of why the turn stopped). Distinct
+ * from a plain system message so long transcripts have breakpoints. */
+.boundary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-4) 0;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-sm);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    border-block-start: 1px dashed var(--c-border);
+  }
+
+  & .boundary-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--c-accent);
+  }
+
+  & .boundary-label {
+    font-style: italic;
+    /* NOT nowrap. The `interrupted` label carries a failure reason from the server,
+     * up to a couple of sentences, and nowrap on a flex item that cannot shrink below
+     * its content collapsed both dashed rules to zero width. The 60% cap keeps a
+     * visible run of rule on each side, and `anywhere` covers the one thing a reason
+     * can contain with no break opportunity: a request id or a URL. */
+    max-width: 60%;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* A live re-pin row waiting for the fallback notice that replaces it (messages-blocks.ts
+   holdRow). `none` rather than `visibility`, so the entry animation runs once, when shown. */
+.boundary.is-held {
+  display: none;
+}
+
+.boundary-switched .boundary-icon {
+  color: var(--c-yellow);
+}
+
+/* The reader's own words, up to 4,000 characters, copied from here, so their breaks and indents stay. */
+.boundary-asked .boundary-label {
+  white-space: pre-wrap;
+}
+
+.boundary-failed .boundary-icon {
+  color: var(--c-red);
+}
+
+.boundary-failed .boundary-label {
+  color: var(--c-red);
+}
+
+/* Infrastructure-Safety ENFORCE block — a change was refused upstream. Red,
+   like `failed`, since it is a hard stop, but keeps its own shield glyph. */
+.boundary-blocked .boundary-icon {
+  color: var(--c-red);
+}
+
+.boundary-blocked .boundary-label {
+  color: var(--c-red);
+}
+
+.boundary-agent .boundary-icon {
+  color: var(--c-accent);
+}
+
+/* A rewind's cut. Neutral rather than a status hue: the reader asked for it, so
+   nothing went wrong, but it is a stronger ink than the default label because
+   the turns below the rule are gone from the transcript. */
+.boundary-rewound .boundary-icon {
+  color: var(--c-text-secondary);
+}
+
+.boundary-rewound .boundary-label {
+  color: var(--c-text-secondary);
+}
+
+/* The compaction break. A FRAME rather than `.boundary`'s one centred rule,
+ * because this kind holds a disclosure between the rules. */
+.compaction {
+  margin: var(--sp-4) 0;
+  border-block: 1px dashed var(--c-border);
+  color: var(--c-text-tertiary);
+}
+
+/* `list-style: none` for `.reasoning-summary`'s reason: the native marker would
+ * paint beside the real chevron. `flex-wrap` is the narrow-width valve. */
+.compaction-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  list-style: none;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  font-size: var(--fs-sm);
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+/* Gated for `.reasoning-summary`'s reason: a disclosure trigger latches its hover
+ * after a tap. */
+@media (any-hover: hover) {
+  .compaction-head:hover {
+    color: var(--c-text-primary);
+  }
+}
+
+.compaction-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--c-accent);
+}
+
+.compaction-label {
+  font-style: italic;
+}
+
+.compaction[open] .compaction-head > .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+/* NO INLINE PADDING, per `.message`: an inset would put this prose right of every
+ * other block in the card. Block-end only, for air above the rule. */
+.compaction-body {
+  padding: 0 0 var(--sp-3);
+}
+
+/* Banner stack: persistent per-chat banners on the chat toolbar's own row.
+ * AN OVERLAY, NOT A BAND IN FLOW: in flow it reserved height, and the region the
+ * transcript vacated painted the `body` canvas, which read as a hard box past the
+ * banner. Nothing painted that box, so there is no `background` to remove.
+ * A child of `#chat-view` for both halves of its placement: the containing block is
+ * `#chat-area`, whose content box starts ABOVE the in-flow title bar — which is what
+ * the toolbar clearance below is for — and `showView` hides a
+ * non-active `[data-tab-view]`, which keeps a per-chat banner off Settings. */
+.banner-stack {
+  position: absolute;
+
+  /* `--sp-2` under the toolbar's RENDERED bottom edge, not the one-row
+   * `--below-chat-toolbar`, because the bar wraps on a narrow touch screen (12-chat.css).
+   * `.chat-toolbar` carries the `anchor-name` and sits outside the views, so it renders on
+   * every route. */
+  inset-block-start: calc(
+    anchor(--chat-toolbar bottom, calc(var(--titlebar-h) + env(safe-area-inset-top, 0))) +
+      var(--sp-2)
+  );
+  inset-inline: var(--sp-3) calc(var(--chat-toolbar-w, 0px) + var(--sp-3) + var(--sp-2));
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+
+  /* The band's own bottom edge, for the toast stack (04-uip-skin.css): a toast
+   * lands BELOW any banner, because a banner is a CONDITION and a toast is an
+   * EVENT, so the persistent rows own the top of the band and a transient one
+   * never pushes them down. */
+  anchor-name: --notice-band;
+
+  /* The gap between the last banner and the first toast, charged to the BAND so
+   * its border box carries it: `anchor(bottom)` reads the border box, so a gap the
+   * toast added to its own inset would also apply with no banner present and
+   * offset a lone toast from where a lone banner sits. */
+  &:not(:empty) {
+    padding-block-end: var(--sp-1);
+  }
+
+  &:empty {
+    /* NOT `display: none`. A `display: none` box is not laid out, so it is not a
+     * valid anchor, and the toast stack anchors to this element. An empty flex
+     * column is already zero-height (a `gap` applies only BETWEEN items), so the
+     * box reserves nothing and its bottom edge is exactly where a first banner
+     * would start — which is the fallback the toast stack wants, and it is derived
+     * rather than restated. `visibility: hidden` keeps an empty live region out of
+     * the a11y tree and stops applying the moment a banner lands, because `:empty`
+     * stops matching. */
+    visibility: hidden;
+  }
+}
+
+/* On a phone a band that HOLDS a banner goes back in flow under the toolbar, because an
+ * overlay would sit on the live turn. `position: static` makes the insets inert, so the
+ * band's `--sp-2` offset from the bar becomes padding, which `anchor(--notice-band bottom)`
+ * reads like the banner-to-toast gap above.
+ *
+ * An EMPTY band keeps the desktop overlay shape, out of flow at the same offset, so the
+ * scroller meets the toolbar with no canvas strip between them. The box stays laid out
+ * because a lone toast anchors to it. */
+@media (width <= 48rem) {
+  .banner-stack:not(:empty) {
+    position: static;
+    padding-block-start: var(--sp-2);
+    padding-inline: var(--sp-3);
+  }
+}
+
+/* A Bot's setup or Advanced page keeps its controls at its top edge (the Advanced page's bar
+ * holds Save), so while either covers the transcript (`syncBotCovers`, bot-view.ts makes
+ * it inert) the band takes the phone's in-flow shape at every width. */
+:has(> * > [id="messages-wrap"][inert]) > .banner-stack:not(:empty) {
+  position: static;
+  padding-block-start: var(--sp-2);
+  padding-inline: var(--sp-3);
+}
+
+/* WHILE A TOAST SHOWS, the band ends a toast row above `--toast-floor` (04-uip-skin.css) and its
+ * banners scroll, so no count of banners pushes every toast's action off the visible screen. The
+ * overlay starts `--below-chat-toolbar` down its containing block, the in-flow phone band at the
+ * top of its view. */
+body:has(> .uip-toast-stack > .uip-toast) .banner-stack {
+  max-block-size: calc(
+    100% - var(--below-chat-toolbar) - var(--toast-floor) - var(--row-tap-dense)
+  );
+  overflow-y: auto;
+}
+
+@media (width <= 48rem) {
+  body:has(> .uip-toast-stack > .uip-toast) .banner-stack:not(:empty) {
+    max-block-size: calc(100% - var(--toast-floor) - var(--row-tap-dense));
+  }
+}
+
+/* Severity is the wash plus the ink, and the non-colour channel is the
+ * `.banner-glyph` banner-stack.ts emits — which is what let the severity-coloured
+ * left edge go. The glyph had to land FIRST: without it the level lived in
+ * `border-left-color` and `color` alone, both colour (WCAG 1.4.1). */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+
+  /* The MENU's full box height, so a banner row and the toolbar read as one row.
+   * On `.banner` and not on `.banner-stack`, because each ROW is what the reader
+   * compares against the menu. A `min-` floor, so a wrapped message still grows. */
+  min-block-size: var(--chat-toolbar-h);
+
+  /* Less the border, so a row holding a `--btn-h` control (Dismiss, a link) is the bar's height. */
+  padding: calc(var(--sp-2) - var(--hairline)) var(--sp-3);
+
+  /* The toolbar's own border, because the band is an OVERLAY: its fill is the
+   * canvas colour, so over the lighter turn cards an unbordered rectangle reads as
+   * a hole punched in the transcript. */
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+
+  /* Entry only: bindList removes nodes synchronously, so an exit cannot animate. */
+  transition:
+    opacity var(--dur-enter) var(--ease-enter),
+    transform var(--dur-enter) var(--ease-enter);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* THE WASH IS MIXED INTO A SURFACE, NOT INTO TRANSPARENCY, forced by the band
+ * being an overlay: over `transparent` the turn card underneath reads straight
+ * through the banner and collides with its own message. THE BASE IS THE CANVAS
+ * TOKEN, NOT THE RAISED ONE, and contrast decides it — in LIGHT mode
+ * `--c-bg-secondary` is darker than the canvas, which put the error level at
+ * 4.23:1 against the 4.5 its text needs. */
+.banner-error {
+  background: color-mix(in srgb, var(--c-red) 8%, var(--c-bg-primary));
+  color: var(--c-red);
+}
+
+.banner-warning {
+  background: color-mix(in srgb, var(--c-yellow) 8%, var(--c-bg-primary));
+  color: var(--c-yellow);
+}
+
+.banner-info {
+  background: color-mix(in srgb, var(--c-accent) 8%, var(--c-bg-primary));
+  color: var(--c-accent);
+}
+
+/* Shape only: the hue is inherited from the severity rule, so this rule never
+ * has to know which level it is in. `flex-shrink` because the message is what
+ * may ellipsize, never the channel that says what kind of message it is. */
+.banner-glyph {
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.banner-msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* LAYOUT ONLY. THE SKIN IS `btn-small` (14-tools.css), carried by both flavours from
+ * banner-stack.ts (an `<a>` and a `<button>`), as every other banner's action is; a
+ * local skin here reset none of a button's UA chrome. The shared class's target
+ * follows the pointer tier through the shared expander (61-mcp-tools.css), its hover
+ * raises contrast by construction, and its `--btn-h` takes the row past the
+ * `--chat-toolbar-h` floor. It gives up the severity ink deliberately: the banner
+ * states its level by glyph, ink and wash already, and the sibling banners all put
+ * neutral chrome in this slot. */
+.banner-link {
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+/* A detail control (banner-stack.ts appends it last) takes its own line under the row, so
+ * the row itself keeps its one-line shape. */
+.banner:has(> .banner-detail) {
+  flex-wrap: wrap;
+}
+
+.banner-detail {
+  flex-basis: 100%;
+}
+
+/* Still arriving: a `.cp-code` block markdown.ts has not closed (`data-code-state`)
+ * has its bar but not its colours, because the text is still growing. The dot says
+ * which state it is in rather than leaving the missing colour to be read as a
+ * failure. */
+.cp-code:not([data-code-state]) [data-part="lang"]::after {
+  content: "";
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-inline-start: var(--sp-1);
+  border-radius: 50%;
+  background: var(--c-accent);
+
+  --beat-peak: 0.4;
+
+  animation: vk-dot-beat var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+  vertical-align: 1px;
+}
+
+/* Math (native MathML, no KaTeX). THE FONT IS THE WHOLE REASON THIS BLOCK EXISTS:
+ * MathML Core layout is native everywhere this app targets, but Chromium ships no
+ * math font, so without a stack a fraction lays out correctly while its stretchy
+ * braces and radicals fall back to the page font. Naming fonts a system may
+ * already carry degrades gracefully. `code[data-math]` is the DEGRADATION state,
+ * styled by @cplieger/ui's prose: an expression still streaming, never closed, or
+ * outside the converter's subset keeps its LaTeX. */
+span[data-math] {
+  font-family: "Latin Modern Math", "STIX Two Math", "XITS Math", "Cambria Math", math, serif;
+}
+
+span[data-math="block"] {
+  display: block;
+  margin: var(--sp-3) 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+code[data-math] {
+  color: var(--c-text-secondary);
+}
+
+/* THE RESUME CONTROL, one component for the chat (`#scroll-bottom`) and the run tab
+   (`#run-scroll-bottom`): a square glyph button in the reading area's end corner, each
+   view placing it. It paints at least the toolbar's `--btn-h` and takes the shared expander
+   (61-mcp-tools.css) as its target; the rules below shape the labelled and docked forms. */
+.scroll-resume {
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  min-width: var(--btn-h);
+  min-height: var(--btn-h);
+  border-radius: var(--r);
+  border: 1px solid var(--c-border);
+  background: var(--c-bg-secondary);
+  color: var(--c-text-primary);
+  cursor: pointer;
+  opacity: 1;
+  transition:
+    background var(--dur-micro),
+    color var(--dur-micro),
+    opacity var(--dur-standard);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+
+  & > span {
+    display: none;
+  }
+
+  @media (any-hover: hover) {
+    &:hover {
+      color: var(--c-text-primary);
+      background: var(--c-bg-tertiary);
+    }
+  }
+}
+
+/* Where the map is not drawn (a phone-shaped screen) the control floats over the column's end
+   corner, its opaque fill over the text, both insets `--sp-2`; where the map draws, at its foot. */
+[id="scroll-bottom"] {
+  position: absolute;
+  inset-inline-end: var(--resume-inset-end);
+  bottom: var(--sp-2);
+}
+
+/* While it floats there, a focus scroll stops above it rather than under it (WCAG 2.4.11). */
+@media (width <= 48rem), (height <= 30rem) {
+  [id="messages-wrap"]:has(~ [id="scroll-bottom"]:not(.hidden)) {
+    scroll-padding-block-end: calc(var(--btn-h) + 2 * var(--sp-2));
+  }
+}
+
+/* DOCKED AT THE FOOT OF THE TURN MAP, on every pointer and chat area the map draws in: anywhere
+ * else in the reading area it would sit over the last lines the reader is behind on. Pinned by its
+ * inline-START edge, so a label grows toward the end, into the gutter, rather than back over the cards, and
+ * `--sp-3` short of the wrapper's end because #chat-area clips. */
+@media (width > 48rem) and (height > 30rem) {
+  [id="scroll-bottom"] {
+    inset-inline: var(--rail-inset-start) auto;
+    bottom: var(--sp-3);
+    max-inline-size: max(var(--btn-h), calc(var(--rail-inset-end) + var(--rail-w) - var(--sp-3)));
+
+    /* The map's step-button text size on every pointer, so the label reads the same on both tiers. */
+    font-size: var(--fs-xs);
+  }
+}
+
+/* A MOUSE'S DOCK, device and tier, takes the map's step-button look; a finger keeps the standalone
+ * box above, a visible `--btn-h` target with no hover to reveal it. */
+@media (width > 48rem) and (height > 30rem) and (not (any-pointer: coarse)) {
+  :where(html:not([data-pointer="coarse"])) [id="scroll-bottom"] {
+    inset-inline-start: calc(var(--rail-inset-start) + var(--rail-col-start));
+    min-inline-size: var(--rail-col-w);
+    max-inline-size: max(
+      var(--rail-col-w),
+      calc(var(--rail-inset-end) + var(--rail-w) - var(--rail-col-start) - var(--sp-3))
+    );
+
+    /* THE MAP'S STEP-BUTTON VOCABULARY (`.turn-map-step`, 29-turns.css), because it is
+     * the foot of the map's own column: `--ctl-h-sm` tall, no surface at rest, the
+     * hover pair on demand. Spelled with the floor, which this rule would otherwise
+     * override at class specificity. */
+    min-block-size: max(var(--ctl-h-sm), var(--hit-floor));
+    background: transparent;
+    border-color: transparent;
+    color: var(--c-text-tertiary);
+    justify-content: flex-start;
+    gap: 0;
+    padding: 0;
+    border-radius: var(--r-sm);
+  }
+
+  :where(html:not([data-pointer="coarse"])) [id="scroll-bottom"]:hover {
+    background: var(--c-hover);
+    color: var(--c-text-primary);
+  }
+
+  /* The glyph takes the timeline's column, so it sits under the stack whether or not
+   * the label is showing. `- 2px` is this button's two borders, which the column
+   * width does not include. A WIDTH, not a flex-basis: Gecko sizes this shrink-to-fit
+   * box from each item's width, so a basis wider than `.ic-ui`'s 16px clipped the
+   * revealed label by the difference in Firefox. */
+  :where(html:not([data-pointer="coarse"])) [id="scroll-bottom"] > svg {
+    flex: none;
+    inline-size: calc(var(--rail-col-w) - 2px);
+  }
+}
+
+/* THE LABEL IS THE CONTROL'S WHOLE VALUE — it says how far behind the reader is
+ * ("N new blocks"), which no glyph can — so it is REVEALED rather than dropped, and
+ * this width query is a FLOOR on that reveal rather than the reveal itself. Below it
+ * `setResumeLabel` writes the count to the tooltip, published as the accessible
+ * description, so the count is never the only copy.
+ *
+ * 70rem is where `--rail-inset-end` reaches 6.75rem: the longest label is about 5rem
+ * at `--fs-sm` and the rest is the glyph column, its end padding and the `--sp-3` the
+ * box stops short by. Below that the gutter cannot hold the words, so hovering could
+ * only produce a clipped or empty expansion; past it the ellipsis is the guard.
+ *
+ * Growing the box is safe here in a way it would not be in the transcript: this is
+ * `position: absolute` in `#messages-wrap-outer`, a sibling of the scroller, pinned by
+ * its inline-START edge and bounded by `max-inline-size`, so it grows toward the end, into the
+ * gutter, no other element's box moves, and `#messages`' scrollHeight is out of
+ * reach. */
+@container chat-area (width >= 70rem) {
+  @media (height > 30rem) {
+    [id="scroll-bottom"] > span {
+      display: block;
+      min-width: 0;
+      padding-inline-end: var(--sp-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  /* ICON-ONLY AT REST FOR A MOUSE, and the reveal is HOVER rather than width. A width query
+   * decides for every reader at once; the control is a navigator beside the last lines of the
+   * transcript, so at rest it earns the rail's own footprint and the words arrive when a pointer
+   * or the keyboard asks for them.
+   *
+   * `any-hover: hover`, never `hover: hover`: those report only the PRIMARY input
+   * and iPadOS answers `hover: none` with a trackpad attached. OUTSIDE this query
+   * the rule above stands unchanged and the label is simply always visible, which is
+   * the right default for a device that has no hover to reveal it with rather than a
+   * fallback — and `:focus-visible` is paired with `:hover` so a keyboard user is
+   * not the one reader who can never see it. */
+  @media (height > 30rem) and (any-hover: hover) and (not (any-pointer: coarse)) {
+    :where(html:not([data-pointer="coarse"])) [id="scroll-bottom"] > span {
+      display: none;
+    }
+
+    :where(html:not([data-pointer="coarse"])) [id="scroll-bottom"]:hover > span,
+    :where(html:not([data-pointer="coarse"])) [id="scroll-bottom"]:focus-visible > span {
+      display: block;
+    }
+  }
+}
+
+/* Model-refusal callout (kiro-cli 2.13 refusal contract). The whole refusal
+ * lives here — glyph, title, category chip, the service's own explanation and the
+ * recovery actions. The explanation used to render as ordinary assistant text,
+ * which put a service-supplied sentence in the bubble a reader reads as the
+ * model's own voice; it is a region of this box now (refusal.ts states the wire
+ * half). Quiet: informational, not an app error. */
+.refusal-callout {
+  max-width: var(--content-max-w);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  /* A symmetric tinted ring, no state-coloured left edge (the decision
+   * `.pill-status-content` records in 15-input.css). The non-colour channels are
+   * the octagon glyph, the title and the category chip. */
+  border: 1px solid color-mix(in srgb, var(--c-red) 35%, var(--c-border));
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-red) 6%, transparent);
+  font-size: var(--fs-sm);
+}
+
+.refusal-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  /* The hue is here for the octagon GLYPH, a graphic at 1.4.11's 3:1 floor, which
+   * it clears. The title below opts out of inheriting it. */
+  color: var(--c-red);
+}
+
+.refusal-header svg {
+  flex-shrink: 0;
+}
+
+.refusal-title {
+  font-weight: var(--fw-medium);
+  /* PRIMARY ink rather than the hue it would inherit. `--c-red` is sized for a
+   * glyph or a badge at a 3:1 floor; this is a 12px sentence, and the hue reads
+   * 3.839:1 in light mode on the callout's wash, under AA. The red stays on the
+   * glyph, the border and the chip fill. */
+  color: var(--c-text-primary);
+}
+
+.refusal-chip {
+  padding: 0 0.4rem;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+  /* Same call as the title, and worse here: on the chip's own red fill over the
+   * callout's the hue reads 3.228:1 light. The FILL carries the status. */
+  color: var(--c-text-primary);
+  background: color-mix(in srgb, var(--c-red) 14%, transparent);
+}
+
+/* The service's explanation. SECONDARY ink, like every other supporting sentence
+ * in a transcript box: the header above it carries the hue and the title, so this
+ * region is the detail rather than the claim. No hue of its own — a red paragraph
+ * would be the box's third red channel and reads as an app error. Measured on the
+ * callout's own 6% red wash over `--c-turn-body`: 11.812:1 dark, 9.748:1 light,
+ * both well past AA, so this ink needs no step up the way the title did. Absent
+ * when the refusal block carried no explanation, so there is no empty-region case
+ * to style. */
+.refusal-explanation {
+  margin: var(--sp-2) 0 0;
+  color: var(--c-text-secondary);
+}
+
+.refusal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+/* NO SKIN HERE: `.refusal-btn` carries `btn-small` from refusal.ts, the same pair
+ * `.banner-link` above carries, so this callout's recovery actions are the app's
+ * neutral ghost button (14-tools.css) and nothing about the box is stated twice.
+ * The class survives as a query hook. Do not add a local fill: `--c-bg-primary`
+ * is the PAGE rung, which inside a turn card paints a hole under the control. */
+
+/* THE MID-TURN STEER NOTE — a message delivered into a running turn. It waits in
+ * the bottom dock until the agent reads it, then appears HERE, between the blocks
+ * the turn had produced and the ones that came after.
+ *
+ * A CARD ON THE TOOL-CARD BOX: the transcript has one idiom for a block that is
+ * not prose, so the note reads as a sibling of the evidence beside it. TWO
+ * ORIGINS — the user's own correction and a workflow reporting into the launching
+ * chat — separated by the LABEL and the GLYPH, never by a hue. */
+.steer-note {
+  background: var(--c-bg-secondary);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 35%, transparent);
+  border-radius: var(--r);
+  overflow: hidden;
+  flex-shrink: 0;
+  font-size: var(--fs-sm);
+}
+
+/* `.tool-header`'s shape, so the note's head and a tool card's sit on one
+ * density. Not a `.tool-header` itself: this row is not a disclosure summary and
+ * must not inherit a rule written for one. */
+.steer-note-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  min-height: var(--row-tap);
+  min-width: 0;
+}
+
+/* The word, not only the glyph, uppercase and tracked out so it reads as a status
+ * rather than as the message's first line. It is also the ONE channel that names
+ * the origin, which is why that is never carried by colour alone (WCAG 1.4.1). */
+.steer-note-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-accent);
+}
+
+/* Concentric with the head: same inline padding, so the message's left edge is
+ * the label's. */
+.steer-note-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-3) var(--sp-2);
+}
+
+/* The message, in the shape it was typed: newlines survive and a long word
+   wraps rather than widening the card. */
+.steer-note-text {
+  align-self: stretch;
+  color: var(--c-text-primary);
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* THE CLAMP on the reader's own message, four lines, behind the attribute the
+ * opener toggles (clamp-text.ts); a workflow's message never clamps. Not an
+ * ellipsis that cuts: every character stays in the DOM and in the accessibility
+ * tree, which is what keeps find-in-chat able to match the reader's own words. */
+.steer-note-text[data-clamped] {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* The run's name before the step: secondary ink, the step's label stays the accent word. It shrinks
+ * and ellipsizes first, so a long run name never pushes the step or the times off the row. */
+.steer-note-run {
+  flex: 0 1 auto;
+  min-width: 0;
+  /* Inline only: a block clip would cut the button's hit expander. */
+  overflow: clip visible;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The shared paint floor makes this box taller than its one line, which would sit at the top, off
+ * the head's centre line. The floor stays: the phone head's top padding is sized for it, so the
+ * expander clears the card's clip. */
+.steer-note-run[role="button"] {
+  align-content: center;
+  cursor: pointer;
+  text-underline-offset: 2px;
+}
+
+.steer-note-run[role="button"]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (any-hover: hover) {
+  .steer-note-run[role="button"]:hover {
+    color: var(--c-accent);
+    text-decoration: underline;
+  }
+}
+
+.steer-note-run-sep {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.steer-note-meta {
+  display: contents;
+}
+
+/* A workflow message's two times, after the label. */
+.steer-note-times {
+  margin-inline-start: auto;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.steer-note-clause {
+  white-space: nowrap;
+}
+
+/* Phone-shaped: the run's name takes a line of its own beside the glyph and is ellipsized there on its
+ * own. The step and the times share one run of text under it, starting at the glyph's edge, which is
+ * the body's; it wraps only between the clauses. A tool card's subtitle and a delegate's tail also
+ * sit under the glyph, not the title. */
+@media (width <= 48rem) {
+  .steer-note-head:has(> .steer-note-run) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 var(--sp-2);
+
+    /* The run's name tops the card, whose `overflow: hidden` would cut its expander. */
+    padding-block-start: max(var(--sp-2), var(--hit-grow) / 2);
+  }
+
+  .steer-note-head:has(> .steer-note-run) > .tool-icon {
+    grid-area: 1 / 1;
+  }
+
+  .steer-note-head > .steer-note-run {
+    grid-area: 1 / 2;
+    justify-self: start;
+    max-inline-size: 100%;
+  }
+
+  .steer-note-head > .steer-note-run-sep {
+    display: none;
+  }
+
+  .steer-note-head:has(> .steer-note-run) > .steer-note-meta {
+    display: block;
+    grid-area: 2 / 2;
+    font-size: var(--fs-xs);
+  }
+
+  .steer-note-head:has(> .steer-note-run):has(.steer-note-times) > .steer-note-meta {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .steer-note-head:has(> .steer-note-run) .steer-note-label {
+    margin-inline-end: var(--sp-1);
+  }
+
+  .steer-note-times {
+    margin-inline-start: 0;
+  }
+
+  /* With no run's name, the times keep the row's end when they fit and, when they do not, wrap
+   * under the step as one item on the gutter, the body's edge. */
+  .steer-note-head:not(:has(> .steer-note-run)):has(.steer-note-times) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .steer-note-head:not(:has(> .steer-note-run)):has(.steer-note-times) .steer-note-label {
+    margin-inline-end: auto;
+  }
+}
+
+/* Kiro's notification group: a run of workflow updates inside one box (14-tools.css
+ * `.steer-group`), flattened the way a tool group's members are: the box owns the chrome and a
+ * hairline rules each row off the one above. No entry slide: a row moves in when its run
+ * reaches two, and re-inserting it would replay the slide. */
+.steer-group-body > .steer-note {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid color-mix(in srgb, var(--c-border) 55%, transparent);
+  animation: none;
+}
+
+/* The clamp's opener: a text button, like the run page's (`.ev-r-more`). */
+.steer-note-more {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (any-hover: hover) {
+  .steer-note-more:hover {
+    color: var(--c-accent);
+  }
+}
+
+.steer-note-more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* What the agent said it DID about the steer, from its own acknowledgement
+ * marker. One step down in weight, because the message above is the part the
+ * reader wrote and already knows. */
+.steer-note-ack {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+/* Dropped: the agent never read it. Subordinate through a chosen ink rather than
+ * an `opacity`, which multiplies the measured contrast and is invisible to both
+ * contrast gates. */
+.steer-note[data-state="dropped"] {
+  border-color: var(--c-border);
+}
+
+.steer-note[data-state="dropped"] .tool-icon,
+.steer-note[data-state="dropped"] .steer-note-label,
+.steer-note[data-state="dropped"] .steer-note-text,
+.steer-note[data-state="dropped"] .turn-req-quote {
+  color: var(--c-text-aside);
+}
+
+/* A withheld payload link stays in its sentence. The `min-*` reset is WCAG 2.5.8's
+ * inline exception, needed here because the prose exemption covers `a[href]` only. */
+.link-withheld {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  min-width: 0;
+  min-height: 0;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  color: var(--c-link);
+  text-decoration: underline dotted var(--c-warning);
+  text-underline-offset: 0.15em;
+  cursor: copy;
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+    border-radius: var(--r-sm);
+  }
+}
+
+/* No entry animation: the fallback can stand in for content already on screen. */
+.entry-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--c-border);
+  border-radius: var(--r);
+}
+
+.entry-fallback-label {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.entry-fallback-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--c-text-primary);
+}

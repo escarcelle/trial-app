@@ -1,0 +1,82 @@
+// KAS's Infrastructure-Safety gate (`_kiro/safety/*`) evaluates infrastructure-as-code tool calls
+// against remotely formalized properties and streams safety_status / safety_properties. Installed
+// when marotte declares infrastructureSafety and the setting or experiment is on. One transient
+// toast per non-idle status; no authoring UI (properties are formalized out-of-band).
+
+import { onSSE } from "../bus.js";
+import { notice } from "../toast.js";
+import { named, noticeSubject } from "../notice-subject.js";
+import type { NoticeLevel, SafetyStatusPayload } from "../wire/types.gen.js";
+
+const MAX_PROPS_SHOWN = 3;
+
+// Latest formalized safety-property descriptions per chat, from
+// safety_properties. Used as context on a status toast when the status itself
+// carries no blocked_properties list.
+const activeProps = new Map<string, string[]>();
+
+/** Map a gate status to a toast level: `blocked` and `error` mean a write was or
+ *  would be stopped, or the check itself broke; everything else is progress with
+ *  nothing stopped. */
+function levelFor(status: string): NoticeLevel {
+  return status === "blocked" || status === "error" ? "error" : "info";
+}
+
+/** Human-readable toast text for a gate status, prefixed so it reads as
+ *  Kiro's Infrastructure Safety (distinct from marotte's Supervised gate). */
+function headlineFor(p: SafetyStatusPayload): string {
+  switch (p.status) {
+    case "blocked":
+      return "Infrastructure Safety blocked a change";
+    case "evaluating":
+      return p.detail !== undefined && p.detail !== ""
+        ? `Infrastructure Safety: ${p.detail}`
+        : "Infrastructure Safety is reviewing a change";
+    case "formalizing":
+      return "Infrastructure Safety is analyzing a change\u2026";
+    case "error":
+      return "Infrastructure Safety check failed";
+    default:
+      return "Infrastructure Safety active";
+  }
+}
+
+/** Prefers the status's own blocked_properties; falls back to the chat's last formalized properties. */
+function withConstraints(headline: string, p: SafetyStatusPayload, chatID: string): string {
+  const blocked = p.blocked_properties ?? [];
+  const list = blocked.length > 0 ? blocked : (activeProps.get(chatID) ?? []);
+  if (list.length === 0) {
+    return headline;
+  }
+  const shown = list.slice(0, MAX_PROPS_SHOWN).join(" · ");
+  const more = list.length > MAX_PROPS_SHOWN ? ` · ${list.length - MAX_PROPS_SHOWN} more` : "";
+  return `${headline}: ${shown}${more}`;
+}
+
+onSSE("safety_properties", (chatID, p) => {
+  if (chatID === "") {
+    return;
+  }
+  const descs = p.properties.map((x) => x.description).filter((d) => d !== "");
+  if (descs.length === 0) {
+    activeProps.delete(chatID);
+    return;
+  }
+  activeProps.set(chatID, descs);
+});
+
+onSSE("safety_status", (chatID, p) => {
+  if (chatID === "") {
+    return;
+  }
+  // idle is the all-clear, and it has nothing to say.
+  if (p.status === "idle") {
+    return;
+  }
+  const subject = noticeSubject(chatID);
+  notice(
+    named(subject, withConstraints(headlineFor(p), p, chatID)),
+    levelFor(p.status),
+    subject.open,
+  );
+});

@@ -1,0 +1,103 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { buildExecPage, type ExecPageView } from "./page.js";
+import type { ExecNode, ExecRun } from "./model.js";
+import { liveRenderCount, renderMarkdownInto } from "../markdown.js";
+
+const TABLE = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+
+function step(id: string, output?: string): ExecNode {
+  return {
+    path: `root/${id}`,
+    label: id,
+    kind: "step",
+    state: "ok",
+    children: [],
+    ...(output === undefined ? {} : { output }),
+  };
+}
+
+function finished(nodes: ExecNode[]): ExecRun {
+  return { label: "release", state: "ok", nodes, live: false };
+}
+
+// A render holding a table keeps its overflow observer until the page releases it
+// (`releaseMarkdownIn`); the count is of renders, not tables.
+describe("step results tables", () => {
+  const hosts: HTMLElement[] = [];
+  let page: ExecPageView | undefined;
+
+  afterEach(() => {
+    page?.dispose();
+    page?.root.remove();
+    for (const h of hosts.splice(0)) {
+      h.remove();
+    }
+  });
+
+  function mount(): { page: ExecPageView; host: HTMLElement } {
+    const host = document.createElement("div");
+    page = buildExecPage({
+      emptyNote: () => "",
+      onShowNode: () => undefined,
+      dock: host,
+      follow: "newest",
+    });
+    document.body.append(page.root, host);
+    hosts.push(host);
+    return { page, host };
+  }
+
+  function select(path: string): void {
+    page?.select(path);
+  }
+
+  it("lets go of the previous step's tables when another step is selected", () => {
+    const { page: p } = mount();
+    const before = liveRenderCount();
+    p.render(
+      finished([
+        step("plan", `${TABLE}\n${TABLE}`),
+        step("build", TABLE),
+        step("ship", "no table"),
+        step("idle"),
+      ]),
+    );
+
+    select("root/plan");
+    expect(liveRenderCount() - before, "plan's one render of two tables").toBe(1);
+    select("root/build");
+    expect(liveRenderCount() - before, "build's one table").toBe(1);
+    select("root/ship");
+    expect(liveRenderCount() - before, "ship has none").toBe(0);
+    select("root/build");
+    expect(liveRenderCount() - before, "build again").toBe(1);
+    select("root/idle");
+    expect(liveRenderCount() - before, "idle captured nothing").toBe(0);
+  });
+
+  it("lets go of the shown tables when the page is disposed", () => {
+    const { page: p } = mount();
+    const before = liveRenderCount();
+    p.render(finished([step("plan", TABLE)]));
+    select("root/plan");
+    expect(liveRenderCount() - before, "shown").toBe(1);
+
+    p.dispose();
+
+    expect(liveRenderCount() - before).toBe(0);
+  });
+
+  it("lets go of the detail pane's transcript tables when the page is disposed", () => {
+    const { page: p } = mount();
+    const before = liveRenderCount();
+    p.render(finished([step("plan")]));
+    // A step's transcript renders into its `bodyFor` host, which lives under the page for its life.
+    const host = p.bodyFor("root/plan");
+    renderMarkdownInto(host, TABLE);
+    expect(liveRenderCount() - before, "the transcript's table").toBe(1);
+
+    p.dispose();
+
+    expect(liveRenderCount() - before).toBe(0);
+  });
+});

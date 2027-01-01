@@ -1,0 +1,26 @@
+package testsupport
+
+import (
+	"strconv"
+	"sync"
+
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+// chatVersions is the per-chat `chat` counter both fakes mint from, so a
+// stamp built from a fake's return is non-empty and moves per write exactly as
+// the real store's does. Not the real registry: a fake reaches no resolver.
+type chatVersions struct {
+	counters map[marotte.ChatID]uint64
+	mu       sync.Mutex
+}
+
+func (v *chatVersions) bump(id marotte.ChatID) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.counters == nil {
+		v.counters = make(map[marotte.ChatID]uint64)
+	}
+	v.counters[id]++
+	return strconv.FormatUint(v.counters[id], 10)
+}

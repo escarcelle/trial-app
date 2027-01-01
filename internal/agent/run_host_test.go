@@ -1,0 +1,1110 @@
+package agent
+
+// The launch, a step's frames and the teardown of a run.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/sse/v3"
+	"github.com/cplieger/marotte/internal/marotte"
+	"github.com/cplieger/marotte/internal/translate"
+)
+
+type bufferedEvent struct {
+	Type    string          `json:"type"`
+	ChatID  string          `json:"chat_id"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+// bufferedEvents decodes the SSE replay buffer, so a test asserts what a client sees.
+// bufferedEvents is every buffered event but engine_status, which the engine's own start publishes asynchronously.
+func bufferedEvents(h *Runtime) []bufferedEvent {
+	return bufferedEventsSince(h, 0)
+}
+
+// bufferedEventsSince is bufferedEvents after the replay position since, leaving out what the boot published.
+func bufferedEventsSince(h *Runtime, since uint64) []bufferedEvent {
+	var out []bufferedEvent
+	for _, e := range bufferedSince(h, since) {
+		var evt bufferedEvent
+		if json.Unmarshal(e.Event.Data, &evt) == nil && evt.Type != string(marotte.EventEngineStatus) {
+			out = append(out, evt)
+		}
+	}
+	return out
+}
+
+func runNotif(method string, params map[string]any) *marotte.RPCResponse {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		panic(err)
+	}
+	return &marotte.RPCResponse{Method: method, Params: raw}
+}
+
+// TestRunDispatch_StepContentIsProjected pins that a step's first chunk opens the run's turn for its node path,
+// workspace-global with the workflow id, and opens no chat turn for the synthetic id.
+func TestRunDispatch_StepContentIsProjected(t *testing.T) {
+	h := newBudgetRuntime(t)
+	before := h.bus.fanout.Position(sse.All()).Head
+
+	h.handleRunStepFrame(t.Context(), "wf_1", runNotif(marotte.MethodSessionUpdate, map[string]any{
+		"sessionId": "sess_step",
+		"update": map[string]any{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]any{"type": "text", "text": "step says"},
+			"_meta": map[string]any{"kiro": map[string]any{"workflow": map[string]any{
+				"workflowId": "wf_1",
+				"nodeId":     "coder",
+				"nodePath":   []any{"seq", "coder"},
+				"type":       "step",
+			}}},
+		},
+	}))
+
+	events := bufferedEventsSince(h, before)
+	if len(events) != 2 {
+		t.Fatalf("a step chunk produced %d events, want 2 (turn_opened, entry_opened): %+v", len(events), events)
+	}
+	if events[0].Type != string(marotte.EventTurnOpened) || events[1].Type != string(marotte.EventEntryOpened) {
+		t.Errorf("types = [%s %s], want [turn_opened entry_opened]", events[0].Type, events[1].Type)
+	}
+	for i, e := range events {
+		// Workspace-global: the client routes by workflow id.
+		if e.ChatID != "" {
+			t.Errorf("event %d chat_id = %q, want empty (workspace-global)", i, e.ChatID)
+		}
+		var scoped struct {
+			WorkflowID string `json:"workflow_id"`
+		}
+		if err := json.Unmarshal(e.Payload, &scoped); err != nil || scoped.WorkflowID != "wf_1" {
+			t.Errorf("event %d workflow_id = %q (err %v), want wf_1", i, scoped.WorkflowID, err)
+		}
+	}
+	var opened marotte.EntryOpenedPayload
+	if err := json.Unmarshal(events[1].Payload, &opened); err != nil {
+		t.Fatalf("decode entry_opened: %v", err)
+	}
+	if opened.Open.Text != "step says" || opened.Open.N != 1 {
+		t.Errorf("entry_opened = %+v, want the chunk's text as delta 1", opened.Open)
+	}
+	// The node path keys the run turn: a repeat's iterations share a node id.
+	if h.runs.log.turn("wf_1", "seq:coder") == nil {
+		t.Error("the step chunk opened no run turn for its node path")
+	}
+	// No chat turn.
+	if h.liveTurn(runChatOf("wf_1")) != nil {
+		t.Error("a step chunk opened a turn in the run's chat")
+	}
+}
+
+// TestRunDispatch_UnmarkedStepContentIsDropped pins that a `session/update` without `_meta.kiro.workflow` names no node.
+func TestRunDispatch_UnmarkedStepContentIsDropped(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+	before := h.bus.fanout.Position(sse.All()).Head
+
+	h.translateACPEvent(runChatOf("wf_1"), h.originOf(runChatOf("wf_1")), runNotif(marotte.MethodSessionUpdate, map[string]any{
+		"sessionId": "sess_step",
+		"update": map[string]any{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]any{"type": "text", "text": "unattributable"},
+		},
+	}))
+
+	if events := bufferedEventsSince(h, before); len(events) != 0 {
+		t.Fatalf("an unattributed chunk produced %d events, want 0: %+v", len(events), events)
+	}
+}
+
+// TestRunDispatch_APermissionIsKeyedToTheRunsChat pins that a step's permission broadcasts under its run's chat, the reply route.
+func TestRunDispatch_APermissionIsKeyedToTheRunsChat(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+
+	id := int64(7)
+	msg := runNotif(marotte.MethodRequestPermission, map[string]any{
+		"sessionId": "sess_step",
+		"toolCall":  map[string]any{"toolCallId": "tc1", "title": "write file", "kind": "edit"},
+		"options":   []map[string]any{{"optionId": "allow", "name": "Allow", "kind": "allow_once"}},
+	})
+	msg.ID = &id
+	h.translateACPEvent(runChatOf("wf_1"), h.originOf(runChatOf("wf_1")), msg)
+
+	found := false
+	for _, e := range bufferedEvents(h) {
+		if e.Type == string(marotte.EventPermissionNeeded) {
+			found = true
+			if e.ChatID != string(runChatOf("wf_1")) {
+				t.Errorf("permission chat_id = %q, want its chat", e.ChatID)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no permission_needed broadcast")
+	}
+}
+
+// TestLaunchRun_SequencesNewRegisterInvoke pins a run created on its chat's session, then invoked there.
+func TestLaunchRun_SequencesNewRegisterInvoke(t *testing.T) {
+	t.Parallel()
+	h, _, br := attachHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[{"name":"publish","source":"bundled://publish","builtIn":true}]}`),
+		methodKiroWorkflowList:        json.RawMessage(`{"runs":[]}`),
+		methodKiroWorkflowNew:         json.RawMessage(`{"workflowId":"wf_9"}`),
+		methodKiroWorkflowInvoke:      json.RawMessage(`{}`),
+	}
+
+	id, name, _, err := h.runs.launch(t.Context(), "bundled://publish", nil, marotte.RunDefaults{}, attachChat, nil)
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	if id != "wf_9" || name != "publish" {
+		t.Errorf("Launch = (%q, %q), want (wf_9, publish)", id, name)
+	}
+	// invoke after new.
+	calls := br.callLog()
+	newIdx, invokeIdx := -1, -1
+	for i, m := range calls {
+		switch m {
+		case methodKiroWorkflowNew:
+			newIdx = i
+		case methodKiroWorkflowInvoke:
+			invokeIdx = i
+		}
+	}
+	if newIdx == -1 || invokeIdx == -1 || invokeIdx < newIdx {
+		t.Errorf("call order wrong: %v", calls)
+	}
+}
+
+// TestLaunchRun_RefusesAnUnknownSource pins that a source the held catalog lacks is checked against a live listing
+// before workflow/new, so no arbitrary file is sent.
+func TestLaunchRun_RefusesAnUnknownSource(t *testing.T) {
+	t.Parallel()
+	h, cs, br := newTestHub(t)
+	seedAttachChat(t, cs)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[{"name":"publish","source":"bundled://publish"}]}`),
+	}
+	if _, _, _, err := h.runs.launch(t.Context(), "/etc/passwd", nil, marotte.RunDefaults{}, attachChat, nil); err == nil {
+		t.Fatal("an unlisted source launched")
+	}
+	if !strings.Contains(br.lastCall(), "listRecipes") {
+		t.Errorf("last call = %q; the refusal happened after something other than validation", br.lastCall())
+	}
+}
+
+// TestListRecipes_CarriesKASsValidationError pins that a recipe KAS cannot launch reaches the
+// client with KAS's reason, and a launchable one with none.
+func TestListRecipes_CarriesKASsValidationError(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[
+			{"name":"fix-and-review","source":"/w/fix-and-review.workflow.json","validationError":"Invalid workflow: include 'review' (./review-seats.workflow.json): recipe was not resolved"},
+			{"name":"publish","source":"bundled://publish"}]}`),
+	}
+	got, _, err := h.runs.recipeList(t.Context())
+	if err != nil {
+		t.Fatalf("listRecipes: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("listRecipes = %d recipes, want 2", len(got))
+	}
+	if want := "Invalid workflow: include 'review' (./review-seats.workflow.json): recipe was not resolved"; got[0].ValidationError != want {
+		t.Errorf("invalid recipe ValidationError = %q, want %q", got[0].ValidationError, want)
+	}
+	if got[1].ValidationError != "" {
+		t.Errorf("launchable recipe ValidationError = %q, want empty", got[1].ValidationError)
+	}
+}
+
+// workflowStandingCapture is testdata/workflow_standing_capture.json: kiro-cli 2.31.1's getState and listRecipes over
+// a workspace holding wsonly, a home layer holding homeonly, and shared in both, its model ids replaced.
+type workflowStandingCapture struct {
+	GetState    json.RawMessage `json:"getState"`
+	ListRecipes json.RawMessage `json:"listRecipes"`
+}
+
+func (c workflowStandingCapture) withWorkflowStanding(t *testing.T, name string, standing map[string]any) json.RawMessage {
+	t.Helper()
+	var state map[string]any
+	if err := json.Unmarshal(c.GetState, &state); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range state["resources"].([]any) {
+		res := r.(map[string]any)
+		if res["type"] != "workflow" {
+			continue
+		}
+		for _, i := range res["items"].([]any) {
+			it := i.(map[string]any)
+			if it["value"].(map[string]any)["name"] == name {
+				it["standing"], found = standing, true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the capture holds no workflow item %q", name)
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func badgedRows(t *testing.T, getState json.RawMessage, keys map[string]string) []string {
+	t.Helper()
+	standing, ok := translate.DecodeConfigurationStanding(getState)
+	if !ok {
+		t.Fatal("getState does not decode")
+	}
+	var badged []string
+	for _, s := range standing {
+		if s.Type != "workflow" {
+			continue
+		}
+		for name, key := range keys {
+			if key == s.Key {
+				badged = append(badged, name)
+			}
+		}
+	}
+	return badged
+}
+
+func TestListRecipes_KeysEachRecipeAsTheCapturedStandingKeysItsFile(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "workflow_standing_capture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var capture workflowStandingCapture
+	if err := json.Unmarshal(data, &capture); err != nil {
+		t.Fatal(err)
+	}
+	h, _, br := newTestHub(t)
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowListRecipes: capture.ListRecipes}
+	recipes, _, err := h.runs.recipeList(t.Context())
+	if err != nil {
+		t.Fatalf("listRecipes = %v", err)
+	}
+	keys := map[string]string{}
+	for _, r := range recipes {
+		if r.BuiltIn {
+			if r.DocKey != "" {
+				t.Errorf("bundled recipe %q DocKey = %q, want empty", r.Name, r.DocKey)
+			}
+			continue
+		}
+		keys[r.Name] = r.DocKey
+	}
+	if keys["shared"] != "workspace/project/.kiro/workflows/shared.workflow.json" {
+		t.Errorf("shared DocKey = %q, want the workspace file listRecipes resolves it to", keys["shared"])
+	}
+
+	if got := badgedRows(t, capture.GetState, keys); len(got) != 0 {
+		t.Errorf("captured standing badges %v, want none: kiro-cli reports every workflow it lists active", got)
+	}
+
+	// The home shared is the file listRecipes shadows; its standing names that file, never the workspace winner.
+	shadowed := capture.withWorkflowStanding(t, "shared", map[string]any{"kind": "displaced", "compose": "override", "decidedBy": "workspace"})
+	if got := badgedRows(t, shadowed, keys); len(got) != 0 {
+		t.Errorf("rows joined by the home shared item's standing = %v, want none", got)
+	}
+
+	off := capture.withWorkflowStanding(t, "homeonly", map[string]any{"kind": "disabled", "decidedBy": "workspace"})
+	if got := badgedRows(t, off, keys); !slices.Equal(got, []string{"homeonly"}) {
+		t.Errorf("rows joined by the home-only item's standing = %v, want [homeonly]", got)
+	}
+}
+
+// TestLaunchRun_AnAgentSourceGoesStraightToNew pins that agent:// skips listRecipes.
+func TestLaunchRun_AnAgentSourceGoesStraightToNew(t *testing.T) {
+	t.Parallel()
+	h, cs, br := newTestHub(t)
+	seedAttachChat(t, cs)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowList:   json.RawMessage(`{"runs":[]}`),
+		methodKiroWorkflowNew:    json.RawMessage(`{"workflowId":"wf_9"}`),
+		methodKiroWorkflowInvoke: json.RawMessage(`{}`),
+	}
+	_, name, _, err := h.runs.launch(t.Context(), "agent://wf-coder", map[string]string{"prompt": "fix the build"}, marotte.RunDefaults{}, attachChat, nil)
+	if err != nil {
+		t.Fatalf("Launch(agent://wf-coder) = %v, want nil", err)
+	}
+	if name != "agent-wf-coder" {
+		t.Errorf("Launch(agent://wf-coder) name = %q, want agent-wf-coder", name)
+	}
+	if got := br.paramsFor(methodKiroWorkflowNew)["workflowPath"]; got != "agent://wf-coder" {
+		t.Errorf("new workflowPath = %v, want agent://wf-coder", got)
+	}
+	if slices.Contains(br.callLog(), methodKiroWorkflowListRecipes) {
+		t.Errorf("calls = %v, want no listRecipes for an agent source", br.callLog())
+	}
+}
+
+func TestLaunchRun_AnAgentSourceIsValidatedBeforeAnyCall(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		want   error
+		source string
+		inputs map[string]string
+	}{
+		"no prompt":          {source: "agent://wf-coder", want: errAgentPromptRequired},
+		"a blank prompt":     {source: "agent://wf-coder", inputs: map[string]string{"prompt": "  "}, want: errAgentPromptRequired},
+		"a path in the name": {source: "agent://../x", inputs: map[string]string{"prompt": "go"}, want: errAgentNameInvalid},
+		"an empty name":      {source: "agent://", inputs: map[string]string{"prompt": "go"}, want: errAgentNameInvalid},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, cs, br := newTestHub(t)
+			seedAttachChat(t, cs)
+			if _, _, _, err := h.runs.launch(t.Context(), tc.source, tc.inputs, marotte.RunDefaults{}, attachChat, nil); !errors.Is(err, tc.want) {
+				t.Errorf("Launch(%q, %v) = %v, want %v", tc.source, tc.inputs, err, tc.want)
+			}
+			if calls := br.callLog(); len(calls) != 0 {
+				t.Errorf("Launch(%q) called the engine before refusing: %v", tc.source, calls)
+			}
+		})
+	}
+}
+
+// TestLaunchRun_SingleRunRule pins the 409: one live run per recipe, globally.
+func TestLaunchRun_SingleRunRule(t *testing.T) {
+	t.Parallel()
+	h, cs, br := newTestHub(t)
+	seedAttachChat(t, cs)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[{"name":"publish","source":"bundled://publish"}]}`),
+		// Both name fields as the wire sends them; they agree only while unlabelled.
+		methodKiroWorkflowList: json.RawMessage(`{"runs":[{"workflowId":"wf_1","name":"publish","workflowName":"publish","status":"running"}]}`),
+	}
+	_, _, _, err := h.runs.launch(t.Context(), "bundled://publish", nil, marotte.RunDefaults{}, attachChat, nil)
+	if err == nil || !strings.Contains(err.Error(), "live run") {
+		t.Fatalf("err = %v, want the single-run refusal", err)
+	}
+	// A terminal run of the same recipe does not block; it carries `workflowName` so the status half is reached.
+	br.callResults[methodKiroWorkflowList] = json.RawMessage(
+		`{"runs":[{"workflowId":"wf_1","name":"publish","workflowName":"publish","status":"completed"}]}`,
+	)
+	br.callResults[methodKiroWorkflowNew] = json.RawMessage(`{"workflowId":"wf_2"}`)
+	br.callResults[methodKiroWorkflowInvoke] = json.RawMessage(`{}`)
+	if _, _, _, err := h.runs.launch(t.Context(), "bundled://publish", nil, marotte.RunDefaults{}, attachChat, nil); err != nil {
+		t.Fatalf("a terminal run blocked a relaunch: %v", err)
+	}
+}
+
+// TestBridgeManagerInsert_RefusesReplacement pins that inserting over a live entry would orphan its session.
+func TestBridgeManagerInsert_RefusesReplacement(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	first := testBridge(br, bridgeReady)
+	if !h.insertBridgeNow(runChatOf("wf_1"), first) {
+		t.Fatal("first insert refused")
+	}
+	if h.insertBridgeNow(runChatOf("wf_1"), testBridge(br, bridgeReady)) {
+		t.Error("second insert over a live entry succeeded")
+	}
+	if got := h.bridge.mgr.get(runChatOf("wf_1")); got != first {
+		t.Error("the original entry did not survive the refused insert")
+	}
+}
+
+// TestRetry_SuccessClearsTheOldTerminalReason pins that retry reuses the id, and a stale end_reason outranks live status on the client.
+func TestRetry_SuccessClearsTheOldTerminalReason(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	const id = "wf_1"
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowRetry: json.RawMessage(`{}`)}
+	hostRunOn(t, h, id, br)
+
+	// The run as the bounds left it: terminated, reason recorded, claim taken.
+	h.runs.claimTermination(id)
+	h.runs.recordEnd(id, runEndStalled)
+
+	if _, err := h.runs.retry(t.Context(), id, h.runs.affordance(id, launchedHead("aborted", testLaunchSession, "publish")), h.runs.retrySends.at(id)); err != nil {
+		t.Fatalf("Retry: %v", err)
+	}
+	if got := h.runs.endReason(id); got != "" {
+		t.Errorf("the retried run still reads %q, so its row renders as aborted", got)
+	}
+	if !h.runs.bounded(id) {
+		t.Error("the retried run holds no deadline, so nothing bounds it")
+	}
+	// The claim went with the reason.
+	if !h.runs.claimTermination(id) {
+		t.Error("the retried run kept its termination claim")
+	}
+}
+
+// TestRetry_FailureKeepsTheOldTerminalReason pins that the clear follows the RPC, since a refused retry re-drove nothing.
+func TestRetry_FailureKeepsTheOldTerminalReason(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	const id = "wf_1"
+	br.callErrs = map[string]error{methodKiroWorkflowRetry: errors.New("kas refused")}
+	hostRunOn(t, h, id, br)
+
+	h.runs.claimTermination(id)
+	h.runs.recordEnd(id, runEndStalled)
+
+	if _, err := h.runs.retry(t.Context(), id, h.runs.affordance(id, launchedHead("aborted", testLaunchSession, "publish")), h.runs.retrySends.at(id)); err == nil {
+		t.Fatal("a refused retry reported success")
+	}
+	if got := h.runs.endReason(id); got != runEndStalled {
+		t.Errorf("the refused retry cleared the reason to %q; the run is still aborted", got)
+	}
+	if h.runs.bounded(id) {
+		t.Error("a refused retry bounded a run that is not executing")
+	}
+}
+
+// TestRetry_CancelsNothingAndKeepsNoLeaseWhenTheRetryIsRefused pins that the lease granted before the verb goes back on refusal.
+func TestRetry_CancelsNothingAndKeepsNoLeaseWhenTheRetryIsRefused(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	const id = "wf_1"
+	seedRunChat(t, h, id)
+	br.callResults = map[string]json.RawMessage{}
+	br.callErrs = map[string]error{methodKiroWorkflowRetry: errors.New("kas refused")}
+
+	_, err := h.runs.retry(t.Context(), id, h.runs.affordance(id, launchedHead("aborted", testLaunchSession, "nightly")), h.runs.retrySends.at(id))
+	if !slices.Contains(br.callLog(), methodKiroWorkflowRetry) {
+		t.Fatalf("Setup: the retry never reached KAS (err %v); calls were %v", err, br.callLog())
+	}
+	if err == nil {
+		t.Fatal("a refused retry reported success")
+	}
+	if _, ok := h.runs.lease(id); ok {
+		t.Error("the refused retry kept the lease it minted, so the recipe reads as busy and a " +
+			"run that is not executing carries a deadline")
+	}
+}
+
+// TestCancelRun_LostClaimIssuesNoSecondCancel pins that the loser sends nothing and overwrites nothing, reporting success.
+func TestCancelRun_LostClaimIssuesNoSecondCancel(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	const id = "wf_1"
+	hostRunOn(t, h, id, br)
+
+	// A bound got there first.
+	if !h.runs.claimTermination(id) {
+		t.Fatal("the fixture could not take the claim it needs to hold")
+	}
+	h.runs.recordEnd(id, runEndStalled)
+
+	if err := h.runs.cancel(t.Context(), id, callerPage); err != nil {
+		t.Errorf("Cancel on an already-terminating run = %v, want nil", err)
+	}
+	if slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+		t.Error("a second cancel went out for a run already being cancelled")
+	}
+	if got := h.runs.endReason(id); got != runEndStalled {
+		t.Errorf("the row reads %q; the losing cancel overwrote the winner's reason", got)
+	}
+}
+
+// TestCancelRun_WinsTheClaimAndRecordsNothing pins that a user cancel records no reason.
+func TestCancelRun_WinsTheClaimAndRecordsNothing(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	const id = "wf_1"
+	br.callResults = map[string]json.RawMessage{methodKiroWorkflowCancel: json.RawMessage(`{}`)}
+	hostRunOn(t, h, id, br)
+	h.runs.grantLease(t.Context(), id, "publish", "")
+	h.runs.armDeadline(t.Context(), id)
+
+	if err := h.runs.cancel(t.Context(), id, callerPage); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if !slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+		t.Error("the cancel verb never went out")
+	}
+	if got := h.runs.endReason(id); got != "" {
+		t.Errorf("a user cancel recorded %q", got)
+	}
+	if h.runs.bounded(id) {
+		t.Error("the cancelled run kept its wall clock running")
+	}
+	// The claim is held, so a later bound cannot relabel it.
+	if h.runs.claimTermination(id) {
+		t.Error("the cancelled run's claim was not held, so a late bound can still record over it")
+	}
+}
+
+// TestCancelRun_FailedRPCHandsTheClaimBack pins that a held claim after a refusal mutes every later Cancel.
+func TestCancelRun_FailedRPCHandsTheClaimBack(t *testing.T) {
+	t.Parallel()
+	h, _, br := newTestHub(t)
+	const id = "wf_1"
+	br.callErrs = map[string]error{methodKiroWorkflowCancel: errors.New("kas refused")}
+	hostRunOn(t, h, id, br)
+
+	if err := h.runs.cancel(t.Context(), id, callerPage); err == nil {
+		t.Fatal("a refused cancel reported success")
+	}
+	if !h.runs.claimTermination(id) {
+		t.Error("the run stayed claimed after its cancel failed, so nothing can stop it")
+	}
+}
+
+// TestRunDispatch_TheOtherAskKindsReachTheRunTab pins that elicitations and questions block the step too, so they
+// must route through the synthetic chat id, not the refusal ladder.
+func TestRunDispatch_TheOtherAskKindsReachTheRunTab(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		method string
+		params map[string]any
+		want   marotte.EventType
+	}{
+		{
+			name:   "a step asking the user to fill in a form",
+			method: marotte.MethodElicitationCreate,
+			params: map[string]any{
+				"sessionId":  "sess_step",
+				"toolCallId": "tc1",
+				"elicitation": map[string]any{
+					"message": "which environment?",
+					"mode":    "form",
+				},
+			},
+			want: marotte.EventElicitationNeeded,
+		},
+		{
+			name:   "a step asking the user a question",
+			method: marotte.MethodKiroUserInput,
+			params: map[string]any{
+				"sessionId":  "sess_step",
+				"toolCallId": "tc1",
+				"question":   "ship it?",
+				"options": []map[string]any{
+					{"optionId": "yes", "name": "Yes"},
+				},
+			},
+			want: marotte.EventUserInputNeeded,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, _, br := newTestHub(t)
+			hostRunOn(t, h, "wf_1", br)
+
+			id := int64(11)
+			msg := runNotif(c.method, c.params)
+			msg.ID = &id
+			h.translateACPEvent(runChatOf("wf_1"), h.originOf(runChatOf("wf_1")), msg)
+
+			var got []string
+			found := false
+			for _, e := range bufferedEvents(h) {
+				got = append(got, e.Type)
+				if e.Type != string(c.want) {
+					continue
+				}
+				found = true
+				if e.ChatID != string(runChatOf("wf_1")) {
+					t.Errorf("%s chat_id = %q, want its chat; the dock has no tab to render it in "+
+						"and the answer cannot route back", c.method, e.ChatID)
+				}
+			}
+			if !found {
+				t.Errorf("%s on a step of a run emitted %v, want a %s; the step is blocked on an "+
+					"answer the user was never shown", c.method, got, c.want)
+			}
+			if br.respondCount() != 0 {
+				t.Errorf("%s was answered by the refusal ladder, which strands the step on an "+
+					"\"unsupported\" reply", c.method)
+			}
+		})
+	}
+}
+
+// TestLaunchRun_ReportsTheReplysOwnError pins that KAS refuses a launch in band, and the reply's error carries the reason.
+func TestLaunchRun_ReportsTheReplysOwnError(t *testing.T) {
+	t.Parallel()
+	h, cs, br := newTestHub(t)
+	seedAttachChat(t, cs)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[{"name":"publish","source":"bundled://publish","builtIn":true}]}`),
+		methodKiroWorkflowList:        json.RawMessage(`{"runs":[]}`),
+	}
+	br.callRPCErrs = map[string]*marotte.RPCError{
+		methodKiroWorkflowNew: {Code: -32602, Message: "inputs.branch: Required"},
+	}
+
+	_, _, _, err := h.runs.launch(t.Context(), "bundled://publish", nil, marotte.RunDefaults{}, attachChat, nil)
+	if err == nil {
+		t.Fatal("a launch KAS refused reported success")
+	}
+	if !strings.Contains(err.Error(), "inputs.branch: Required") {
+		t.Errorf("Launch error = %q, want it to carry KAS's own reason; the reply's error was "+
+			"dropped and the operator is told nothing actionable", err)
+	}
+}
+
+// TestStopChatRuns_CancelsARunOnAnySessionOfTheChain: a run launched from a retired session of the chain, or from a
+// tangent's only session, is the chat's too.
+func TestStopChatRuns_CancelsARunOnAnySessionOfTheChain(t *testing.T) {
+	cases := []struct {
+		name   string
+		chain  []string
+		parent string
+	}{
+		{name: "root chat, run on a retired session", chain: []string{"sess-root-old", "sess-root-live"}, parent: "sess-root-old"},
+		{name: "tangent child, single-session chain", chain: []string{"sess-tangent"}, parent: "sess-tangent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setStopTiming(t, time.Hour, time.Hour)
+			h, cs, br := newTestHub(t)
+			const id = "wf_1"
+			br.callResults = map[string]json.RawMessage{
+				methodKiroWorkflowList: kasRuns(t, map[string]any{
+					"workflowId": id, "status": "running", "parentSessionId": tc.parent,
+				}),
+				methodKiroWorkflowCancel: json.RawMessage(`{}`),
+			}
+			hostRunOn(t, h, id, br)
+			cs.seed(t, "c1", func(c *marotte.Chat) {
+				for _, s := range tc.chain {
+					c.RecordSession(s)
+				}
+			})
+
+			h.runs.stopChatRuns(t.Context(), "c1")
+
+			if !slices.Contains(br.callLog(), methodKiroWorkflowCancel) {
+				t.Errorf("the run launched from %s was not cancelled; calls were %v", tc.parent, br.callLog())
+			}
+		})
+	}
+}
+
+// TestStopChatRuns_ReportsARunListItCouldNotRead pins that the close proceeds regardless, so the line is the only
+// record.
+func TestStopChatRuns_ReportsARunListItCouldNotRead(t *testing.T) {
+	const chatID marotte.ChatID = "c1"
+	const wantLine = "close: no run inventory could be read; stopping only the runs marotte leases"
+
+	t.Run("an unreadable run list is reported", func(t *testing.T) {
+		logs := captureLogs(t)
+		h, cs, br := newTestHub(t)
+		cs.seed(t, chatID, func(c *marotte.Chat) { c.RecordSession("sess_owned") })
+		br.callErrs = map[string]error{methodKiroWorkflowList: errors.New("kas gone")}
+
+		h.runs.stopChatRuns(t.Context(), chatID)
+
+		if out := logs.String(); !strings.Contains(out, `"msg":"`+wantLine+`"`) {
+			t.Errorf("a close that could not read the run list said nothing; want a line reading %q. Got: %s", wantLine, out)
+		}
+	})
+
+	t.Run("an ordinary close is quiet about it", func(t *testing.T) {
+		logs := captureLogs(t)
+		h, cs, br := newTestHub(t)
+		cs.seed(t, chatID, func(c *marotte.Chat) { c.RecordSession("sess_owned") })
+		br.callResults = map[string]json.RawMessage{methodKiroWorkflowList: json.RawMessage(`{"runs":[]}`)}
+
+		h.runs.stopChatRuns(t.Context(), chatID)
+
+		if out := logs.String(); strings.Contains(out, `"msg":"`+wantLine+`"`) {
+			t.Errorf("a close that read the run list fine reported it as unavailable: %s", out)
+		}
+	})
+}
+
+// TestDecodePauseFrame_KeepsWhatDecodedWhenTheDetailDrifts pins that dropping the whole frame on a type mismatch
+// blinds the heal for every pause; a syntax error's leftovers are not kept.
+func TestDecodePauseFrame_KeepsWhatDecodedWhenTheDetailDrifts(t *testing.T) {
+	t.Parallel()
+	frame := func(t *testing.T, params string) pauseFrame {
+		t.Helper()
+		return decodePauseFrame(&marotte.RPCResponse{Params: json.RawMessage(params)})
+	}
+
+	// Every shape a `pauseDetail` change can take; workflowId and pauseReason must survive all.
+	for name, params := range map[string]string{
+		"the detail became a string": `{"workflowId":"wf_1","pauseReason":"` +
+			interruptedReason + `","pauseDetail":"transient-error"}`,
+		"the detail became a number": `{"workflowId":"wf_1","pauseReason":"` +
+			interruptedReason + `","pauseDetail":7}`,
+		"the detail became an array": `{"workflowId":"wf_1","pauseReason":"` +
+			interruptedReason + `","pauseDetail":["transient-error"]}`,
+		"class became an object": `{"workflowId":"wf_1","pauseReason":"` +
+			interruptedReason + `","pauseDetail":{"class":{"kind":"transient-error"}}}`,
+		// The drifted key also comes first, for a streaming decoder.
+		"the drifted detail comes first": `{"pauseDetail":"transient-error","workflowId":"wf_1",` +
+			`"pauseReason":"` + interruptedReason + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := frame(t, params)
+			if f.WorkflowID != "wf_1" {
+				t.Errorf("WorkflowID = %q, want %q; a drifted detail took the run's identity "+
+					"with it, so healPaused returns at its addressing gate and logs nothing",
+					f.WorkflowID, "wf_1")
+			}
+			if f.PauseReason != interruptedReason {
+				t.Errorf("PauseReason = %q, want %q; the reason arms are what the heal degrades "+
+					"TO, so losing the reason is what turns a degradation into blindness",
+					f.PauseReason, interruptedReason)
+			}
+			// The reason arm still decides.
+			if !resumablePause(f.PauseReason, f.PauseDetail) {
+				t.Error("resumablePause = false for an interrupted step whose detail drifted; " +
+					"the reason arm must still answer")
+			}
+		})
+	}
+
+	// `occurredAt` is not declared on this type, so its wire shape cannot reach this decode: a raw
+	// json.Unmarshal must return no error.
+	t.Run("occurredAt's wire type cannot reach the predicate path", func(t *testing.T) {
+		var f pauseFrame
+		body := []byte(`{"workflowId":"wf_1","pauseReason":"` + interruptedReason +
+			`","pauseDetail":{"class":"transient-error","code":"EAI_AGAIN",` +
+			`"occurredAt":1730000000}}`)
+		if err := json.Unmarshal(body, &f); err != nil {
+			t.Errorf("json.Unmarshal returned %v; a field no predicate reads must not be able "+
+				"to produce a decode error at all — declaring it on pauseDetail puts KAS's "+
+				"timestamp shape back on the heal's path", err)
+		}
+		if f.PauseDetail == nil || f.PauseDetail.Class != transientErrorClass {
+			t.Fatalf("PauseDetail = %+v, want the class decoded", f.PauseDetail)
+		}
+	})
+
+	// An unaccepted class is decoded cleanly and declined, not treated as drift.
+	t.Run("an unknown class is decoded, not tolerated", func(t *testing.T) {
+		f := frame(t, `{"workflowId":"wf_1","pauseReason":"Paused by user request",`+
+			`"pauseDetail":{"class":"permanent","code":"ENOTFOUND"}}`)
+		if f.PauseDetail == nil || f.PauseDetail.Class != "permanent" {
+			t.Fatalf("PauseDetail = %+v, want the class decoded", f.PauseDetail)
+		}
+		if resumablePause(f.PauseReason, f.PauseDetail) {
+			t.Error("resumablePause = true for a permanent fault nobody's arm accepts")
+		}
+	})
+
+	// Asserted at the helper: a syntax error leaves the frame zero either way, and `rs.inspect` can hand it an empty document.
+	for name, body := range map[string]string{
+		"a truncated object": `{"workflowId":"wf_1","pauseReason":"x"`,
+		"not JSON at all":    `wf_1`,
+		"an empty document":  ``,
+	} {
+		t.Run(name+" is not a partial answer", func(t *testing.T) {
+			var f pauseFrame
+			if unmarshalKeepingReadable([]byte(body), &f) {
+				t.Errorf("unmarshalKeepingReadable(%q) = true; a syntax error is not a type "+
+					"drift, and nothing may be read off bytes that are not JSON", body)
+			}
+			if f != (pauseFrame{}) {
+				t.Errorf("frame = %+v, want the zero frame", f)
+			}
+		})
+	}
+}
+
+// TestLaunchRun_SendsTheChatsSessionAsParent pins that `parentSessionId` is required on `_kiro/workflow/new` since
+// kiro-cli 2.21.4. It must be the chat's session: lifecycle frames name the parent and arrive on its lane.
+func TestLaunchRun_SendsTheChatsSessionAsParent(t *testing.T) {
+	t.Parallel()
+	h, _, br := attachHub(t)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[{"name":"publish","source":"bundled://publish","builtIn":true}]}`),
+		methodKiroWorkflowList:        json.RawMessage(`{"runs":[]}`),
+		methodKiroWorkflowNew:         json.RawMessage(`{"workflowId":"wf_9"}`),
+		methodKiroWorkflowInvoke:      json.RawMessage(`{}`),
+	}
+
+	if _, _, _, err := h.runs.launch(t.Context(), "bundled://publish", nil, marotte.RunDefaults{}, attachChat, nil); err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+
+	params := br.paramsFor(methodKiroWorkflowNew)
+	if params == nil {
+		t.Fatal("no _kiro/workflow/new call was recorded")
+	}
+	got, ok := params["parentSessionId"].(string)
+	if !ok || got == "" {
+		t.Fatalf("parentSessionId = %#v, want the chat's session id; "+
+			"0.63.3 throws without it and the launch fails", params["parentSessionId"])
+	}
+	if got != chatSession {
+		t.Errorf("parentSessionId = %q, want the chat's session %q", got, chatSession)
+	}
+	// workspacePaths stays for pre-0.63.3 engines.
+	if _, ok := params[keyWorkspacePaths]; !ok {
+		t.Error("workspacePaths was dropped; a pre-0.63.3 engine reads it for the run's roots")
+	}
+}
+
+// TestHandleLaunch_AStalledEngineAnswersStillApplyingAndTheLaunchLands pins that a launch the engine has not answered
+// within the browser's budget is reported as still applying, and that the browser walking away does not abandon a
+// run KAS may already have created.
+func TestHandleLaunch_AStalledEngineAnswersStillApplyingAndTheLaunchLands(t *testing.T) {
+	t.Parallel()
+	stalledLaunch(t, func(t *testing.T) {
+		h, cs, br := newTestHub(t, withAnswerBudget(50*time.Millisecond))
+		t.Cleanup(func() { shutdownHub(t, h) })
+		seedAttachChat(t, cs)
+		br.callResults = map[string]json.RawMessage{
+			methodKiroWorkflowListRecipes: json.RawMessage(`{"recipes":[{"name":"publish","source":"bundled://publish","builtIn":true}]}`),
+			methodKiroWorkflowList:        json.RawMessage(`{"runs":[]}`),
+			methodKiroWorkflowNew:         json.RawMessage(`{"workflowId":"wf_9"}`),
+			methodKiroWorkflowInvoke:      json.RawMessage(`{}`),
+		}
+		openAttachChat(t, h)
+		release := holdCall(t, br, methodKiroWorkflowNew)
+		reqCtx, walkAway := context.WithCancel(context.Background())
+		defer walkAway()
+		req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, "/api/runs",
+			strings.NewReader(`{"source":"bundled://publish","chat_id":"c1"}`))
+
+		rec := answeredWithin(t, func(w http.ResponseWriter) { h.runRoutes.handleLaunch(w, req) })
+
+		assertStillApplying(t, rec)
+		walkAway()
+		release()
+		awaitBridge(t, br, "no invoke named wf_9 for the late launch's invoke of wf_9", func(r callRecord) bool {
+			return r.last(methodKiroWorkflowInvoke).params[keyWorkflowID] == "wf_9"
+		})
+		if _, held := h.runs.lease("wf_9"); !held {
+			t.Error("the late launch's run holds no lease")
+		}
+	})
+}
+
+// declaringRecipe lists bundled://publish declaring lane and cap, with an idle run list and a launch that succeeds.
+func declaringRecipe(br *fakeBridge) {
+	br.mu.Lock()
+	defer br.mu.Unlock()
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowListRecipes: json.RawMessage(
+			`{"recipes":[{"name":"publish","source":"bundled://publish","inputs":{"lane":"string","cap":"string"}}]}`,
+		),
+		methodKiroWorkflowList:   json.RawMessage(`{"runs":[]}`),
+		methodKiroWorkflowNew:    json.RawMessage(`{"workflowId":"wf_9"}`),
+		methodKiroWorkflowInvoke: json.RawMessage(`{}`),
+	}
+}
+
+// sentInputs is the inputs object workflow/new carried.
+func sentInputs(t *testing.T, br *fakeBridge) map[string]any {
+	t.Helper()
+	params := br.paramsFor(methodKiroWorkflowNew)
+	if params == nil {
+		t.Fatal("no workflow/new was sent")
+	}
+	in, ok := params["inputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("workflow/new inputs = %#v, want an object", params["inputs"])
+	}
+	return in
+}
+
+// An agent:// source has no listed recipe, so no declared inputs: its prompt must still reach workflow/new.
+func TestAgentLaunchKeepsPrompt(t *testing.T) {
+	t.Parallel()
+	h, cs, br := newTestHub(t)
+	seedAttachChat(t, cs)
+	br.callResults = map[string]json.RawMessage{
+		methodKiroWorkflowList:   json.RawMessage(`{"runs":[]}`),
+		methodKiroWorkflowNew:    json.RawMessage(`{"workflowId":"wf_9"}`),
+		methodKiroWorkflowInvoke: json.RawMessage(`{}`),
+	}
+	if _, _, _, err := h.runs.launch(t.Context(), "agent://wf-coder", map[string]string{"prompt": "fix the build"},
+		marotte.RunDefaults{}, attachChat, nil); err != nil {
+		t.Fatalf("launch(agent://wf-coder): %v", err)
+	}
+	if got, want := sentInputs(t, br), map[string]any{"prompt": "fix the build"}; !maps.Equal(got, want) {
+		t.Errorf("workflow/new inputs = %v, want %v", got, want)
+	}
+}
+
+func TestAttachedLaunchInputsUnfiltered(t *testing.T) {
+	t.Parallel()
+	_, br, mux := runDefaultsHub(t)
+	declaringRecipe(br)
+	rec := postRoute(t, mux, "/api/runs", `{"source":"bundled://publish","chat_id":"c1","inputs":{"lane":"fast","stray":"x"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/runs = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got, want := sentInputs(t, br), map[string]any{"lane": "fast", "stray": "x"}; !maps.Equal(got, want) {
+		t.Errorf("workflow/new inputs = %v, want %v", got, want)
+	}
+}
+
+// Two launches of one recipe released together pass one single-run check at a time: the second reads the run the
+// first created, listed active before its invoke, and is refused as busy.
+func TestConcurrentLaunchesOneRecipeOneRun(t *testing.T) {
+	h, cs, br := newTestHub(t)
+	launchableRecipe(br, "wf_1")
+	seedAttachChat(t, cs)
+	// The attached launch opens the chat's session, and its resume sweep would add a run-list read to the count below.
+	h.coord.onSessionRehydrated = func(context.Context, *chatLifecycle, marotte.ChatID) {}
+	var news atomic.Int32
+	var created atomic.Bool
+	// Holds each run-list read until both launches are reading, or 500 ms pass: launches with no lock between the
+	// check and workflow/new then both read the list before either creates a run.
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	both := make(chan struct{})
+	go func() { arrived.Wait(); close(both) }()
+	br.onCall = func(method string, _ map[string]any) (json.RawMessage, []*marotte.RPCResponse, bool) {
+		switch method {
+		case methodKiroWorkflowList:
+			seen := created.Load()
+			arrived.Done()
+			select {
+			case <-both:
+			case <-time.After(500 * time.Millisecond):
+			}
+			if seen {
+				return json.RawMessage(`{"runs":[{"workflowId":"wf_1","name":"publish","workflowName":"publish",` +
+					`"status":"running"}]}`), nil, true
+			}
+		case methodKiroWorkflowNew:
+			news.Add(1)
+			created.Store(true)
+		}
+		return nil, nil, false
+	}
+
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, _, _, err := h.runs.launch(t.Context(), "bundled://publish", nil, marotte.RunDefaults{}, attachChat, nil)
+			errs <- err
+		}()
+	}
+	var busy, ok int
+	for range 2 {
+		err := <-errs
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, errRecipeBusy):
+			busy++
+		default:
+			t.Errorf("a launch failed with %v, want one launched and one errRecipeBusy", err)
+		}
+	}
+	if n := news.Load(); n != 1 {
+		t.Errorf("workflow/new sent %d times, want 1: one recipe got two live runs", n)
+	}
+	if ok != 1 || busy != 1 {
+		t.Errorf("%d launched and %d refused as busy, want 1 and 1", ok, busy)
+	}
+}
+
+// releaseOrderFixture is the probe's recording of a cancel landing before the run's launching session closed.
+type releaseOrderFixture struct {
+	CancelResult      json.RawMessage `json:"cancel_result"`
+	FramesBeforeClose []struct {
+		Params map[string]any `json:"params"`
+		Method string         `json:"method"`
+	} `json:"frames_before_close"`
+}
+
+func readKASProbe(t *testing.T, name string, v any) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "kas-probe", name))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		t.Fatalf("decode %s: %v", name, err)
+	}
+}
+
+// A cancelled run, replayed in the recorded order (the cancel's run_complete before the cancel's answer), is left with
+// nothing: no lease, no deadline and no termination claim.
+func TestCancelRun_TheRecordedOrderLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	var fx releaseOrderFixture
+	readKASProbe(t, "release-order.json", &fx)
+	var complete map[string]any
+	for _, f := range fx.FramesBeforeClose {
+		if f.Method == methodWFRunComplete {
+			complete = f.Params
+		}
+	}
+	if complete == nil {
+		t.Fatal("the fixture holds no run_complete before the close")
+	}
+	id, _ := complete["workflowId"].(string)
+	h, _, br := newTestHub(t)
+	t.Cleanup(func() { shutdownHub(t, h) })
+	br.onCall = func(method string, _ map[string]any) (json.RawMessage, []*marotte.RPCResponse, bool) {
+		if method != methodKiroWorkflowCancel {
+			return nil, nil, false
+		}
+		h.translateACPEvent(runChatOf(id), br, runNotif(methodWFRunComplete, complete))
+		return fx.CancelResult, nil, true
+	}
+	hostRunOn(t, h, id, br)
+	h.runs.grantLease(t.Context(), id, "trigger-probe", runChatOf(id))
+	h.runs.armDeadline(t.Context(), id)
+
+	if err := h.runs.cancel(t.Context(), id, callerPage); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+
+	if _, held := h.runs.lease(id); held {
+		t.Error("the lease survived the run's end")
+	}
+	if h.runs.bounded(id) {
+		t.Error("the ended run is still bounded")
+	}
+}
+
+// cancelUninvokedFixture is the probe's engine-lane cancel of a created, never-invoked run.
+type cancelUninvokedFixture struct {
+	Uninvoked struct {
+		ListedBefore json.RawMessage `json:"listed_before"`
+		ListedAfter  json.RawMessage `json:"listed_after"`
+	} `json:"uninvoked"`
+}
+
+// A run KAS created and nothing invoked is listed active, so it holds its recipe until it leaves the list's active
+// set, which is why a launch whose invoke failed deletes it (removeUninvoked).
+func TestRecipeIdle_ACreatedNeverInvokedRunHoldsItsRecipe(t *testing.T) {
+	t.Parallel()
+	var fx cancelUninvokedFixture
+	readKASProbe(t, "cancel-uninvoked.json", &fx)
+	var before struct {
+		WorkflowName string `json:"workflowName"`
+	}
+	if err := json.Unmarshal(fx.Uninvoked.ListedBefore, &before); err != nil {
+		t.Fatalf("decode listed_before: %v", err)
+	}
+	h, _, br := newTestHub(t)
+	br.setCallResult(methodKiroWorkflowList, json.RawMessage(`{"runs":[`+string(fx.Uninvoked.ListedBefore)+`]}`))
+	if err := h.runs.recipeIdle(t.Context(), before.WorkflowName); !errors.Is(err, errRecipeBusy) {
+		t.Errorf("recipeIdle over the created run = %v, want errRecipeBusy", err)
+	}
+	br.setCallResult(methodKiroWorkflowList, json.RawMessage(`{"runs":[`+string(fx.Uninvoked.ListedAfter)+`]}`))
+	if err := h.runs.recipeIdle(t.Context(), before.WorkflowName); err != nil {
+		t.Errorf("recipeIdle after its cancel = %v, want the recipe idle", err)
+	}
+}

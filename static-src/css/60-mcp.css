@@ -1,0 +1,1439 @@
+/* ---- Diff pane (shared: chat preview, editor diff mode, conflict compare) ---- */
+.diff-pane {
+  /* The change map's width, `0px` when no map is drawn. `0px` and not `0`:
+     `var()` substitutes text, and a flex basis wants a unit. */
+  --diff-map-w: 0px;
+
+  display: flex;
+  flex-direction: column;
+  font-family: ui-monospace, monospace;
+  font-size: var(--fs-sm);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--c-bg-secondary);
+}
+
+.diff-pane-mapped {
+  --diff-map-w: 0.75rem;
+}
+
+/* The label row is the BODY'S grid, not a flex line: a caption has to sit over
+   the column it describes, and with the whitespace toggle sharing the line both
+   labels flex-shrank around it, so "working tree" pointed at HEAD's text. The
+   toggle has its own row above (`.diff-pane-toolbar`) for that reason. */
+.diff-pane-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  /* Inert outside the two-pane body, which is the only shape that puts this in a
+     grid and in a scroller. */
+  grid-column: 1 / -1;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+
+  /* Was `var(--c-bg-elev-2, …)` — a token this app never declared, so the
+     fallback was the value. The ramp has named rungs now. */
+  background: var(--c-bg-secondary);
+  border-bottom: 1px solid var(--c-border);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  padding: var(--sp-1) 0;
+}
+
+.diff-pane-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  background: var(--c-bg-secondary);
+  border-bottom: 1px solid var(--c-border);
+  padding: var(--sp-1) var(--sp-2);
+}
+
+.diff-pane-ws-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.diff-pane-ws-toggle input {
+  margin: 0;
+}
+
+.diff-pane-label {
+  padding: 0 var(--sp-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-pane-label-old {
+  border-right: 1px solid var(--c-border);
+}
+
+/* The scroller, the map beside it and the horizontal bar under it. None of the
+   three may be a cell of the SCROLLER's grid: a cell is as tall as the file, and
+   these have to sit at the scrollport's edges. Putting the map here also lands it
+   on the same track as the scrollbar thumb, so the two read against one another. */
+.diff-pane-viewport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--diff-map-w);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  flex: 1;
+}
+
+/* The columns' shared horizontal scrollbar. A real scroller over a spacer as wide
+   as the widest row, because a column is as tall as the file and its own bar sits
+   below every scroll position but the last. `diff-pane.ts` sizes the spacer. */
+.diff-pane-hbar {
+  /* Spans the map's column too, or the pane's bottom-right corner is a notch. */
+  grid-area: 2 / 1 / 3 / -1;
+  overflow: auto hidden;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-bg-secondary);
+}
+
+.diff-pane-hbar.is-idle {
+  display: none;
+}
+
+.diff-pane-hbar-spacer {
+  /* Tall enough to give the scroller a line box; the bar itself is the chrome. */
+  block-size: 1px;
+}
+
+.diff-pane-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+
+/* THE TWO-PANE BODY IS THE ONE VERTICAL SCROLLER. One offset, so the columns
+   cannot shear and nothing has to sync them; one native scrollbar, whose thumb is
+   the viewport indicator. */
+.diff-pane-split {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-y: auto;
+  /* Reserved unconditionally so the whitespace re-diff cannot move the columns
+     by a scrollbar width when it changes the row count. */
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+
+.diff-col {
+  overflow: auto;
+  min-width: 0;
+}
+
+.diff-pane-split > .diff-col {
+  /* A long line still scrolls, and only this axis has two scrollers left. The bar
+     is hidden because it would sit at the bottom of a column as tall as the file,
+     which is off-screen at every scroll position but the last; wheel, trackpad and
+     drag still reach it. */
+  /* `hidden` and not `clip`, because a `clip` beside a scrolling value computes to
+     `hidden` anyway (Chromium 152 reports `auto hidden` for `auto clip`), and a
+     source value the engine discards reads as a stronger guarantee than it is. */
+  overflow: auto hidden;
+  scrollbar-width: none;
+
+  /* LOAD-BEARING: `overflow-x: auto` makes this a scroll container, and a scroll
+     container contributes no content height to the `auto` grid row, so the row
+     takes the leftover space and the column clips the file at one scrollport.
+     Measured in Chromium 152 at 248 rows: 548px against a real 4166. */
+  block-size: max-content;
+}
+
+/* Both columns get the SAME scroll range, so the shared bar cannot clamp at the
+   narrower side's maximum and snap back. `diff-pane.ts` measures the width. */
+.diff-pane-split .diff-row {
+  min-inline-size: var(--diff-hspan, auto);
+}
+
+.diff-col-old {
+  border-right: 1px solid var(--c-border);
+}
+
+.diff-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 1.4em;
+  line-height: 1.4;
+  white-space: pre;
+}
+
+.diff-gutter {
+  flex: 0 0 3ch;
+  /* NO `width`, and that absence is load-bearing: `min-width: auto` is what lets
+     the column grow past its 3ch basis for a four- or five-digit line number.
+     30-utilities.css carried a stale `width: 3ch` from a retired renderer, which
+     capped that automatic minimum and clipped every line number over 999. */
+  text-align: right;
+  padding-inline: var(--sp-1);
+  /* Hint ink with NO `opacity`. Secondary under `opacity: 0.7` measured 3.565:1
+     in light mode — under AA for a line number the reader uses to carry their
+     place across a click. The hint ink alone is 4.771 / 4.719 and reads the same. */
+  color: var(--c-text-tertiary);
+  -webkit-user-select: none;
+  user-select: none;
+  /* NO background. It used to paint `--c-bg-secondary`, which is the pane's own
+     background — a no-op on a context row and a hole punched in the tint of a
+     changed one, so the line-number column read as unchanged on every added and
+     deleted line. VS Code tints the gutter with the line (its
+     `diffEditorGutter.*` colors default to the line background); letting the
+     row's own tint through is the same result with no second declaration. */
+}
+
+.diff-content {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--sp-1);
+  display: flex;
+}
+
+.diff-marker {
+  flex: 0 0 1.5ch;
+  /* The marker keeps the SHAPE and gives up the hue. `--c-green` / `--c-red` are
+     tuned as ink on the flat pane (10.0:1 and 6.4:1 in dark, and light's red is
+     already 4.15:1 there before any tint), so on a green or red row they were
+     the two worst inks in the pane and the only ones that pushed the surface
+     search below AA. The row background carries the hue; the glyph carries the
+     channel that does not depend on it. */
+  color: var(--c-text-secondary);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A changed LINE is a surface; a changed WORD is an underline on it.
+   VS Code paints two backgrounds (`insertedLineBackground` at 20% plus
+   `insertedTextBackground` over it), and that second wash is what this palette
+   cannot afford: measured over every ink a row carries, a stacked wash puts the
+   gutter ink at 2.90:1 and an accent keyword at 2.61:1. VS Code ships the
+   alternative itself for its accessible themes — `insertedTextBorder` /
+   `removedTextBorder` — so the word mark is a 2px inset rule in the status hue.
+   It costs no contrast, it lands exactly under the characters that moved, and it
+   is a SHAPE, so the mark survives without relying on hue (WCAG 1.4.1).
+   Why the row surfaces are their own tokens rather than an alpha wash of
+   `--c-green` / `--c-red`, with the measured numbers: 01-tokens.css. */
+.diff-row-add {
+  background: var(--c-diff-add-bg);
+}
+
+.diff-row-del {
+  background: var(--c-diff-del-bg);
+}
+
+.diff-word-add {
+  box-shadow: inset 0 -2px 0 var(--c-green);
+}
+
+.diff-word-del {
+  box-shadow: inset 0 -2px 0 var(--c-red);
+}
+
+.diff-row-ctx {
+  color: var(--c-text-primary);
+}
+
+/* The two-pane gap: this side of the file has nothing here, which is a
+   different statement from "an unchanged blank line". VS Code says it with a
+   diagonal fill (`diffEditor.diagonalFill`), which is a SHAPE, so the gap
+   survives without relying on hue (WCAG 1.4.1) and cannot be mistaken for a
+   faint add or del tint. The stripes span the gutter too, so the row reads as
+   one band.
+   The `opacity: 0.5` that used to be the whole treatment dimmed an empty box,
+   and `background: var(--c-bg-disabled, transparent)` before it resolved to the
+   transparent the element already had — the token was never declared. */
+.diff-row-empty {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklch, var(--c-text-tertiary) 16%, transparent) 0 1px,
+    transparent 1px 7px
+  );
+}
+
+/* ---- Change map (the scrollbar-adjacent overview of where the edits are) ----
+   The third column of the body, so it spans exactly the rows it describes. A
+   mark's SIDE is its kind as much as its hue, which keeps the strip off
+   colour-alone (WCAG 1.4.1); positions come from TS as percentages, because
+   every row is the same height. */
+.diff-map {
+  grid-area: 1 / 2;
+  position: relative;
+  overflow: hidden;
+  border-left: 1px solid var(--c-border);
+  background: var(--c-bg-secondary);
+  cursor: pointer;
+  /* A drag on the map scrolls the diff, not the page. */
+  touch-action: none;
+}
+
+.diff-map-mark {
+  position: absolute;
+  /* A one-line change in a thousand-line file is a sub-pixel band, and a mark
+     nobody can see is the defect this map exists to fix. */
+  min-height: 2px;
+}
+
+.diff-map-mark-del {
+  inset-inline-start: 0;
+  width: 50%;
+  background: var(--c-red);
+}
+
+.diff-map-mark-add {
+  inset-inline-end: 0;
+  width: 50%;
+  background: var(--c-green);
+}
+
+/* No changes is a STATE, not an empty layout: two identical file listings read
+   as broken markup, and this is the ordinary case for a chat's changed-file
+   link once the write is committed (HEAD and the working tree then agree). */
+.diff-none {
+  padding: var(--sp-4) var(--sp-2);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+.diff-more {
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  border-top: 1px solid var(--c-border);
+  text-align: center;
+}
+
+/* ---- Inline mini-diff in tool-call cards ---- */
+/* The card clips its children, so the end padding holds "+N more hunks"'s touch reach. */
+.tool-diff-preview {
+  padding: var(--sp-1) var(--sp-2) max(var(--sp-2), var(--hit-grow) / 2);
+  border-top: 1px solid var(--c-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.tool-diff-stats {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: ui-monospace, monospace;
+  font-size: var(--fs-sm);
+}
+
+.tool-diff-stats .diff-add-count {
+  color: var(--c-green);
+  font-weight: 600;
+}
+
+.tool-diff-stats .diff-del-count {
+  color: var(--c-red);
+  font-weight: 600;
+}
+
+/* There is no .tool-diff-view-btn. Depth 2 is a click on the SUBJECT — the
+   filename in the header, or these stats — so a generic button beside them was a
+   second affordance for one intent. The stats themselves are the button now. */
+.tool-diff-stats {
+  /* A row, not an expander: the stats sit flush under the tool header, so a 44px
+     expander on a 24px line would reach over the header (touch-targets.test.ts). */
+  min-block-size: var(--row-tap-sm);
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tool-diff-stats:hover .diff-add-count,
+.tool-diff-stats:hover .diff-del-count {
+  text-decoration: underline;
+}
+
+/* Room for whole hunks. The old 5em cap was sized for a 3-changed-line peek and
+   would clip the very windows that replaced it; the row cap in windowHunks is
+   what bounds this now, and the scroll is the backstop. */
+.tool-diff-mini {
+  max-height: 18em;
+  overflow-y: auto;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+}
+
+/* A text control, so its hover is the accent ink rather than a fill. */
+.tool-diff-more {
+  align-self: center;
+  border: none;
+  background: none;
+  padding: 2px var(--sp-1) 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  cursor: pointer;
+  transition:
+    color var(--dur-micro) var(--ease-standard),
+    transform var(--dur-micro) var(--ease-standard);
+}
+
+@media (any-hover: hover) {
+  .tool-diff-more:hover {
+    color: var(--c-accent);
+    text-decoration: underline;
+  }
+}
+
+/* ---- Editor diff mode pane ---- */
+
+/* PINNED to the `1fr` track like the five other surfaces in `.editor-body`'s
+   `auto 1fr` grid (20-editor.css). Without this the pane auto-places into the
+   `auto` track, whose size is the pane's own max-content — and `diff-pane.ts`'s
+   `measure()` writes `--diff-hspan` from the column's `scrollWidth` back into
+   every row's `min-inline-size` (:160), so that max-content feeds itself and the
+   `ResizeObserver` on the column re-fires: the pane ratchets 2px per frame from
+   ~78% to full width over ~2.8s. Not a `flex` item despite the `flex: 1` below. */
+.editor-diff-pane {
+  grid-column: 2;
+  grid-row: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  margin: var(--sp-1);
+  margin-inline-start: max(var(--sp-1), var(--sidebar-reach));
+  overflow: hidden;
+}
+
+.editor-diff-pane.hidden {
+  display: none;
+}
+
+.editor-diff-pane .diff-pane {
+  flex: 1;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+
+/* ---- Conflict resolution overlay ---- */
+.editor-conflict-overlay {
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  margin: var(--sp-1);
+  margin-inline-start: max(var(--sp-1), var(--sidebar-reach));
+  padding: var(--sp-1) var(--sp-2);
+  background: color-mix(in oklch, var(--c-red) 10%, var(--c-bg-secondary));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.editor-conflict-overlay.hidden {
+  display: none;
+}
+
+.conflict-status {
+  font-weight: 600;
+  color: var(--c-red);
+}
+
+.conflict-hunk-row {
+  display: flex;
+  align-items: center;
+  /* The row and a wrapped line keep the actions' targets apart: each reaches
+     `--tap-gap-dense / 2` past its box. */
+  gap: max(var(--sp-1), var(--tap-gap-dense)) var(--sp-1);
+  flex-wrap: wrap;
+  min-block-size: var(--row-tap-dense);
+}
+
+.conflict-hunk-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--c-text-primary);
+  font-family: ui-monospace, monospace;
+  font-size: var(--fs-sm);
+}
+
+/* NO BOX HERE: every `.conflict-btn` carries `btn-small` from editor-conflict.ts, so
+ * the skin is the app's neutral ghost button (14-tools.css); the class stays as the
+ * family's grep handle. THE DENSE TIER STAYS LOCAL, the pattern of `.list-row
+ * .btn-small`: a hunk row is three actions beside a mono title, so `--btn-h` would
+ * make the buttons the row's height. 32px on every tier; the shared expander
+ * (61-mcp-tools.css) supplies the 44px touch target. `> .btn-small` because the tier
+ * is the ROW's: a `.btn-small` added to a hunk row later wants it too. */
+.conflict-hunk-row > .btn-small {
+  min-block-size: var(--ctl-h-dense);
+  padding-block: 0;
+}
+
+/* Notification sub-option indent */
+[id="notify-sub-options"] .section-option {
+  padding-inline-start: 2.75rem;
+}
+
+/* Warning-colored hints */
+[id="notify-hint"] {
+  color: var(--c-yellow);
+}
+
+[id="agent-ignore-empty-hint"] {
+  color: var(--c-yellow);
+}
+
+/* ==========================================================================
+   MCP integrations section + modal
+   ========================================================================== */
+
+.mcp-server-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--c-border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+
+/* Shell is the canonical empty state in 18-pages.css. */
+
+/* Governance notice: the mcp_enabled=false notice, with the add affordance
+   disabled alongside it, and the registry panel's lead. The unreadable-record
+   notice shares it. */
+.mcp-gov-disabled,
+.mcp-store-unreadable {
+  margin: 0 0 var(--sp-3);
+  color: var(--c-yellow);
+  font-size: var(--fs-sm);
+}
+
+/* The organization's MCP catalog while MCP is restricted to its registry. */
+.mcp-registry-panel {
+  margin-block-end: var(--sp-3);
+}
+
+/* The configured servers registry mode drops: a notice, so the state's hue wash
+   with no edge (27-run-card.css `.run-alert` is the same idiom). */
+.mcp-registry-hidden {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-yellow) 10%, transparent);
+  color: var(--c-text-primary);
+  font-size: var(--fs-sm);
+
+  & p {
+    margin: 0 0 var(--sp-1);
+  }
+}
+
+.mcp-registry-hidden-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mcp-registry-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-registry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.mcp-registry-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mcp-row {
+  /* The row is its own target: 24px on a mouse, the 44px floor on touch. A floor,
+     so a taller row keeps its own height. */
+  min-block-size: var(--row-tap-sm);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.125rem var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--c-bg-secondary);
+}
+
+.mcp-row-readonly {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* The toggle and actions centre on the name and meta lines only, so opening
+   the discovery or OAuth disclosure below grows the row without moving them. */
+.mcp-row > .mcp-toggle {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.mcp-row > .mcp-row-actions {
+  grid-column: -2;
+  grid-row: 1 / span 2;
+}
+
+.mcp-row-body {
+  display: contents;
+}
+
+.mcp-row-body > * {
+  grid-column: -3 / -2;
+  min-width: 0;
+}
+
+.mcp-row-name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.mcp-row-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+  font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-row-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  min-width: 0;
+}
+
+.mcp-row-meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Provenance chip: shown only when the server is NOT this page's to manage
+   (a Power's, or from a config marotte does not read). Same pill vocabulary as
+   the transport badge so the meta line reads as one row of facts. */
+.mcp-origin {
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  background: var(--c-bg-tertiary);
+  border: 1px solid var(--c-border);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* A row with no configuration behind it: no toggle, no edit and no remove, so it
+   is tinted back to read as informational rather than editable. Mixed toward
+   the page background rather than to transparent — the list's own background is
+   the 1px row separator colour, which a translucent row would show through. */
+.mcp-row-readonly {
+  background: color-mix(in oklch, var(--c-bg-secondary) 65%, var(--c-bg-primary));
+}
+
+/* Sits below the configured list as its own rounded box; the gap keeps the two
+   from reading as one list with a mystery seam in it. */
+.mcp-foreign-list {
+  margin-block-start: var(--sp-2);
+}
+
+.mcp-foreign-list[hidden] {
+  display: none;
+}
+
+.mcp-row-actions {
+  display: flex;
+  align-items: center;
+  gap: max(0.125rem, var(--tap-gap-dense));
+  flex-shrink: 0;
+}
+
+/* A row action at the dense height the gap above is for. */
+.mcp-row-actions > .icon-btn {
+  min-inline-size: var(--ctl-h-dense);
+  min-block-size: var(--ctl-h-dense);
+
+  --btn-glyph: var(--icon-ui);
+}
+
+/* REQUIRED: `.icon-btn` declares `display: flex`, which beats the UA sheet's
+   `[hidden] { display: none }` on specificity, so without this a row's hidden
+   Reconnect still renders. Reconnect is hidden on a row with no live report. */
+.mcp-row-actions > .icon-btn[hidden] {
+  display: none;
+}
+
+.mcp-toggle {
+  flex-shrink: 0;
+}
+
+/* Status dot: mirrors the sidebar status-dot patterns but at a smaller scale. */
+.mcp-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--c-text-tertiary);
+
+  &.idle {
+    background: var(--c-text-tertiary);
+  }
+
+  &.connected {
+    background: var(--c-green);
+  }
+
+  &.oauth {
+    background: var(--c-yellow);
+
+    --beat-peak: 0.4;
+
+    animation: vk-dot-beat var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+  }
+
+  &.failed {
+    background: var(--c-red);
+
+    --beat-peak: 0.4;
+
+    animation: vk-dot-beat var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+  }
+
+  &.disabled {
+    background: var(--c-border);
+  }
+}
+
+/* Transport badge: stdio / http / sse */
+.mcp-transport {
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  border: 1px solid var(--c-border);
+  text-transform: lowercase;
+  flex-shrink: 0;
+}
+
+.mcp-oauth-pill {
+  justify-self: start;
+  padding: 0.125rem var(--sp-2);
+  /* A link you click: the small rung. */
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-yellow) 20%, transparent);
+  color: var(--c-yellow);
+  font-size: var(--fs-xs);
+  text-decoration: none;
+  font-weight: var(--fw-medium);
+  margin-block-start: 0.125rem;
+
+  &:hover {
+    background: color-mix(in srgb, var(--c-yellow) 30%, transparent);
+  }
+}
+
+.mcp-sign-in-btn {
+  justify-self: start;
+  margin-block-start: 0.125rem;
+}
+
+.mcp-sign-in-hint {
+  margin-block-start: var(--sp-1);
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+
+/* The OAuth loopback relay: the rescue box for a sign-in whose redirect landed
+   on the wrong machine. Sits under the sign-in pill on a signing_in row, and is
+   collapsed by default so a local-browser sign-in sees one line, not a form. */
+.mcp-relay {
+  margin-block-start: var(--sp-1);
+  font-size: var(--fs-xs);
+
+  & > summary {
+    color: var(--c-text-tertiary);
+    cursor: pointer;
+    width: fit-content;
+
+    &:hover {
+      color: var(--c-text-secondary);
+    }
+  }
+}
+
+.mcp-relay-help {
+  margin-block: var(--sp-1) var(--sp-2);
+  color: var(--c-text-tertiary);
+  line-height: 1.55;
+}
+
+.mcp-relay-row {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  /* The address is long and the button must stay reachable on a phone, so the
+     row wraps rather than letting the input squeeze the button off the edge. */
+  flex-wrap: wrap;
+}
+
+.mcp-relay-input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-block-size: var(--field-h);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.mcp-relay-note {
+  margin-block-start: var(--sp-2);
+  color: var(--c-text-tertiary);
+  line-height: 1.55;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.mcp-relay-err {
+  color: var(--c-red);
+}
+
+.mcp-relay-ok {
+  color: var(--c-green);
+}
+
+/* The Organization sign-in card under the server lists: one box on the rows'
+   rung, its own block like `.mcp-foreign-list`. */
+.mcp-idp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-block-start: var(--sp-4);
+  padding: var(--sp-3);
+  border-radius: var(--r);
+  background: var(--c-bg-secondary);
+
+  & > .section-hint {
+    margin: 0 0 var(--sp-1);
+  }
+}
+
+.mcp-idp-title {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-primary);
+}
+
+.mcp-idp-identity {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.mcp-idp-state {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+}
+
+.mcp-idp-detail {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  line-height: 1.55;
+}
+
+.mcp-idp[data-state="invalid-config"] .mcp-idp-detail {
+  color: var(--c-red);
+}
+
+.mcp-idp-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+}
+
+.mcp-idp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-2);
+}
+
+.mcp-idp-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-block-start: var(--sp-2);
+}
+
+/* REQUIRED: each of these sets `display`, which beats the UA `[hidden]` rule,
+   and `.btn-small` does too. */
+.mcp-idp-slot[hidden],
+.mcp-idp-form[hidden],
+.mcp-idp-actions > [hidden] {
+  display: none;
+}
+
+/* ---------- Add / edit modal ---------- */
+
+.mcp-modal-card {
+  width: min(36rem, 92vw);
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* The modal's mode switcher is the shared `.seg-bar` (11-page-lists.css) with ONE
+ * layout difference: its segments carry no icon, so the bar's icon-only fit has
+ * nothing to fall back to and the labels have to fit at every width. A basis lets
+ * the bar's `flex-wrap` reach the segments — under the base `flex: 1` (basis 0)
+ * four segments always share one line and ellipsise instead, which on the phone
+ * preset cut three of the four labels. 8rem wraps to two rows of two before any
+ * label is cut. */
+.mcp-modal-tabs > .seg {
+  flex: 1 1 8rem;
+}
+
+/* THE PANEL IS THE ONE SCROLLER, and the two added declarations answer a measured
+ * defect each.
+ *
+ * `overflow-y: auto` beside a `visible` inline axis COMPUTES to `auto` (CSS
+ * Overflow 3), so this box clips all four sides — and the inline clearance was
+ * 0px, so every control's focus ring (2px at a 1px offset, 40-a11y.css) was cut
+ * off left and right. `--sp-1` is 4px, one more than the ring asks for.
+ *
+ * The reserved gutter stops the column stepping 10px inward the moment content
+ * overflows. `.mcp-search-results` no longer scrolls on its own, so the search row
+ * and the result rows share THIS content box and cannot disagree about their
+ * inline edges. */
+.mcp-mode-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  overflow-y: auto;
+  padding-inline: var(--sp-1);
+  scrollbar-gutter: stable;
+}
+
+/* Registry search input + magnifier button on one row. The input
+ * stretches; the button is a fixed-width action-pill matching the
+ * input's height so the pair reads as a single search field.
+ *
+ * PINNED, because the panel above is what a 20-row result list scrolls: without
+ * this the query box leaves the viewport as soon as a reader browses the results
+ * it produced. The block padding and its matching negative margin extend the
+ * background's cover by the panel's own gap and leave the resting layout alone. */
+.mcp-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--c-bg-secondary);
+  padding-block: var(--sp-2);
+  margin-block: calc(-1 * var(--sp-2));
+}
+
+:where(.mcp-search-row) .tool-form-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.mcp-mode-hint {
+  font-size: var(--fs-form-label);
+  color: var(--c-text-secondary);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.mcp-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-block-start: var(--sp-2);
+}
+
+.mcp-form-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.tool-form-label-text {
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+  font-weight: var(--fw-medium);
+}
+
+/* Clickable known-tool suggestions under the disabled-tools chip editor. */
+.mcp-tool-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-block-start: var(--sp-1);
+}
+
+.mcp-tool-suggestions-label {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.mcp-pair-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.mcp-pair-row {
+  display: grid;
+  grid-template-columns: 10rem 1fr auto;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+/* What the publisher declared about a field, under its row. The row is a
+   three-column grid, so this spans it rather than adding a fourth column that
+   would squeeze the inputs on every row including the ones with nothing to say. */
+.mcp-pair-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1);
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  line-height: 1.4;
+}
+
+.mcp-pair-mark {
+  flex: none;
+  padding: 0 0.25rem;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* Required is the one marker that changes what the user has to do next, so it
+   carries the accent; Secret is context and stays neutral. */
+.mcp-pair-mark-required {
+  border-color: var(--c-warning);
+  color: var(--c-warning);
+}
+
+/* Set answers Required on a row whose server is already in mcp.json: the two
+   appear together, so the outcome ink is what separates "you still owe this" from
+   "this is done" at a glance. Measured on `--c-bg-secondary`, the result row's own
+   fill: 9.996:1 dark, 6.205:1 light. */
+.mcp-pair-mark-set {
+  border-color: var(--c-green);
+  color: var(--c-green);
+}
+
+.mcp-pair-desc {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.mcp-pair-name,
+.mcp-pair-value {
+  width: 100%;
+  min-block-size: var(--field-h-dense);
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.mcp-pair-del {
+  min-inline-size: var(--ctl-h-sm);
+  min-block-size: var(--ctl-h-dense);
+
+  --btn-glyph: var(--icon-ui);
+
+  padding: var(--sp-1);
+
+  /* The field beside it has no expander, so the ×'s own reach needs the whole gap. */
+  margin-inline-start: max(0px, calc(var(--tap-gap-sm) / 2 - 0.25rem));
+  color: var(--c-text-tertiary);
+
+  &:hover {
+    color: var(--c-red);
+    background: color-mix(in srgb, var(--c-red) 12%, transparent);
+  }
+}
+
+/* Registry search results.
+ *
+ * A COMPACT LIST THAT EXPANDS, and the heights forced it: the card this replaces
+ * measured ~96px at its floor, ~143px typical and 240-260px for a dual-transport
+ * server against a 352px box, so one or two results filled it. A row is one line
+ * now, and what a reader needs before committing — the identifier, the deprecation
+ * reason, the declared variables and headers — hangs behind the disclosure.
+ *
+ * NOT A SCROLL CONTAINER, the other half of the alignment fix: a nested scroller
+ * takes its scrollbar out of THIS box alone, which is what put every result 10px
+ * left of the search button's right edge. */
+.mcp-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+
+  /* The sticky search row's cover ends at the first card, and an install button's target reaches
+     past that card's padding and border by what is left here. */
+  padding-block-start: max(0px, calc(var(--tap-gap-dense) / 2 - var(--sp-1) - var(--hairline)));
+}
+
+/* The disclosure takes the measure; the install buttons sit beside it and stay on
+   the summary's line when the row opens (`align-items: start`). */
+.mcp-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+}
+
+.mcp-result-disc {
+  min-width: 0;
+}
+
+/* One line while closed, at the install button's dense height so the two read
+   as one row. The 14, 12 and 11px pieces align on their baseline (centred boxes
+   of different font sizes put baselines up to 1.5px apart); `align-content`,
+   which only a wrapping container honours, centres that line in the row, and the
+   chevron centres on the line. `list-style: none` or the native marker paints
+   beside the real chevron. */
+.mcp-result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-block-size: var(--row-tap-dense);
+  list-style: none;
+  cursor: pointer;
+
+  & > .disclosure-chevron {
+    align-self: center;
+  }
+}
+
+.mcp-result-summary::-webkit-details-marker {
+  display: none;
+}
+
+.mcp-result-disc[open] > .mcp-result-summary > .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+.mcp-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-block-start: var(--sp-1);
+}
+
+.mcp-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.mcp-result-name {
+  flex: none;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-primary);
+  font-size: var(--fs-md);
+}
+
+.mcp-result-version {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* The description is what gives on a narrow row, because it is the one part of
+   the line a reader gets back in full by opening the row. Open, it moves to its
+   own full-width line rather than wrapping into the column left of the name. */
+.mcp-result-desc {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  line-height: 1.45;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mcp-result-disc[open] > .mcp-result-summary > .mcp-result-desc {
+  flex-basis: 100%;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+/* The registry still LISTS a deprecated entry, so the badge is the only thing
+   separating a dead server from a live one in this list. */
+.mcp-result-status {
+  flex: none;
+  padding-inline: 0.25rem;
+  border: 1px solid var(--c-warning);
+  border-radius: var(--r-sm);
+  color: var(--c-warning);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mcp-result-status-note {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-warning);
+  line-height: 1.45;
+}
+
+.mcp-result-deprecated {
+  border-color: var(--c-warning);
+}
+
+.mcp-install-option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* The identifier the button installs: an npm package or a remote URL, either of
+   which can outrun the row. */
+.mcp-install-id {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* What installing this option will ask for. Disclosure, not a gate: the form
+   behind it saves whether or not a required field is filled. It sits plainly in
+   the row's body rather than behind a second <details> — one disclosure per row,
+   so a reader who has already opened the row is not asked to open a second thing
+   inside it. */
+.mcp-requires {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.mcp-requires-list {
+  margin: var(--sp-1) 0 0;
+  padding-inline-start: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.mcp-requires-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1);
+}
+
+.mcp-requires-name {
+  font-family: var(--font-mono);
+  color: var(--c-text-secondary);
+}
+
+.mcp-requires-desc {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* The dense control tier, because this is an action inside a dense row rather
+   than one standing alone; `.btn-small`'s own `--btn-h` would set the row's floor
+   at 36px and undo most of the compaction. The shared expander (61-mcp-tools.css)
+   gives it the 44px target on a coarse pointer. */
+.mcp-install-btn {
+  min-block-size: var(--ctl-h-dense);
+  padding-block: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.mcp-raw-input {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  min-height: 12rem;
+  max-height: 22rem;
+  resize: vertical;
+  width: 100%;
+}
+
+.mcp-raw-error {
+  /* stylelint-disable-next-line declaration-no-important -- error tint must beat the shared mono-output color regardless of nesting */
+  color: var(--c-red) !important;
+}
+
+.mcp-form-error {
+  /* stylelint-disable-next-line declaration-no-important -- error tint must beat the shared form-hint color regardless of nesting */
+  color: var(--c-red) !important;
+}
+
+/* Several problems at once: the server accumulates across independent checks, so
+   one response can name three bad fields. The list is what makes them
+   individually readable; the marks below are what say WHICH inputs. */
+.mcp-error-list {
+  list-style: disc;
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1.1rem;
+}
+
+/* The mark on a named input. Border AND the aria-invalid state, never colour
+   alone: a red outline is one channel and fails WCAG 1.4.1 for the same reason a
+   bare coloured dot does, so the message list beside it carries the text. */
+.field-invalid {
+  border-color: var(--c-red);
+  box-shadow: 0 0 0 1px var(--c-red);
+}
+
+/* Mobile: single-column pair rows so name+value don't get squeezed. */
+@media (width <= 30rem) {
+  .mcp-pair-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "name del" "value value";
+  }
+
+  .mcp-pair-name {
+    grid-area: name;
+  }
+
+  .mcp-pair-value {
+    grid-area: value;
+  }
+
+  .mcp-pair-del {
+    grid-area: del;
+  }
+}
+
+/* ---------- Reconnect button + prompts/resources discovery ---------- */
+
+.mcp-discovery {
+  margin-block-start: 0.25rem;
+}
+
+.mcp-discovery[hidden] {
+  display: none;
+}
+
+.mcp-discovery-details {
+  font-size: var(--fs-xs);
+}
+
+.mcp-discovery-summary {
+  cursor: pointer;
+  color: var(--c-text-secondary);
+  font-size: var(--fs-xs);
+  padding: 0.125rem 0;
+  list-style: revert;
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+
+.mcp-discovery-summary:hover {
+  color: var(--c-text-primary);
+}
+
+.mcp-discovery-summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--r-sm);
+}
+
+.mcp-disc-group {
+  margin-block-start: var(--sp-1);
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mcp-disc-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0.1875rem 0;
+  min-width: 0;
+}
+
+.mcp-disc-item-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.0625rem;
+}
+
+.mcp-disc-item-name {
+  font-family: var(--font-mono);
+  color: var(--c-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-disc-item-desc {
+  color: var(--c-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,0 +1,2758 @@
+{
+  "chat-long": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 3,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 957257
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 4429
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1681
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 4429
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 4429
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    }
+  },
+  "chat-stream": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 383673
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 466
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 2747
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    }
+  },
+  "docs": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 2,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 2,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/workspace/kiro-docs": {
+          "count": 1,
+          "maxBytes": 28298
+        },
+        "GET /api/hooks": {
+          "count": 1,
+          "maxBytes": 12
+        },
+        "GET /api/steering/issues": {
+          "count": 1,
+          "maxBytes": 13
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1677
+        },
+        "GET /api/git/status-all": {
+          "count": 33,
+          "maxBytes": 5184
+        },
+        "GET /api/git/status-all?paths": {
+          "count": 32,
+          "maxBytes": 5749
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 3,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "GET /api/git/status-all": {
+          "count": 33,
+          "maxBytes": 5184
+        },
+        "GET /api/git/status-all?paths": {
+          "count": 32,
+          "maxBytes": 5749
+        },
+        "POST /api/events/alive": {
+          "count": 2,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/workspace/kiro-docs": {
+          "count": 1,
+          "maxBytes": 28298
+        },
+        "GET /api/hooks": {
+          "count": 1,
+          "maxBytes": 12
+        },
+        "GET /api/steering/issues": {
+          "count": 1,
+          "maxBytes": 13
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        }
+      },
+      "topics": []
+    }
+  },
+  "docs-workflows": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 2,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 2,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/recipes": {
+          "count": 2,
+          "maxBytes": 5291
+        },
+        "GET /api/workspace/kiro-docs": {
+          "count": 1,
+          "maxBytes": 28298
+        },
+        "GET /api/hooks": {
+          "count": 1,
+          "maxBytes": 12
+        },
+        "GET /api/steering/issues": {
+          "count": 1,
+          "maxBytes": 13
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/runs/{run}?view=header": {
+          "count": 5,
+          "maxBytes": 710
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        },
+        "GET /api/runs/{run}?view=header": {
+          "count": 5,
+          "maxBytes": 710
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/workspace/kiro-docs": {
+          "count": 1,
+          "maxBytes": 28298
+        },
+        "GET /api/hooks": {
+          "count": 1,
+          "maxBytes": 12
+        },
+        "GET /api/steering/issues": {
+          "count": 1,
+          "maxBytes": 13
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/recipes": {
+          "count": 1,
+          "maxBytes": 5291
+        }
+      },
+      "topics": []
+    }
+  },
+  "files": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/files?path": {
+          "count": 1,
+          "maxBytes": 28702
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1671
+        },
+        "GET /api/git/status-all": {
+          "count": 13,
+          "maxBytes": 5184
+        },
+        "GET /api/git/status-all?paths": {
+          "count": 12,
+          "maxBytes": 5187
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "GET /api/git/status-all": {
+          "count": 13,
+          "maxBytes": 5184
+        },
+        "GET /api/git/status-all?paths": {
+          "count": 12,
+          "maxBytes": 5187
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/files?path": {
+          "count": 1,
+          "maxBytes": 28702
+        }
+      },
+      "topics": []
+    }
+  },
+  "git-changes": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/forges": {
+          "count": 1,
+          "maxBytes": 251
+        },
+        "POST /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1673
+        },
+        "GET /api/git/status-all": {
+          "count": 14,
+          "maxBytes": 5184
+        },
+        "GET /api/git/status-all?paths": {
+          "count": 12,
+          "maxBytes": 5907
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "GET /api/git/status-all": {
+          "count": 14,
+          "maxBytes": 5184
+        },
+        "GET /api/git/status-all?paths": {
+          "count": 12,
+          "maxBytes": 5907
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    }
+  },
+  "git-prs": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/forges": {
+          "count": 1,
+          "maxBytes": 251
+        },
+        "POST /api/forges/inventory/watch": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/forges/inventory": {
+          "count": 1,
+          "maxBytes": 71639
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 7,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 7,
+          "maxBytes": 0
+        },
+        "POST /api/forges/inventory/watch": {
+          "count": 2,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 7,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        },
+        "POST /api/forges/inventory/watch": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 6,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/forges/inventory/watch": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/forges/inventory": {
+          "count": 1,
+          "maxBytes": 71639
+        }
+      },
+      "topics": []
+    }
+  },
+  "history": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/sessions": {
+          "count": 1,
+          "maxBytes": 15716
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1681
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/sessions": {
+          "count": 1,
+          "maxBytes": 15716
+        }
+      },
+      "topics": []
+    }
+  },
+  "history-runs": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/sessions": {
+          "count": 1,
+          "maxBytes": 15716
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/runs/{run}?view=header": {
+          "count": 5,
+          "maxBytes": 710
+        },
+        "GET /api/sessions": {
+          "count": 5,
+          "maxBytes": 15716
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        },
+        "GET /api/runs/{run}?view=header": {
+          "count": 5,
+          "maxBytes": 710
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/sessions": {
+          "count": 1,
+          "maxBytes": 15716
+        }
+      },
+      "topics": []
+    }
+  },
+  "run-dock": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/runs/{run}?view=glance": {
+          "count": 1,
+          "maxBytes": 61788
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 224217
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1125
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/runs/{run}?view=glance": {
+          "count": 37,
+          "maxBytes": 61788
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/runs/{run}?view=glance": {
+          "count": 1,
+          "maxBytes": 61788
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    }
+  },
+  "run-page": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/scope": {
+          "count": 1,
+          "maxBytes": 42
+        },
+        "GET /api/runs/{run}?view=glance": {
+          "count": 1,
+          "maxBytes": 61788
+        },
+        "GET /api/runs/{run}/steps?path": {
+          "count": 1,
+          "maxBytes": 7767
+        }
+      },
+      "topics": [
+        "run:wf_5y00000000000001"
+      ]
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": [
+        "run:wf_5y00000000000001"
+      ]
+    },
+    "live": {
+      "routes": {
+        "GET /api/runs/{run}?view=glance": {
+          "count": 50,
+          "maxBytes": 61788
+        }
+      },
+      "topics": [
+        "run:wf_5y00000000000001"
+      ]
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "POST /api/events/scope": {
+          "count": 1,
+          "maxBytes": 44
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "POST /api/events/scope": {
+          "count": 1,
+          "maxBytes": 44
+        },
+        "GET /api/runs/{run}?view=glance": {
+          "count": 1,
+          "maxBytes": 61788
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": [
+        "run:wf_5y00000000000001"
+      ]
+    }
+  },
+  "settings": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/kiro-settings?keys": {
+          "count": 1,
+          "maxBytes": 126
+        },
+        "GET /api/backups": {
+          "count": 1,
+          "maxBytes": 57
+        },
+        "GET /api/tools": {
+          "count": 1,
+          "maxBytes": 3286
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1681
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/kiro-settings?keys": {
+          "count": 1,
+          "maxBytes": 126
+        },
+        "GET /api/backups": {
+          "count": 1,
+          "maxBytes": 57
+        },
+        "GET /api/tools": {
+          "count": 1,
+          "maxBytes": 3286
+        }
+      },
+      "topics": []
+    }
+  },
+  "settings-tools": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/tools/{id}": {
+          "count": 1,
+          "maxBytes": 315
+        },
+        "GET /api/tools": {
+          "count": 1,
+          "maxBytes": 3286
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1681
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 1402
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/tools/{id}": {
+          "count": 1,
+          "maxBytes": 315
+        },
+        "GET /api/tools": {
+          "count": 1,
+          "maxBytes": 3286
+        }
+      },
+      "topics": []
+    }
+  },
+  "shell": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 5,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {},
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    }
+  },
+  "tabs": {
+    "cold": {
+      "routes": {
+        "GET /api/slash-commands": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/permissions/profile": {
+          "count": 1,
+          "maxBytes": 466
+        },
+        "GET /api/code-index": {
+          "count": 2,
+          "maxBytes": 35
+        },
+        "GET /api/jobs": {
+          "count": 1,
+          "maxBytes": 11
+        },
+        "GET /api/mcp/status": {
+          "count": 1,
+          "maxBytes": 118
+        },
+        "GET /api/mcp/identity-provider": {
+          "count": 1,
+          "maxBytes": 133
+        },
+        "GET /api/config/standing": {
+          "count": 1,
+          "maxBytes": 32
+        },
+        "GET /api/whoami": {
+          "count": 1,
+          "maxBytes": 135
+        },
+        "GET /api/chats": {
+          "count": 1,
+          "maxBytes": 15981
+        },
+        "GET /api/mcp": {
+          "count": 1,
+          "maxBytes": 890
+        },
+        "GET /api/settings": {
+          "count": 1,
+          "maxBytes": 2096
+        },
+        "POST /api/events/view": {
+          "count": 4,
+          "maxBytes": 0
+        },
+        "GET /api/governance": {
+          "count": 1,
+          "maxBytes": 200
+        },
+        "GET /api/version": {
+          "count": 1,
+          "maxBytes": 45
+        },
+        "GET /healthz": {
+          "count": 1,
+          "maxBytes": 15
+        },
+        "GET /api/kiro-notices": {
+          "count": 2,
+          "maxBytes": 58
+        },
+        "GET /api/engine": {
+          "count": 1,
+          "maxBytes": 348
+        },
+        "GET /api/config-template": {
+          "count": 1,
+          "maxBytes": 305
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "GET /api/tabs": {
+          "count": 1,
+          "maxBytes": 2376
+        },
+        "POST /api/sync": {
+          "count": 1,
+          "maxBytes": 99
+        },
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 207401
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 1402
+        }
+      },
+      "topics": []
+    },
+    "rest": {
+      "routes": {
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "live": {
+      "routes": {
+        "GET /api/chats/{chat}/turns/{id}?after": {
+          "count": 1,
+          "maxBytes": 1681
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 1,
+          "maxBytes": 604
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    },
+    "away": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 2,
+          "maxBytes": 0
+        },
+        "GET /api/chats/{chat}": {
+          "count": 1,
+          "maxBytes": 71047
+        },
+        "GET /api/chats/{chat}/turns": {
+          "count": 2,
+          "maxBytes": 707
+        },
+        "POST /api/events/alive": {
+          "count": 1,
+          "maxBytes": 0
+        },
+        "GET /api/git/status-all": {
+          "count": 1,
+          "maxBytes": 5184
+        }
+      },
+      "topics": []
+    },
+    "back": {
+      "routes": {
+        "GET /api/slash-commands?chat_id": {
+          "count": 1,
+          "maxBytes": 29
+        },
+        "POST /api/events/view": {
+          "count": 1,
+          "maxBytes": 0
+        }
+      },
+      "topics": []
+    }
+  }
+}
