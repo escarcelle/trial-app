@@ -1,34 +1,34 @@
 # check=error=true
-FROM scratch AS ci
-# v1.0.0-dev.61
-ADD https://github.com/escarcelle/ci.git#8e029bc03ff207ddf30dbe245699d96e550502df:licenses /
-
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
-ARG TARGETOS TARGETARCH
+FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 ENV GOTOOLCHAIN=auto
-COPY --from=ci / /ci/
+
 WORKDIR /src
-COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/trial-app . \
-    && sh /ci/collect-licenses.sh --name trial-app
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+COPY *.go ./
+COPY internal/ internal/
+COPY docs/openapi.go docs/openapi.json docs/api-reference.html docs/
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /knell .
+COPY LICENSE NOTICE ./
+# v1.0.0-dev.61
+ADD https://github.com/escarcelle/ci.git#8e029bc03ff207ddf30dbe245699d96e550502df:licenses /ci/
+RUN --mount=type=cache,target=/go/pkg/mod \
+    sh /ci/collect-licenses.sh --name trial-app .
 
-FROM alpine:3.25 AS base
-ARG PKG_REFRESH=static
-RUN echo "package refresh: $PKG_REFRESH" && apk upgrade --no-cache
+FROM scratch
 
-FROM alpine:3.25 AS licenses
-RUN apk add --no-cache bzip2 curl lzip spdx-licenses-text tar xz zstd
-COPY --from=ci / /ci/
-COPY --from=base /lib/apk/db/installed /image/lib/apk/db/installed
-COPY --from=base /etc/alpine-release /image/etc/alpine-release
-COPY --from=base /etc/apk/arch /image/etc/apk/arch
-RUN sh /ci/collect-licenses.sh --apk /image
+# CA bundle for the TLS connections to the services.
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder --chmod=755 /knell /knell
+COPY --from=builder /out/usr/share/licenses /usr/share/licenses
 
-FROM base
-COPY --from=build /out/trial-app /usr/local/bin/trial-app
-COPY --from=build /out/usr/share/licenses/ /usr/share/licenses/
-COPY --from=licenses /out/usr/share/licenses/ /usr/share/licenses/
-USER 65532:65532
-EXPOSE 8080
-HEALTHCHECK --interval=2s --timeout=3s --retries=3 --start-period=5s CMD ["trial-app", "health"]
-ENTRYPOINT ["trial-app"]
+# Non-root numeric uid:gid (scratch has no /etc/passwd). knell binds a high
+# port and writes only to /data, so it never needs root.
+USER 65534:65534
+EXPOSE 9190 9191
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=15s \
+    CMD ["/knell", "health"]
+ENTRYPOINT ["/knell"]
