@@ -1,0 +1,119 @@
+# Boots every example under examples/ on a clean runner and checks that it does
+# what its guide says. The scripts under tests/ say what they check;
+# CONTRIBUTING.md says what a test-only compose file may change.
+#
+# Not a required check: an upstream image change can turn this red on a pull
+# request that did not cause it.
+name: Examples
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "tests/**"
+      - "docs/proxy-login.md"  # tests/reverse-proxy/login.sh runs the image commands this page shows
+      - ".github/workflows/examples.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "tests/**"
+      - "docs/proxy-login.md"
+      - ".github/workflows/examples.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  monitoring:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [stack, grafana, containers, receivers, messages-only]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run tests/monitoring/${{ matrix.case }}.sh
+        env:
+          CASE: ${{ matrix.case }}
+        run: bash "tests/monitoring/$CASE.sh"
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitoring-${{ matrix.case }}-logs
+          path: tests/.out/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  images:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Check signatures and SBOMs of published images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/images/verify.sh
+
+  hardening:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run tests/hardening/run.sh
+        run: bash tests/hardening/run.sh
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hardening-logs
+          path: tests/.out/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  reverse-proxy:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        proxy: [caddy, nginx, traefik, npm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run tests/reverse-proxy/run.sh ${{ matrix.proxy }}
+        env:
+          PROXY: ${{ matrix.proxy }}
+        run: bash tests/reverse-proxy/run.sh "$PROXY"
+      - name: Run tests/reverse-proxy/login.sh ${{ matrix.proxy }}
+        if: ${{ !cancelled() }}
+        env:
+          PROXY: ${{ matrix.proxy }}
+        run: bash tests/reverse-proxy/login.sh "$PROXY"
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reverse-proxy-${{ matrix.proxy }}-logs
+          path: tests/.out/
+          if-no-files-found: ignore
+          retention-days: 7

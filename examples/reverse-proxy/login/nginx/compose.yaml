@@ -1,0 +1,39 @@
+# web-terminal-kiro behind nginx, with a login. See docs/proxy-login.md.
+services:
+  nginx:
+    image: nginx:1.31.11
+    container_name: nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - "./app.conf:/etc/nginx/conf.d/app.conf:ro"
+      - "./certs:/etc/nginx/certs:ro"  # fullchain.pem and privkey.pem for app.example.com
+      - "./htpasswd:/etc/nginx/htpasswd:ro"  # the login, make this file before the first start
+    networks:
+      proxy:
+        ipv4_address: "172.30.0.2"  # a fixed address, so the app can trust it
+
+  web-terminal-kiro:
+    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    container_name: web-terminal-kiro
+    restart: unless-stopped
+    init: true  # required, it cleans up the processes each terminal tab leaves behind
+    environment:
+      ALLOWED_HOSTS: "app.example.com"  # the name you open it at, any other name is refused
+      TRUSTED_PROXIES: "172.30.0.2"  # the proxy, so the app knows the visitor's address
+    volumes:
+      - "./config:/config"  # kiro-cli sign-in, installed tools and settings. The disk must allow running programs.
+      - "./workspace:/workspace"  # your repositories
+      - "./uploads:/uploads"  # images you paste into a tab, kept when the container is recreated
+    networks:
+      - proxy  # no ports line, so Docker does not publish the app on a host port
+
+networks:
+  proxy:
+    name: proxy  # a fixed name, so an app's own compose file can join this network
+    ipam:
+      config:
+        - subnet: "172.30.0.0/24"  # pick another range if a network on this host already uses it
+          ip_range: "172.30.0.128/25"  # Docker gives other containers addresses from here
