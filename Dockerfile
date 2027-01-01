@@ -1,34 +1,52 @@
 # check=error=true
-FROM scratch AS ci
-# v1.0.0-dev.60
-ADD https://github.com/escarcelle/ci.git#0f71c2444f3a8743309d5dec9ac2e6f37e1af7a6:licenses /
-
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
-ARG TARGETOS TARGETARCH
+FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 ENV GOTOOLCHAIN=auto
-COPY --from=ci / /ci/
+
 WORKDIR /src
-COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/trial-app . \
-    && sh /ci/collect-licenses.sh --name trial-app
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+COPY cmd/grelotd/ cmd/grelotd/
+COPY internal/ internal/
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /grelotd ./cmd/grelotd
+COPY LICENSE NOTICE ./
+# v1.0.0-dev.60
+ADD https://github.com/escarcelle/ci.git#0f71c2444f3a8743309d5dec9ac2e6f37e1af7a6:licenses /ci/
+RUN --mount=type=cache,target=/go/pkg/mod \
+    sh /ci/collect-licenses.sh --name trial-app ./cmd/grelotd
 
-FROM alpine:3.25 AS base
-ARG PKG_REFRESH=static
-RUN echo "package refresh: $PKG_REFRESH" && apk upgrade --no-cache
+# The CA bundle below is Mozilla's certificate list, whose license (MPL-2.0)
+# wants its text and the address of its source beside it.
+RUN apk add --no-cache spdx-licenses-text \
+    && version=$(apk info -ev ca-certificates-bundle) \
+    && version=${version#ca-certificates-bundle-} \
+    && version=${version%-r*} \
+    && case "$version" in '' | *[!0-9]*) echo "no version in: $version" >&2; exit 1 ;; esac \
+    && dir=/out/usr/share/licenses/ca-certificates \
+    && mkdir "$dir" \
+    && cp /usr/share/spdx/text/MPL-2.0.txt "$dir/LICENSE" \
+    && printf '/etc/ssl/certs/ca-certificates.crt is under the Mozilla Public License 2.0.\nSource: https://gitlab.alpinelinux.org/alpine/ca-certificates/-/tree/%s\n' \
+      "$version" >"$dir/SOURCE"
 
-FROM alpine:3.25 AS licenses
-RUN apk add --no-cache bzip2 curl lzip spdx-licenses-text tar xz zstd
-COPY --from=ci / /ci/
-COPY --from=base /lib/apk/db/installed /image/lib/apk/db/installed
-COPY --from=base /etc/alpine-release /image/etc/alpine-release
-COPY --from=base /etc/apk/arch /image/etc/apk/arch
-RUN sh /ci/collect-licenses.sh --apk /image
+# The store's directory for the scratch stage, owned by the runtime user.
+RUN mkdir -p /outfs/data
 
-FROM base
-COPY --from=build /out/trial-app /usr/local/bin/trial-app
-COPY --from=build /out/usr/share/licenses/ /usr/share/licenses/
-COPY --from=licenses /out/usr/share/licenses/ /usr/share/licenses/
+FROM scratch
+
+# CA bundle for a provider door that pushes over https.
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder --chown=65532:65532 --chmod=700 /outfs/data /data
+COPY --from=builder --chmod=755 /grelotd /grelotd
+COPY --from=builder /out/usr/share/licenses /usr/share/licenses
+
 USER 65532:65532
-EXPOSE 8080
-HEALTHCHECK --interval=2s --timeout=3s --retries=3 --start-period=5s CMD ["trial-app", "health"]
-ENTRYPOINT ["trial-app"]
+VOLUME /data
+EXPOSE 9737
+# `grelotd health` GETs /healthz at LISTEN_ADDR and gives up at 5 s with its
+# reason, so the timeout sits above that budget and Docker never cuts it first.
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=15s \
+    CMD ["/grelotd", "health"]
+ENTRYPOINT ["/grelotd"]
+CMD ["serve"]
