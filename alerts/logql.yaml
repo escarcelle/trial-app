@@ -1,12 +1,48 @@
-# For Loki's ruler. The threshold is a starting point.
+# Recommended alert rules for tocsin, the LogQL half: two rules for Loki's
+# ruler, complementary to alerts/promql.yaml: load both, each into its own
+# ruler. No alert is in both files.
+#
+# These rules read the container log, because their conditions leave no series.
+# Evaluate them from a second vantage point. Keep LOG_LEVEL at its info default.
+# The level renders UPPERCASE, so matchers read `level=ERROR`. Thresholds,
+# windows and severity labels are starting points. Set the `container` selector
+# to the label your collector sets. docs/monitoring.md lists each rule and
+# docs/alerts.md explains it.
 groups:
-  - name: trial-app
+  - name: tocsin
     rules:
-      - alert: TrialAppFailed
-        expr: sum by (container) (count_over_time({container="trial-app"} |= "level=ERROR" [5m])) > 0
+      # Most exits happen before the listener binds, so no metric can carry
+      # this.
+      - alert: TocsinExitedWithError
+        expr: |
+          sum by (container) (count_over_time(
+            {container="tocsin"} |= `level=ERROR`
+            |= `msg="tocsin exited with error"` [15m]
+          )) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "tocsin exited instead of watching its beats"
+          description: >
+            tocsin logged its own exit, so no beat is watched until it starts
+            again. If it cannot read its state folder then, each deadline starts
+            anew. Read the line's `error` attribute for the cause.
+
+      # Reads the consequence, not the level. Every notice-loss line carries
+      # `retryable`, and false means nothing will retry it.
+      - alert: TocsinNoticeLostForGood
+        expr: |
+          sum by (container) (count_over_time(
+            {container="tocsin"} |= `retryable=false` [15m]
+          )) > 0
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: trial-app reported an error
-          description: "{{ $labels.container }} wrote an ERROR line in the last five minutes."
+          summary: "tocsin lost a notification for good"
+          description: >
+            A notice tocsin owed you is gone and nothing will retry it. Read the
+            matching lines for the beats they name. Rebuild each missed window
+            from tocsin_beat_last_seen_timestamp_seconds and treat those beats
+            as unreported, not healthy.

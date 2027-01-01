@@ -1,0 +1,7 @@
+{
+  "roots": {
+    "patterns": [
+      "go://go.escarcelle.dev/tocsin/internal/webapi#beatID.Bytes"
+    ]
+  }
+}
