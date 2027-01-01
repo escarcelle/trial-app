@@ -1,0 +1,8 @@
+# Contributing to subflux
+
+The [shared rules](https://github.com/escarcelle/.github/blob/dev/CONTRIBUTING.md) for commits, releases and checks apply here.
+
+## Rules
+
+- Every provider sends its requests through the `provider.Client` its entry's `New` receives: `Do`, `DoNoRedirect`, or `HTTPClient` for a library that takes an `*http.Client`. That client holds the SSRF checks, the host pin and the redirect policy, and `TestProviderHTTP` fails on a provider package that builds its own `net/http` client or transport.
+- Write a file the server keeps with `github.com/cplieger/go/core/filesafe`, never `os.WriteFile`. A plain write can leave a half-written file after a crash.

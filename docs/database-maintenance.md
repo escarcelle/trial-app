@@ -1,0 +1,171 @@
+# Database maintenance
+
+This page covers the two databases subflux keeps, their backups, what an update does to them, what to do when one cannot be opened, and how to look at their size. The commands use `/opt/appdata/subflux`, the host folder the example `compose.yaml` mounts at `/data`. Use your own folder if it differs.
+
+## The files
+
+| File | What it holds |
+| --- | --- |
+| `/data/sqlite-live/subflux.db` | your library as the media sources list it, the locks, the download history, the subtitles subflux manages with the text each had before subflux timed it, the jobs, and all settings but those of the sign-in |
+| `/data/sqlite-live/accounts.db` | the people who sign in, their sessions and API keys, how subflux is reached, and the security log |
+
+Both databases have more files beside them while subflux runs, such as `subflux.db-wal`, which holds the newest saves. They belong together, so never move, copy or delete one alone.
+
+**Keep `sqlite-live` out of your backup tool.** A copy made while subflux runs can lack the newest saves, and subflux refuses to open one. Save the [backups](#backups) subflux makes instead.
+
+The `sqlite-live` folder has to be on a local disk. On a network share, NFS or SMB, SQLite cannot keep the file safe, so subflux does not open it there. When nothing is mounted at `/data`, a new subflux ends at its start with `the data folder is not mounted`.
+
+## Backups
+
+subflux makes a backup of both databases every night, into `/data/backups`, and keeps the newest 7 of each. The [`backups` section](configuration.md#backups) changes the hour and the number. Each one is a file such as `subflux-20270115T010000Z.db` or `subflux-accounts-20270115T010000Z.db`, named after its time in UTC, and was read back and compared before it counts. Copy the folder to another machine with your own backup tool, and leave out names that begin with `.partial-`.
+
+A backup holds the locks, the download history, the subtitles subflux manages and the list of your titles. It also holds the settings, and the names of the people who sign in. It leaves out what subflux finds again by itself, such as the tracks inside each video.
+
+**No backup holds a password, a key or a token,** of you or of a service. So keep a copy of `/data/keys` and of `/data/tls/root.pem` in another safe place. [When the key file is gone](#when-the-key-file-is-gone) says what happens without the first.
+
+The calls below come from two pages. `api` and its key are those of [Set up subflux with commands](setup.md), and `person` is somebody signed in who may manage users, as in [Give subflux its address](hardening.md#give-subflux-its-address).
+
+### Make one now
+
+A key with the right `settings` starts a backup, once in 5 minutes. That suits a script that updates subflux:
+
+```bash
+api -X POST "$url/backups/make"
+```
+
+The answer names the attempt. `api "$url/backups/attempts/<attempt>"` has `ended` once it is over, and `failed` says why there is none.
+
+### Send them to another folder
+
+1. Mount the folder below `/backups` in your compose file. A network share is fine:
+
+   ```yaml
+       volumes:
+         - "/mnt/nas/subflux:/backups/nas"
+   ```
+
+2. Start the container again with `docker compose up -d subflux`.
+3. Choose the folder by its name. `person "$url/backups/folders"` lists the names.
+
+   ```bash
+   person --json '{"folder": "nas"}' "$url/backups/move"
+   ```
+
+The backups that are there already stay where they are. subflux remembers the folder in `/data/backups` and not in its database, so it still finds your backups after the database is lost. When the share is away, no backup is made anywhere else, and the condition `backup_folder_gone` says so.
+
+### Bring one back
+
+This replaces everything people have saved since that backup, and subflux starts again for it.
+
+1. List the backups with `person "$url/backups/runs"`. Each has its time, its size and how many titles, locks, subtitles and people are in it.
+2. Bring one back by its `run`:
+
+   ```bash
+   person --json '{"run": "<run>"}' "$url/backups/restore"
+   ```
+
+3. Wait until subflux answers again. `change` in `person "$url/backups/state"` then has an `ended`. A `refused` beside it says why nothing was changed.
+
+`asks` beside a backup in the list has what you have to agree to first: `other_store` for a backup of another subflux in the same folder, or `today_unreadable:subflux` when the library of today cannot be read, so that what only it has is lost. Send the words along: `{"run": "<run>", "agreed": ["today_unreadable:subflux"]}`. Without them the call answers `backup_not_agreed`.
+
+### Say that the settings are right
+
+After a restore, subflux deletes no old backup until you have looked at the settings. The number of backups to keep does not come back with a restore: it is the one of today, or 7 where the databases were gone. `offered` in `person "$url/settings/backups"` has the one of the backup. Set yours first. Then take the `tag` of `person "$url/settings/sections"` and say that the settings are right:
+
+```bash
+person -X POST -H 'If-Match: "<tag>"' "$url/settings/confirm"
+```
+
+The databases of today stay for 30 days. `person "$url/backups/replaced"` lists them, and `backups/back` returns to one. Everybody stays signed in, and nobody gets a password or a right back that was taken away since.
+
+### Bring one back while subflux is stopped
+
+Use these commands when a database does not open, or when nobody can sign in:
+
+1. Stop the container with `docker compose stop subflux`.
+2. List the backups with `docker compose run --rm subflux store backups`.
+3. Bring one back with `docker compose run --rm subflux store restore <name>`. Name the one of `subflux` alone, unless the accounts are lost too. If the file of today is damaged, the command says so and names what to add, such as `--without-today=accounts`.
+4. Start the container with `docker compose start subflux`. It reads each media source again with a full scan.
+5. [Say that the settings are right](#say-that-the-settings-are-right). Until then no old backup is deleted.
+
+Everything saved since that backup is then no longer in the database. A stored key stays where its address is still the same, and the others are asked for again: `api "$url/sources"` and `api "$url/settings/sections"` from [Set up subflux with commands](setup.md) say which. A backup of the accounts never brings back a person, a right or a password that you have changed since. On a new installation, or in place of a damaged file, it brings the names back with nobody allowed in, and `admin setup-token` prints the code for the first account. The replaced database stays for 30 days, and `store back` returns to it. `docker compose run --rm subflux store help` lists all commands, which also check the database, make a backup and start over with an empty one.
+
+## When an update changes the database
+
+An update that needs other tables changes the database at its first start and keeps everything in it. Before it does, it copies the database into `sqlite-live/before`, and the copy stays for 30 days. A start that is cut off in the middle leaves the database as it was, and the next start begins again.
+
+A version older than the one that wrote the database refuses to open it, and changes nothing.
+
+## When a database cannot be opened
+
+When `subflux.db` alone is damaged or missing, people sign in as before after about half a minute, and an admin [brings a backup back](#bring-one-back). `person "$url/status"` has the condition `store`. Every other call and page answers with the reason, and nothing is searched. subflux deletes no backup meanwhile. It starts again by itself after the restore, and also once somebody has put the files right by hand. The healthcheck fails until then, and `/readyz` answers `200`, so a proxy goes on sending people to subflux.
+
+While the accounts cannot be opened, or neither database can, nobody can sign in and nothing is searched. The page and every API call answer with the reason, the healthcheck fails, and `docker logs subflux` shows `store.file.open_failed` with the same reason. subflux tries again every 30 seconds and goes on by itself once the database opens. Two things end the container instead: `another program has the database open`, and TLS certificates that cannot be opened or written, such as on a disk that is full. The log names each.
+
+`could not open the accounts` means `accounts.db`, and `could not open the state store` means `subflux.db`. The reasons and what to do:
+
+- `another program has the database open`: a second subflux runs on the same folder. Stop it and start the container again.
+- `the database lies on a network share, where it cannot work: move its folder to a local disk`: mount a folder of the host's own disk at `/data`.
+- `the database was copied or moved while subflux ran: use a backup` and `the newest saves are missing beside the database`: the files in `sqlite-live` do not belong together. Stop the container and put back the ones that do, or bring a [backup](#backups) back.
+- `another build of subflux wrote the database`: an update before version 1.0 can need a new database, and says so in its release notes. [Start over](#start-over-with-an-empty-library), or set `image:` in your `compose.yaml` back to the version you had.
+- `a newer version of subflux wrote the database`: set `image:` in your `compose.yaml` back to the newer version.
+- `the disk has no room for a copy of the database`: an update needs free space of about the size of the database. Make room and start again.
+- `the database is damaged` or `the database's file is missing`: bring a [backup](#backups) back, or start over as below.
+- `the data folder is not in its place, so nothing can be saved`: the folder was deleted or its disk went away while subflux ran. Bring the disk back, and everything saved before is there again. If somebody has deleted the folder, bring a [backup](#backups) back. Nothing after that moment counted as saved.
+
+### Start over with an empty library
+
+You lose the settings, the media sources and servers, the subtitle sites, the locks, the download history, and which subtitles subflux manages. The subtitle files stay on disk, and subflux lists them as not managed. The accounts stay, since they are in a file of their own. If you have a [backup](#backups), bring that back instead.
+
+1. Stop the container with `docker compose stop subflux`.
+2. Run `docker compose run --rm subflux store reset subflux`. What was there stays for 30 days, and `store back` returns to it.
+3. Start the container.
+4. Set it up again from [step 3 of the setup](setup.md#3-create-an-api-key) on. The library then fills itself from your media sources and the files on disk.
+
+### Start over with no accounts
+
+You do not need this when somebody has forgotten a password: `docker exec subflux /subflux admin temporary-password <name>` prints one that works once.
+
+1. Stop the container with `docker compose stop subflux`.
+2. Run `docker compose run --rm subflux store reset accounts`. What was there stays for 30 days, and `store back` returns to it.
+3. Start the container.
+4. Create the owner again as [Set up subflux with commands](setup.md#2-create-your-account) shows, and then the other people.
+5. Make new API keys and replace the old ones in every program that uses one. Set how subflux is reached again too.
+
+## When the key file is gone
+
+`/data/keys/subflux.key` holds the key that encrypts the stored passwords and API keys. When it is missing at a start, subflux makes no new one, since the stored values need the old one. It goes on with everything that needs none of them, and the health check, the condition `key_file_missing` and the log say so. Your sources, media servers and subtitle sites then rest. People sign in with a password or a passkey. Whoever has an authenticator app needs a passkey, and nobody comes in by single sign-on.
+
+- **You have a copy, or its disk comes back:** put the file in its place. subflux starts again by itself within half a minute, and everything works as before.
+- **The file belongs to another subflux,** which the condition `key_file_foreign` says: put the right one in its place in the same way.
+- **An older copy of the key file lies there,** which the condition `key_file_older` says: what was stored since the day in `later_key_at` does not open. Put the later file in its place.
+- **The file is there and cannot be used,** which the condition `key_file_unusable` says with its `reason`: for `damaged`, put a copy in its place. For `wrong_owner`, give the folder and all in it to the user subflux runs as, such as `sudo chown -R 1000:1000 /opt/appdata/subflux/keys`. For `no_access`, look at the permissions of both, and for `other` at the log.
+- **The file is lost for good:**
+  1. If another file lies there, such as an older or a damaged one, move it away.
+  2. Run `docker exec subflux /subflux admin new-key`. It says how many stored values no longer open, and subflux starts again by itself.
+  3. Give each source, media server and subtitle site its key again. Do the same for the TMDB token and the client secret of single sign-on if you use them.
+  4. Let people with an authenticator app in with `docker exec subflux /subflux admin reset-second-factor <name>`, so that they set up a new one.
+
+## When subflux stops by itself
+
+If the disk fails in the middle of a save, nobody can know whether that save is stored. subflux then logs `the state store does not know what it has stored` and ends, and the restart reads what is on the disk. With `restart: unless-stopped` in your `compose.yaml` this needs nothing from you. If it happens again, check the disk.
+
+## Looking at the database
+
+`docker exec subflux /subflux admin store-status` asks the running subflux for the library database's counts and sizes. It changes nothing.
+
+With `--verify` it also reads the whole file for damage and counts the missing subtitles of every title again. On a large library this takes a while.
+
+It prints one JSON object, with no name, stored value or secret in it:
+
+| Field | What it holds |
+| --- | --- |
+| `Tables` | each table's `Name` and its number of `Rows` |
+| `FileBytes`, `FreeBytes`, `LogBytes` | the size of the file, the space in it that is free to use again, and the size of the newest saves beside it |
+| `Verified` | whether `--verify` ran |
+| `Damage` | with `--verify`, what SQLite found wrong in the file, nothing when it is sound |
+| `Miscounted` | with `--verify`, how many titles had a wrong number of missing subtitles, which is right again now |
+
+## Files of older versions
+
+Versions before this one kept everything in `/config`, in `subflux.bolt`, with `subflux.bolt.lock` and copies ending in `.old` beside it, and versions before those in `subflux.db`. subflux never reads or deletes them. Nothing in them is carried over, neither the settings nor the locks, the history or the accounts. Keep them for as long as you may want to go back to that version. After that you can delete them with `sudo rm -f /opt/appdata/subflux/subflux.bolt* /opt/appdata/subflux/subflux*.db*`.
