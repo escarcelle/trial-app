@@ -1,0 +1,33 @@
+# Tool names the compiled catalog MUST resolve, checked by `toolcatalog verify`
+# at image build, so a gap fails the build instead of a boot job. Groups: the
+# four seed language servers (toolbelt.DefaultSeed); gh, which manifests seeded
+# by earlier images still carry; and the catalog-backed entries of a migrated
+# install's manifest. Entries with explicit sources there (npm:html-validate,
+# npm:stylelint, npm:puppeteer, manual codeql) need no catalog entry.
+# seed
+gopls
+typescript-language-server
+pyright
+rust-analyzer
+# seeded by earlier images
+gh
+# backend runtimes + packages (auto-adopted dependencies)
+go
+node
+uv
+typescript
+# migrated install's manifest (catalog-backed)
+actionlint
+age
+dive
+gitleaks
+golangci-lint
+grype
+hadolint
+shellcheck
+shfmt
+staticcheck
+syft
+trivy
+yamllint
+yq
