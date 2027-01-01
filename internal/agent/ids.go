@@ -1,0 +1,11 @@
+package agent
+
+import "github.com/cplieger/marotte/internal/ids"
+
+// newMessageID returns a UUIDv7 (RFC 9562): time-ordered, globally unique.
+func newMessageID() string {
+	return ids.NewMessageID()
+}
+
+// logKeySession is the log attribute naming an ACP session id.
+const logKeySession = "session"

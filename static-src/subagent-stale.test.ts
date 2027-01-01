@@ -1,0 +1,203 @@
+// A delegate whose `tool_result` never arrived reads `in_progress` forever, so its state folds
+// against the chat's OWN turn liveness: a closed turn settles its unsettled calls as `aborted`
+// (`Turn.Close`), and the client folds onto that. `delegate_dot.json`'s `stale` row is the
+// cross-language statement; this adds both directions and the reconcile (a `busy_chats` clear must
+// settle cards in the SAME pass). Production imports are DYNAMIC: `scroll.ts` builds at import.
+
+import { describe, it, expect, beforeAll, beforeEach } from "vitest";
+import type * as ModBlocks from "./messages-blocks.js";
+import type * as ModStore from "./store.js";
+import type { Turn } from "./turns.js";
+import type { ChatHeader, EntryToolCall, LiveRev, ToolStatus } from "./wire/types.gen.js";
+import { IDLE_RUN } from "./run-order.js";
+import { newerPage } from "./__test-helpers__/liveness.js";
+
+for (const id of [
+  "messages",
+  "messages-wrap",
+  "messages-wrap-outer",
+  "chat-view",
+  "scroll-bottom",
+]) {
+  if (document.getElementById(id) === null) {
+    const host = document.createElement(id === "scroll-bottom" ? "button" : "div");
+    host.id = id;
+    document.body.appendChild(host);
+  }
+}
+
+const CHAT_ID = "c-stale";
+const SUBTASK = "sa-stale";
+
+let delegateStatusFor: typeof ModStore.delegateStatusFor;
+let subagentStatusFor: typeof ModStore.subagentStatusFor;
+let buildAssistantBody: (bodyEl: HTMLElement, turn: Turn, chatID: string, live: boolean) => void;
+let resetBlockRenders: () => void;
+// The callback record is `messages-blocks.ts`'s own `BlockCbs`, which that module does not
+// export; reading the installer's type off the module keeps this in step with it rather than
+// restating five members a change there would leave stale.
+let initBlockRenderer: typeof ModBlocks.initBlockRenderer;
+let upsertHeader: (h: ChatHeader) => void;
+let setTurnOpen: (id: string, open: boolean, rev: LiveRev, gap: number) => void;
+let setActive: (id: string) => void;
+
+beforeAll(async () => {
+  ({ delegateStatusFor, subagentStatusFor, upsertHeader, setTurnOpen, setActive } =
+    await import("./store.js"));
+  ({ buildAssistantBody, resetBlockRenders, initBlockRenderer } =
+    await import("./messages-blocks.js"));
+  initBlockRenderer({
+    liveAnchorChanged: () => undefined,
+    pushEntryEffect: () => {
+      /* same */
+    },
+    disposeEntryEffects: () => {
+      /* same */
+    },
+    makeRow: () => {
+      const row = document.createElement("div");
+      row.className = "msg-row";
+      return row;
+    },
+    makeEvent: () => document.createElement("div"),
+  });
+  setActive(CHAT_ID);
+});
+
+function invocation(status: ToolStatus): EntryToolCall {
+  return {
+    id: "tc-inv",
+    title: "Sub-agent: context-gatherer",
+    kind: "other",
+    status,
+    agent_subtask_id: SUBTASK,
+    ts: 1,
+  };
+}
+
+function turnWith(status: ToolStatus): Turn {
+  const turnID = "t-stale";
+  return {
+    id: turnID,
+    n: 1,
+    trigger: { id: `${turnID}-p`, text: "go" },
+    body: [
+      {
+        id: `${turnID}-e1`,
+        turn: turnID,
+        kind: "tool_call",
+        seq: 1,
+        ts: 1,
+        payload: invocation(status),
+      },
+    ],
+    openEntries: new Map(),
+    ts: 1,
+    outcome: "running",
+    rewindTo: undefined,
+    branchFrom: undefined,
+  };
+}
+
+/** Seed the chat, stating its own turn liveness the way the server's `live` field does. */
+function seedChat(turnLive: boolean): void {
+  upsertHeader({
+    id: CHAT_ID,
+    name: CHAT_ID,
+    run: IDLE_RUN,
+    usage: {
+      context_pct: 0,
+      context_size: 0,
+      credits: 0,
+      last_turn_ms: 0,
+    },
+    turn_count: 1,
+    created_at: 0,
+    updated_at: 0,
+  });
+  setTurnOpen(CHAT_ID, turnLive, ...newerPage());
+}
+
+function mount(status: ToolStatus): HTMLElement {
+  const body = document.createElement("div");
+  document.getElementById("messages")?.appendChild(body);
+  buildAssistantBody(body, turnWith(status), CHAT_ID, true);
+  const card = body.querySelector<HTMLElement>(".subagent-block");
+  if (card === null) {
+    throw new Error("the dispatcher seated no delegate card for the invocation");
+  }
+  return card;
+}
+
+/** The word the card announces: an opener head names itself `<delegate>, <word>`, otherwise an
+ *  `.sr-only` span (`subagent-block.ts` `refreshName`). */
+function wordOf(card: HTMLElement): string {
+  const head = card.querySelector<HTMLElement>(".subagent-header");
+  const label = head?.getAttribute("aria-label");
+  if (label !== null && label !== undefined) {
+    return label.slice(label.lastIndexOf(", ") + 2);
+  }
+  return head?.querySelector<HTMLElement>(".sr-only")?.textContent ?? "";
+}
+
+function iconOf(card: HTMLElement): HTMLElement {
+  const icon = card.querySelector<HTMLElement>(".subagent-icon");
+  if (icon === null) {
+    throw new Error("the card carries no .subagent-icon");
+  }
+  return icon;
+}
+
+describe("a delegate whose chat holds no live turn", () => {
+  beforeEach(() => {
+    resetBlockRenders();
+    document.getElementById("messages")?.replaceChildren();
+  });
+
+  it("paints the STOPPED treatment for an in_progress invocation", () => {
+    seedChat(false);
+    const card = mount("in_progress");
+    // The fold's own answer, then the two surfaces that read it. `warn` rather than `fail`:
+    // the work was not broken, it was never accounted for.
+    expect(delegateStatusFor({ status: "in_progress" }, false, CHAT_ID)).toBe("aborted");
+    expect(subagentStatusFor({ status: "in_progress" }, CHAT_ID, false)).toBe("done");
+    expect(wordOf(card)).toBe("cancelled");
+    expect(iconOf(card).classList.contains("is-warn")).toBe(true);
+    expect(iconOf(card).classList.contains("spinner-work")).toBe(false);
+  });
+
+  it("still paints RUNNING while the chat's own turn is live", () => {
+    // The guard against over-clearing: the fold may only fire on a chat the server does not
+    // report busy, or every working delegate reads as stopped.
+    seedChat(true);
+    const card = mount("in_progress");
+    expect(delegateStatusFor({ status: "in_progress" }, true, CHAT_ID)).toBe("in_progress");
+    expect(subagentStatusFor({ status: "in_progress" }, CHAT_ID, true)).toBe("working");
+    expect(wordOf(card)).toBe("running");
+    expect(iconOf(card).classList.contains("spinner-work")).toBe(true);
+  });
+
+  it("settles its cards in the SAME pass as the reconcile that clears the latch", () => {
+    seedChat(true);
+    const card = mount("in_progress");
+    expect(wordOf(card)).toBe("running");
+    const icon = iconOf(card);
+    let paints = 0;
+    const seen = new MutationObserver((records) => {
+      paints += records.filter((r) => r.type === "childList").length;
+    });
+    seen.observe(icon, { childList: true });
+    // What a `busy_chats` frame that omits this chat does to the store: the server's own
+    // statement that the chat holds no turn of its own.
+    setTurnOpen(CHAT_ID, false, ...newerPage());
+    seen.takeRecords().forEach(() => {
+      paints += 1;
+    });
+    seen.disconnect();
+    expect(wordOf(card)).toBe("cancelled");
+    expect(icon.classList.contains("is-warn")).toBe(true);
+    // ONE paint: the card's own effect reads the liveness, so nothing re-renders the turn
+    // and nothing paints twice.
+    expect(paints).toBe(1);
+  });
+});

@@ -1,0 +1,974 @@
+/* ==========================================================================
+   File Browser
+   ========================================================================== */
+
+.fb-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* The element dual-classes .page-content (max-width/padding) — pin the
+   scroller contract explicitly here so files-view stays an app-like pane
+   (internal scroller, pinned bottom toolbar) even as .page-content changes
+   for the document-style views (git/history get `flex: 1 0 auto` in a
+   sibling batch; `1 0 auto` on this element would size it to content and
+   push the toolbar out of the clipped #chat-area). Later file at equal
+   specificity → these longhands win. */
+.fb-list-wrap {
+  container: fb-list / inline-size;
+  flex: 1 1 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  position: relative;
+}
+
+.fb-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  background: color-mix(in srgb, var(--c-accent) 10%, var(--c-bg-primary));
+  border: 0.125rem dashed var(--c-accent);
+  border-radius: var(--r);
+  color: var(--c-accent);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  opacity: 1;
+  transition: opacity var(--dur-standard);
+}
+
+.chat-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  background: color-mix(in srgb, var(--c-accent) 5%, transparent);
+  border: 0.125rem dashed var(--c-accent);
+  color: var(--c-accent);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity var(--dur-standard);
+}
+
+/* The upload limit, secondary to the drop instruction above it: the reader
+   needs the instruction to act and the number only to avoid a 413. */
+.chat-drop-limit {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
+  opacity: 0.75;
+}
+
+/* Global upload progress bar. Same open/close model as .shell-panel: the
+   element stays display:flex for its lifetime and collapses to a hidden
+   zero-height state, so the dismiss animates on every engine (the former
+   `display … allow-discrete` close snapped shut). Open (class removal)
+   animates from the collapsed state; no @starting-style needed since the
+   element never enters/leaves the layout. */
+.upload-progress {
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--c-bg-secondary);
+  border-block-start: 1px solid var(--c-border);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-shrink: 0;
+  height: 2.5rem;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    height var(--dur-standard) var(--ease-standard),
+    padding-block var(--dur-standard) var(--ease-standard),
+    opacity var(--dur-standard) var(--ease-standard),
+    visibility 0s;
+
+  &.upload-closed {
+    height: 0;
+    opacity: 0;
+
+    /* border-box: height 0 alone still paints padding + top border. */
+    padding-block: 0;
+    border-block-start-width: 0;
+    visibility: hidden; /* unfocusable, out of the a11y tree */
+    transition:
+      height var(--dur-exit) var(--ease-exit),
+      padding-block var(--dur-exit) var(--ease-exit),
+      opacity var(--dur-exit) var(--ease-exit),
+      visibility 0s var(--dur-exit); /* flip AFTER the collapse finishes */
+  }
+}
+
+/* The upload bar is a native <progress>, so the track and the fill are ONE
+   element and the UA reports the value with no authored ARIA. A UA-drawn control
+   needs every engine named: `appearance: none` plus the element's own
+   `background` is the track in Gecko, `::-webkit-progress-bar` is the track in
+   Blink/WebKit, and the fill has to be written twice — `::-webkit-progress-value`
+   AND `::-moz-progress-bar`. Missing any one of the three renders the default
+   control for that engine. */
+.upload-progress-bar {
+  appearance: none;
+  flex: 1;
+  height: 0.375rem;
+  background: var(--c-bg-tertiary);
+  border: 0;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+.upload-progress-bar::-webkit-progress-bar {
+  background: var(--c-bg-tertiary);
+  border-radius: var(--r-sm);
+}
+
+/* The width transition survives in Chromium ONLY. Gecko does not animate
+   `::-moz-progress-bar`, so the fill there steps per xhr progress event instead of
+   sliding. Stated rather than papered over; the composited alternative was a
+   scaleX on a fill element, which distorts the radius into an ellipse. */
+.upload-progress-bar::-webkit-progress-value {
+  background: var(--c-accent);
+  border-radius: var(--r-sm);
+  transition: width var(--dur-standard) var(--ease-standard);
+}
+
+.upload-progress-bar::-moz-progress-bar {
+  background: var(--c-accent);
+  border-radius: var(--r-sm);
+}
+
+.upload-progress-label {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+.upload-progress-cancel {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--c-text-secondary);
+  border-radius: var(--r);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro),
+    color var(--dur-micro);
+
+  &:hover {
+    background: var(--c-hover);
+    color: var(--c-text-primary);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+}
+
+/* File picker popup */
+.filepicker-card {
+  width: min(31.25rem, 90vw);
+  max-height: 60dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.filepicker-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 10rem;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding-inline: var(--sp-2);
+}
+
+.filepicker-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding-block-start: var(--sp-3);
+  margin-block-start: auto;
+}
+
+/* The picker's list is items (01-tokens.css "The ITEM type scale"); its two
+   actions share the path field's row at equal rank, so they take the form peer
+   rung. */
+.filepicker-list .fb-row,
+.filepicker-list .fb-notice {
+  font-size: var(--fs-popup);
+}
+
+.filepicker-footer .btn-save {
+  font-size: var(--fs-form-peer);
+}
+
+/* The OS file dialog's input (file-dialog.ts), laid over the pressed Upload
+   button: invisible and click-through, but with a real box, because iPadOS
+   anchors its source menu at that box. Not .sr-only, whose 1px box sits wherever
+   its static position falls. */
+.file-dialog-input {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Attach is now a pill inside .prompt-pills */
+
+.fb-row.fb-drop-target {
+  background: color-mix(in srgb, var(--c-accent) 15%, transparent);
+  outline: 1px dashed var(--c-accent);
+}
+
+.fb-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+
+  /* The tallest flex child: `.fb-icon`'s box below. Declared on the row because
+     `contain-intrinsic-size` needs it and `.fb-icon` also renders outside a row
+     (the upload picker, a search hit), so it cannot own the token. */
+  --fb-row-content: 1.25rem;
+
+  padding: var(--sp-2) var(--sp-3);
+  min-height: var(--row-tap);
+  border-block-end: 1px solid var(--c-border);
+  font-size: var(--fs-sm);
+
+  /* Long-list paint bound. `contain-intrinsic-size` states the CONTENT box, so a
+     skipped row resolves to `max(min-height, estimate + padding + border)` — the
+     same expression the box model applies to a rendered one. So the estimate is
+     the row's own content height and nothing else: including the padding, or the
+     2px 70-selection.css reserves on all four sides, would count them twice. One
+     value is therefore exact on all three tiers, wide-coarse included, where
+     `min-height` binds instead. `auto` remembers the real size after first paint.
+     Measured per tier by files-row-metrics.test.ts. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--fb-row-content);
+  transition:
+    background var(--dur-micro),
+    opacity var(--dur-enter),
+    transform var(--dur-enter);
+  animation: vk-slide-up var(--dur-enter) var(--ease-enter) backwards;
+
+  /* Staggered list entry (design system): 30ms per row, capped at 8. The
+     `backwards` fill above is what holds a delayed row invisible until its turn.
+     `sibling-index()` is 1-based, so the `- 1` is what makes the first row 0. */
+  animation-delay: calc(min(sibling-index() - 1, 8) * 30ms);
+
+  /* files.ts marks every row past the hundredth that a render pass mounts. A viewport
+     taller than 100 rows (3 800px at the 38px tier) would show them unanimated: the
+     price of not starting thousands of entry animations at once on a large listing. */
+  &[data-no-enter] {
+    animation: none;
+  }
+
+  /* The last row drops the separator's COLOUR, not the edge itself. `none` would
+     zero the used width, and since 70-selection.css reserves a 1px edge on all
+     four sides of every row, that would make the last row 1px shorter than its
+     neighbours. It used to have a second reason — a selected row drew all four
+     sides in the selected tint and `none` would have cost the last one its bottom
+     edge — and that half expired with the selected edge channel. */
+  &:last-child {
+    border-block-end-color: transparent;
+  }
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-bg-tertiary);
+    }
+  }
+
+  /* Selected: 70-selection.css, with every other selected surface. */
+
+  &.fb-row-exiting {
+    opacity: 0;
+    transform: translateX(-1rem);
+    transition:
+      opacity var(--dur-standard),
+      transform var(--dur-standard);
+  }
+}
+
+/* A status line inside a listing (an error, "Empty"): the row's box without the row's
+   hover, separator or entry animation, because it is not something to pick. */
+.fb-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  min-height: var(--row-tap);
+  font-size: var(--fs-sm);
+}
+
+.fb-check {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* The select-all header: the whole label is the box's target, a row's height on either tier. It sticks
+   at the scroller's top edge and steps aside with the listing while a search shows its results. */
+.fb-list-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  min-height: var(--row-tap);
+  border-block-end: 1px solid var(--c-border);
+  background: var(--c-bg-primary);
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+
+  &:has(> .fb-check:disabled) {
+    cursor: default;
+  }
+
+  /* Only the listing: the search results are an `.fb-list` too, hidden again once the search closes. */
+  &:has(~ [id="fb-list"].hidden) {
+    display: none;
+  }
+}
+
+/* No top padding, which rows would scroll through above the stuck header. Two classes, because
+   50-mobile.css restates `.page-content`'s padding later. */
+.fb-list-wrap.page-content {
+  padding-block-start: 0;
+}
+
+/* A focus or reveal scroll stops under the stuck header, while the listing shows it. */
+.fb-list-wrap:has(> [id="fb-list"]:not(.hidden)) {
+  scroll-padding-block-start: var(--row-tap);
+}
+
+/* A finger's row, on the observed tier (pointer-tier.ts) rather than the width.
+   `:where()` keeps it at (0,1,0), so it wins by order. */
+:where([data-pointer="coarse"]) {
+  .fb-row,
+  .fb-notice,
+  .fb-list-head {
+    padding: var(--sp-3);
+  }
+
+  /* The row's paint clip (`content-visibility: auto`) would cut a centred expander's start,
+     so the check reaches the row's inline padding before its box and the rest of the floor
+     after it, over the inert icon; the row and its name keep the mouse inset. */
+  .fb-row > .fb-check::after {
+    inset-inline: calc(-1 * var(--sp-3)) calc(var(--sp-3) + 100% - var(--hit-floor));
+  }
+}
+
+/* Touch, or a list too narrow for one line: a file's size, date and mode go on a second line
+   under its name, so the name gets the row's width (the run bar's rule, 26-dock.css). An engine
+   without style queries keeps the one-line row on touch, still usable. */
+:where(:root[data-pointer="coarse"]) .fb-list-wrap {
+  --fb-stack: 1;
+}
+
+@container fb-list (width < 30rem) or style(--fb-stack: 1) {
+  /* A rename replaces `.fb-name` with a field-height input, so that row stays one line, and
+     the metadata steps aside or its nowrap width squeezes the field to a few pixels. */
+  .fb-row:has(> .fb-name-edit) > .fb-meta {
+    display: none;
+  }
+
+  .fb-row:has(> .fb-name ~ .fb-meta:not(:empty)) {
+    --fb-name-lh: 1rem;
+    --fb-meta-lh: 0.875rem;
+
+    /* The two line boxes are the content height, exact for `contain-intrinsic-size`. The
+       padding box is the one-line row's (its icon and padding, at least the hit floor), so
+       stacking never changes a row's height or the skeleton's match, and the check's centred
+       expander stays inside the paint clip. */
+    --fb-row-content: calc(var(--fb-name-lh) + var(--fb-meta-lh));
+    --fb-row-box: max(var(--hit-floor), calc(1.25rem + 2 * var(--sp-2)));
+
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-rows: var(--fb-name-lh) var(--fb-meta-lh);
+    gap: 0 var(--sp-2);
+    padding-block: calc((var(--fb-row-box) - var(--fb-row-content)) / 2);
+
+    :where(&) > .fb-check {
+      grid-area: 1 / 1 / 3 / 2;
+      align-self: center;
+    }
+
+    :where(&) > .fb-icon {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
+    }
+
+    :where(&) > .fb-name {
+      grid-area: 1 / 3;
+      line-height: var(--fb-name-lh);
+    }
+
+    /* Alone on its line, the meta has no baseline to meet, so it keeps its untrimmed line
+       box (15-input.css trims a row's runs): trimmed, its descenders reach the clip's edge. */
+    :where(&) > .fb-meta {
+      grid-area: 2 / 3;
+      min-width: 0;
+      min-block-size: auto;
+      padding-block: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-box: normal;
+      line-height: var(--fb-meta-lh);
+    }
+
+    /* Its expander reaches `--hit-floor - 1rem - --sp-2` past its end (below), which the
+       margin and the row's end padding hold inside the row's paint clip. */
+    :where(&) > .fb-git-letter {
+      grid-area: 1 / 4 / 3 / 5;
+      align-self: center;
+      margin-inline-end: max(0px, calc(var(--hit-floor) - 1rem - var(--sp-2) - var(--sp-3)));
+    }
+  }
+}
+
+.fb-icon {
+  flex-shrink: 0;
+  color: var(--c-text-secondary);
+  display: flex;
+  align-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  line-height: 0;
+
+  & svg {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+.fb-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-text-primary);
+}
+
+.fb-name-link {
+  cursor: pointer;
+}
+
+.fb-name-edit {
+  flex: 1;
+  min-block-size: var(--field-h-dense);
+  background: var(--c-bg-primary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-accent);
+  border-radius: var(--r);
+  padding: 0.125rem var(--sp-1);
+  font-size: var(--fs-sm);
+  font-family: inherit;
+  outline: none;
+}
+
+.fb-meta {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* --- Git status decoration ---------------------------------------------- */
+
+/* Shape only: the per-letter COLOUR is the app's existing `git-st-*`
+   vocabulary (14-tools.css), so the browser adds an emitter rather than a
+   second palette. Fixed square so the meta column does not shift as letters
+   appear and disappear across polls. */
+.fb-git-letter {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+/* A file's letter opens its diff; a directory's rollup letter has no single
+   diff to open, so only the file case gets a pointer and a hit target. */
+.fb-git-clickable {
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  /* THE TARGET is --hit-floor; the MARK stays the 1rem square above. The `min-*`
+     opt out of the paint floor (61-mcp-tools.css), which would grow the letter past
+     `.fb-row`'s 1.25rem `.fb-icon` reserve and overflow the row's
+     `contain-intrinsic-size`. The expander is ASYMMETRIC, away from `.fb-name`: a
+     centred one would reach 6px into the name on a coarse pointer, where a tap on a
+     filename's end would open the diff instead of the file. The start side takes the
+     row's --sp-2 gap and the end side the rest of --hit-floor, into the inert
+     metadata, so the target is exactly --hit-floor on both tiers. */
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block: calc((var(--hit-floor) - 100%) / -2);
+    inset-inline: calc(-1 * var(--sp-2)) calc(var(--sp-2) + 100% - var(--hit-floor));
+  }
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+  }
+}
+
+/* THE BOTTOM CLEARANCE PAYS THE LARGER OF THE HOUSE PADDING OR THE DEVICE INSET,
+   NEVER THE SUM. Apple's 34pt (portrait; 21pt landscape) IS the gap it asks for
+   between the last control and the screen edge, so adding the house padding on top
+   of it is the double charge 50-mobile.css already removed for the narrow
+   viewport — and this base rule kept it for every viewport that block does not
+   match, which is a phone in LANDSCAPE (844px wide on an iPhone 15, so the
+   `width <= 48rem` arm stops matching) and an iPad in Safari, where the insets are
+   live. Measured with the landscape value substituted at 21px: 29px of clearance
+   against the standard's 21. `max()` is Apple's own pattern and keeps the house
+   padding for the devices that report no inset at all. */
+/* AND THE SAME RULE ON THE INLINE AXIS, which is the one that carries the notch:
+   in LANDSCAPE the inset lands on a side edge rather than on the bottom, and
+   landscape is exactly where this base rule governs alone — `50-mobile.css`'s
+   `(width <= 48rem)` arm stops matching at 844px, so the phone block does not
+   apply. Same `max()`, so the house `--sp-4` still decides on every device that
+   reports no inset. */
+.bottom-bar {
+  padding: var(--sp-2) max(var(--sp-4), env(safe-area-inset-right, 0))
+    max(var(--sp-2), env(safe-area-inset-bottom, 0)) max(var(--sp-4), env(safe-area-inset-left, 0));
+  border-block-start: 1px solid var(--c-border);
+  flex-shrink: 0;
+  background: var(--c-bg-primary);
+}
+
+[id="app"]:has(.shell-panel:not(.shell-closed)) .bottom-bar,
+:root[data-shell-open] .bottom-bar {
+  padding-bottom: var(--sp-2);
+}
+
+.fb-toolbar,
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+}
+
+.fb-toolbar {
+  container: fb-toolbar / inline-size;
+}
+
+.view-toolbar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: var(--content-max-w);
+  margin: 0 auto;
+  width: 100%;
+}
+
+.fb-path {
+  flex: 1 1 4rem;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  outline: none;
+  min-block-size: var(--field-h);
+  transition: border-color var(--dur-micro) var(--ease-standard);
+
+  &:focus,
+  &:not(:read-only) {
+    border-color: var(--c-accent);
+    color: var(--c-text-primary);
+  }
+}
+
+/* The path takes its own row once one row would leave it under 12rem. Query
+   conditions cannot read `var()`, so each threshold is 12rem plus the row's other
+   content: nine `--btn-h` buttons (36px fine, 44px coarse), five `--sp-2` gaps and
+   margins, and five 0.125rem `.fb-actions` gaps (23.375rem fine, 27.875rem
+   coarse). A button added
+   to the bar moves both; `fb-toolbar-css.test.ts` fails until they follow. */
+@container fb-toolbar (width < 35.375rem) {
+  .fb-toolbar .view-toolbar-inner {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+  }
+
+  .fb-toolbar .fb-path {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .fb-toolbar .fb-actions {
+    margin-inline-start: auto;
+  }
+}
+
+@container fb-toolbar (width < 39.875rem) {
+  :root[data-pointer="coarse"] .fb-toolbar .view-toolbar-inner {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+  }
+
+  :root[data-pointer="coarse"] .fb-toolbar .fb-path {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  :root[data-pointer="coarse"] .fb-toolbar .fb-actions {
+    margin-inline-start: auto;
+  }
+}
+
+/* New-file and new-folder share one mobile door but stay as two direct desktop
+   actions. One set of real buttons, so resizing never creates a second state or
+   a second handler. */
+.fb-new-menu {
+  display: contents;
+}
+
+/* Its own flex row, not `display: contents`: dissolving it drops both buttons
+   into the UA's block-level ::details-content box, where they stack instead of
+   joining the toolbar row. Gap matches `.view-toolbar-inner`'s so the pair
+   spaces like the plain buttons beside it. */
+.fb-new-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* Same pairing as the turn footer's overflow (61-mcp-tools.css): `display:
+   contents` removes the details' own box, not the ::details-content box the UA
+   hides a closed disclosure through, so the inline layout needs the skip
+   cancelled or both buttons are unpainted and unhittable. */
+.fb-new-menu::details-content {
+  content-visibility: visible;
+}
+
+.fb-new-trigger,
+.fb-new-label {
+  display: none;
+}
+
+/* The trigger's own label, on the form-label rung: a button label with no size of
+   its own takes the UA's 13.33px (02-reset.css sizes no button). Declared on the
+   label rather than the trigger, whose icon box is sized against the UA size. */
+.fb-new-label {
+  font-size: var(--fs-form-label);
+}
+
+/* Phone: path on row one, one non-wrapping dynamic action row below. Disabled
+   actions disappear because they cannot run; selection actions suppress Back /
+   Forward; New file + New folder collapse behind one trigger. The largest live
+   set is then seven 44px targets, inside a 390px viewport. */
+@media (width <= 48rem) {
+  .fb-toolbar .view-toolbar-inner {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+  }
+
+  .fb-toolbar .fb-path {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .fb-toolbar .fb-actions {
+    display: contents;
+  }
+
+  .fb-toolbar .icon-btn:disabled,
+  .fb-toolbar .view-toolbar-inner.has-selection > :is([id="fb-back"], [id="fb-forward"]),
+  .fb-new-menu[data-unavailable] {
+    display: none;
+  }
+
+  .fb-new-menu {
+    position: relative;
+    display: block;
+  }
+
+  .fb-new-trigger {
+    display: flex;
+    list-style: none;
+  }
+
+  .fb-new-trigger::-webkit-details-marker {
+    display: none;
+  }
+
+  .fb-new-menu:not([open]) > .fb-new-actions {
+    display: none;
+  }
+
+  /* Opens from the trigger's start edge: the trigger sits in the toolbar's first few buttons,
+     so an end-aligned menu would run off the screen's start edge. */
+  .fb-new-menu[open] > .fb-new-actions {
+    position: absolute;
+    z-index: 20;
+    inset-inline-start: 0;
+    inset-block-end: calc(100% + var(--sp-2));
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-1);
+    min-inline-size: 10rem;
+    padding: var(--sp-2);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r);
+    background: var(--c-bg-secondary);
+    box-shadow:
+      var(--shadow-ambient),
+      0 0.5rem 1.5rem oklch(0% 0 none / 40%);
+    color: var(--c-text-secondary);
+  }
+
+  /* A popup menu row, not a button box: `--menu-row-h`, its padding and its glyph. */
+  .fb-new-actions > .icon-btn {
+    --btn-glyph: var(--icon-ui);
+
+    justify-content: flex-start;
+    gap: var(--sp-2);
+    width: 100%;
+    min-block-size: var(--menu-row-h);
+    padding: var(--menu-row-pad);
+  }
+
+  .fb-new-label {
+    display: inline;
+    white-space: nowrap;
+  }
+}
+
+/* ==========================================================================
+   Find in files
+   ==========================================================================
+   In-flow above the listing rather than a floating overlay like .chat-find:
+   the transcript's find is a small widget over content that keeps scrolling
+   under it, while this one REPLACES the listing with its results, so a panel
+   docked to the top of the same scroller is the honest shape. It reuses the
+   `Aa` latched toggle's aria-pressed vocabulary so the two search bars read
+   alike. */
+
+.fb-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  margin-block-end: var(--sp-2);
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+}
+
+.fb-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.fb-search-field {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--c-text-primary);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  font-size: var(--fs-base);
+  min-block-size: var(--field-h);
+  outline: none;
+  touch-action: manipulation;
+  transition: border-color var(--dur-micro) var(--ease-standard);
+
+  &:focus-visible {
+    border-color: var(--c-accent);
+  }
+}
+
+.fb-search-files {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+/* The centring pairing is .chat-find-btn's, and the two are kept identical
+   deliberately: the same defect was in both bars (a TEXT `×` whose line box, not
+   its ink, is what `align-items: center` centres), so a fix in one would have left
+   the other wrong and the two bars looking different. `line-height: 0` collapses
+   the strut around the SVG so the button's box is the glyph's own; the long-form
+   reasoning is in 24-find.css. */
+.fb-search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  inline-size: var(--btn-h);
+  block-size: var(--btn-h);
+  padding: 0;
+  color: var(--c-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--r);
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    color: var(--c-text-primary);
+    background: var(--c-hover);
+  }
+}
+
+/* The one text glyph in this bar, so it takes the cap-band trim rather than the
+   strut collapse above — see .chat-find-case. */
+.fb-search-case {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+}
+
+/* Fill, edge and ink: 70-selection.css. The inset shadow it drew was a border
+ * in disguise; the control reserves a real one there. */
+
+.fb-search-note {
+  font-size: var(--fs-sm);
+
+  /* The ink was spelled `text-muted` on the element, a class no stylesheet
+     defines, so the note competed with the hits it describes. */
+  color: var(--c-text-tertiary);
+
+  /* Reserved height so the note landing does not shift the results under the
+     reader's cursor between keystrokes. */
+  min-height: 1.25rem;
+
+  /* Shares its row with Search deeper, which keeps its own width. */
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fb-search-deeper {
+  flex: none;
+}
+
+/* No intrinsic-size override: a hit row's extra spans are single-line and share
+   the row's flex line, so its tallest child is the same 1.25rem `.fb-icon` box a
+   listing row has and `.fb-row`'s own value is already exact here. Mechanism at
+   `.fb-row`; measured per tier by files-row-metrics.test.ts. */
+.fb-search-hit {
+  cursor: pointer;
+
+  /* The app-wide press, spelled here because 03-base.css cannot reach it: that rule
+     is `:where(button, summary, [role="button"])` and a hit row is a plain div with
+     a click handler. Copied from `.ev-row-main` (31-exec-view.css), which spells it
+     for the same reason.
+
+     NO `transition` SHORTHAND HERE, deliberately: this rule is (0,1,0) at this
+     position and `.fb-row` is (0,1,0) earlier in the same file, so a transition
+     declared here would win the tie by source order and clobber the row's own
+     `background`/`opacity`/`transform` list. An instant press wash is what
+     03-base.css:61 gives every button anyway. */
+  &:active {
+    box-shadow: inset 0 0 0 100vmax var(--c-press);
+  }
+}
+
+/* A name hit: the basename takes the room it needs and the folder beside it gives way, cut at
+   its START so the nearest folders stay readable. The RTL box puts the overflow and its ellipsis
+   on the left, `end` is its left edge, and the bdi keeps the path itself in LTR order. */
+.fb-search-base {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.fb-search-parent {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: end;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+}
+
+.fb-search-group .fb-name {
+  font-weight: var(--fw-medium);
+}
+
+.fb-search-count {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The header's padding, icon and gap, so a line number sits under the file name. */
+.fb-search-line {
+  padding-inline-start: calc(var(--sp-3) + 1.25rem + var(--sp-2));
+
+  /* A line row has no icon, so its number takes the icon's height and the row matches the file
+     header above it. */
+  & .fb-search-lineno {
+    line-height: var(--fb-row-content);
+  }
+}
+
+.fb-search-lineno {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-search-excerpt {
+  flex: 2 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}

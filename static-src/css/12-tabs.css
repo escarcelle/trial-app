@@ -1,0 +1,1265 @@
+/* Sub-tab: a generic indent, driven by the SUBJECT's parent rather than by any
+   one feature's data. Inherited from the original rewind-child skin — the visual
+   was right, only its key was wrong. */
+.tab.tab-child {
+  /* One step per generation: tabs.ts writes --tab-depth from the parent chain,
+     so a grandchild steps in past its parent rather than sitting level with it. */
+  margin-inline-start: calc(var(--tab-depth, 1) * 1rem);
+}
+
+/* The nesting marker. It was `content: "↳ "` on `.tab-name::before`, and being a
+   real element in the leading slot is what lets the activity dot sit BESIDE it,
+   in the position a parent chat row already puts its own dot. A pseudo-element
+   could not: it lived inside the name, so anything placed ahead of the name
+   landed ahead of the arrow too and the marker stopped reading as an indent.
+
+   Not `.tab-icon`, so it carries that class's flex box here rather than
+   inheriting it — see tabs.ts for why (the icon class also means "grab me", and
+   a sub-tab cannot be dragged). */
+.tab .tab-nest {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+}
+
+/* On the active tab the row is an accent fill, and --c-text-tertiary against it
+   is too quiet to read as structure. Inherit the row's own colour there. */
+.tab.tab-child.active .tab-nest {
+  color: inherit;
+  opacity: 0.7;
+}
+
+/* Collapsed for the duration of a drag: children fold up into their parent so
+   the strip being reordered is top-level rows only, then redeploy on drop. A
+   child left in place would sit between two parents and offer the dragged row a
+   slot that cannot be dropped into. */
+.tab.tab-child[data-drag-collapsed] {
+  display: none;
+}
+
+/* Pin marker. The span rides every row so renderDOM toggles one class rather
+   than adding and removing a node; only a pinned row reveals it. */
+.tab .tab-pin {
+  display: none;
+}
+
+.tab.tab-pinned .tab-pin {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--c-text-tertiary);
+}
+
+/* On the active row the fill is accent-derived, so the tertiary grey drops out
+   of it. Inherit the row's own colour there, as the sub-tab arrow does. */
+.tab.tab-pinned.active .tab-pin {
+  color: inherit;
+  opacity: 0.7;
+}
+
+/* A Bot row's next run or state after its name (bot-row-meta.ts), cap-trimmed and lowered onto the name's
+   baseline as a listed row's runs are (15-input.css). The selected row's inks are 70-selection.css's. */
+.tab-meta {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-box: trim-both cap alphabetic;
+  padding-block: calc((1lh + var(--row-cap)) / 2 - 1cap) calc((1lh - var(--row-cap)) / 2);
+}
+
+.tab-meta.is-warn {
+  color: var(--c-warning);
+}
+
+.tab:has(> .tab-meta) {
+  --row-cap: 1cap;
+}
+
+/* ==========================================================================
+   Tab activity dot
+   ==========================================================================
+   Ported from @cplieger/web-terminal-ui's `.wt-status-dot` (css/30-tabs.css),
+   so marotte and web-terminal-kiro read the same way. On a CHAT tab it is the
+   leading element and it REPLACED the per-mode role glyph: the strip's job is
+   peripheral awareness of chats you are not looking at, and a chat's role is
+   the same every time you glance at it while its activity is the thing that
+   changed. Every other kind shares that one leading slot with its glyph: the dot
+   (a run's or a delegate's state, the editor's unsaved mark) while it has a
+   state, the glyph otherwise, so every row's name starts at one x.
+
+   MOVED HERE from 61-mcp-tools.css, which is the MCP-tools stylesheet and had
+   nothing to do with the tab strip. It is not extracted to a shared file: there
+   is one consumer, the tab strip, and a shared home for one consumer is
+   ceremony. The two keyframes stay in 03-base.css with the rest of the app's
+   animation vocabulary, where they already were.
+
+   Six chat states plus the editor's, and the grammar is the source's: motion
+   means A TURN IS IN FLIGHT; a HARD RING means the chat wants you; a SOLID disc
+   means there is a turn's worth of substance behind the state; HOLLOW means
+   there is not. Colour never carries a state on its own — `css-contrast.py dot`
+   prints the channel matrix and fails if any two states are separable by hue
+   alone, with motion available AND with it removed.
+
+   THE INKS ARE web-terminal-kiro's, adopted in 2026-08 so a reader moving between
+   the two apps learns one signal: violet `working`, green `done`, yellow for the
+   two states that want you, red `failed`. They arrive through the --c-dot-*
+   family (01-tokens.css), which carries the provenance, the per-theme sizing, and
+   the one ink that had to move for contrast. What this replaced was an alignment
+   to the wrong end of the same family — @cplieger/web-terminal-ui's library
+   DEFAULTS, every one of which web-terminal-kiro overrides — so `working` was
+   blue here and violet there while both claimed to match. */
+.tab-status-dot {
+  /* Hidden until a status is written. That is the source's `.wt-reports` gate
+     expressed as an attribute rather than a class: an editor tab with nothing
+     unsaved has no state to show, and a chat tab always has one (idle is a
+     state), so the presence of `data-status` IS the reveal condition and there
+     is no second flag to keep in sync. */
+  display: none;
+  inline-size: var(--dot-size);
+  block-size: var(--dot-size);
+  border-radius: 50%;
+  flex-shrink: 0;
+
+  /* Every state paints from this one custom property — the disc's background,
+     the idle ring's colour, the hard ring's mix and the reduced-motion donut.
+     That is what lets 70-selection.css re-point ONE declaration per state to
+     the on-selected ink instead of restating a background per state. */
+  --dot-color: var(--c-dot-idle);
+}
+
+.tab-status-dot[data-status] {
+  display: block;
+}
+
+/* The LEADING dot (a chat tab, where the role glyph used to be) holds the KIND
+   GLYPH'S slot so a chat row's name lines up with a settings or files row's.
+   Without it a mixed strip has two text origins. --icon-ui, never a literal, so
+   the slot follows the glyph wherever the token moves. Keyed on position rather
+   than a class: if anything is ever inserted ahead of it the dot is no longer
+   the leading element and the rule correctly stops applying. */
+.tab-status-dot:first-child {
+  margin-inline: calc((var(--icon-ui) - var(--dot-size)) / 2);
+}
+
+/* A dot that is not leading and follows no glyph is a section header's fold dot,
+   after the section's name, and keeps a separation from it. */
+.tab-status-dot:not(:first-child) {
+  margin-inline-start: var(--sp-1);
+}
+
+/* A sub-tab's dot after its nesting arrow wants neither the 14px glyph slot above
+   (the arrow holds that slot) nor the header's separation: the row's own `gap` is
+   the whole spacing.
+
+   This ties `.tab-status-dot:not(:first-child)` on specificity (two compound
+   parts each), so it wins by coming AFTER it and must stay after it. */
+.tab-nest + .tab-status-dot {
+  margin-inline-start: 0;
+}
+
+/* A kind with a glyph leads with its dot (tabs.ts `createTabEl`): a dot with a
+   state takes the leading slot, so the glyph after it gives the slot up. */
+.tab-status-dot[data-status]:first-child + .tab-icon {
+  display: none;
+}
+
+/* The diamond's slot correction, one position over from the leading one below.
+   `failed` is the smaller mark, so a run sub-tab's name would move sideways at the
+   exact moment its status flipped to or from failed, which for a run is the moment
+   that matters most. Derived from the two dot tokens rather than the 14px glyph
+   slot, because the nesting arrow holds that slot and the dot only has to match
+   its own siblings. (0,4,0), above the header dot's correction below. */
+.tab.tab-child .tab-status-dot[data-status="failed"] {
+  margin-inline: calc((var(--dot-size) - var(--dot-size-sm)) / 2);
+}
+
+/* THE SAME CORRECTION FOR THE HEADER'S FOLD DOT: the 6px diamond laid out in a
+   6px box where the 8px disc had had an 8px one moves the mark 1px. Only the END
+   is the pure re-centring term; the START also keeps the separation the rule
+   above grants, which is the `var(--sp-1)` term. */
+.tab-status-dot[data-status="failed"]:not(:first-child) {
+  margin-inline: calc(var(--sp-1) + (var(--dot-size) - var(--dot-size-sm)) / 2)
+    calc((var(--dot-size) - var(--dot-size-sm)) / 2);
+}
+
+/* A sub-tab's dot RESERVES its slot even with no state to show, which the
+   leading chat dot never has to: a chat is always in some state (idle is one),
+   while the two kinds that nest here can both be stateless for a while — a run
+   until its first frame lands, a subagent until its invocation is resident — and
+   an `idle` ring would claim a state neither can support. Without this the name
+   sat 17px left and then jumped sideways the moment the state arrived.
+
+   A chat sub-tab, a run sub-tab and a subagent sub-tab are arrow, gap, slot, gap,
+   title, and they line up because all three reserve (`chat-run-dots.test.ts`).
+   A top-level row needs no reservation: its glyph holds the slot until a state lands. */
+.tab.tab-child .tab-status-dot:not([data-status]) {
+  display: block;
+  visibility: hidden;
+}
+
+/* Idle — a chat that exists with nothing happening in it. HOLLOW, and the fill
+   is the channel that separates it from every filled state without hue (WCAG
+   1.4.1). --c-dot-idle is sized by measurement; see 01-tokens.css. A closed
+   chat's row in the History section draws the same empty ring. */
+.tab-status-dot[data-status="idle"],
+.tab-status-dot[data-status="closed"] {
+  background: transparent;
+  border: 1.5px solid var(--dot-color);
+}
+
+/* Working — a turn is in flight. The ONLY animated state, which is what the
+   source's motion axis means: motion is "in flight", stillness is "settled".
+   VIOLET, web-terminal-kiro's `--status-working`, which is very nearly this app's
+   own accent — the source makes the same choice for the same reason, and the
+   editor's `dirty` mark keeps the literal accent and separates from `working` by
+   MOTION. It was BLUE until 2026-08, because the library default this token
+   replaces is blue and web-terminal-kiro overrides it; a terminal tab's working
+   dot and a chat tab's working dot therefore disagreed in the same window.
+   ONE cue: the disc's own opacity swells and falls. The status-badge "processing"
+   idiom this was ported from carried two — a pre-painted overlay glowing through a
+   full-opacity disc, plus a ::after wave travelling off its edge — and both are
+   gone, each for its own measured reason (the wave below, the overlay at the rule).
+
+   marotte's own `waiting` state used to animate too, and stopping it is a
+   correction rather than a port gap: a waiting_on_user dot persists until the
+   next turn, so an animated one nags indefinitely with nothing in flight — the
+   exact failure the source names for its `crashed` state ("nothing clears it,
+   so any animation would nag forever"). */
+.tab-status-dot[data-status="working"] {
+  background: var(--dot-color);
+
+  /* THE DISC'S OWN OPACITY, so the beat is one property on one element and there is
+     no edge anywhere in it that can move. That is the whole requirement: the beat
+     has to read the same at every pixel density.
+
+     What this replaced was a feathered overlay whose opacity animated. Its alpha
+     ramp was a fixed 1.32px, so the ramp's perceptually visible outer edge marched
+     ~1.1 CSS px per beat and how many DEVICE pixels that occupied decided what the
+     beat read as — a brightening disc where the ramp resolved smoothly, a contour
+     stepping outward where it quantised. One construct, two readings, neither of
+     them chosen.
+
+     0.45 is the sidebar transport dot's peak (10-shell-app.css) rather than a new
+     number: the nearest sibling is a status dot, in this sidebar, on this clock.
+
+     `position: relative` went with the overlay. A run row's dot still carries one,
+     and declares its own containing block where it declares the pseudo. */
+  animation: vk-dot-beat var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+
+  --beat-peak: 0.45;
+  --dot-color: var(--c-dot-working);
+}
+
+/* THE TRAVELLING WAVE IS GONE, and its absence is the other half of the answer
+   to "make them less frequent or visually present".
+
+   It was a radial band launching off the disc and dissolving by 2.1x, once per
+   cycle, on EVERY working dot — so a strip of active chats was a field of
+   expanding rings. Synchronising it would have made 48 rings pulse in unison,
+   which is a different noise rather than less of it, and a ring that leaves its
+   own disc cannot be read as belonging to one row anyway.
+
+   It was also the expensive half: each one animated `transform` on its own
+   pseudo-element, and 48 of those force 48 rasters per frame. Measured in
+   Chromium 151 over 48 dots, interleaved A/B — 48fps with 32 of 119 frames past
+   20ms with the per-dot animations, against 60fps and zero long frames on the
+   clock alone.
+
+   A travelling ripple survives only where exactly one can be on screen: the
+   sidebar's transport dot (10-shell-app.css), and that one is STILL too, so
+   `@keyframes vk-dot-wave` is deleted along with `vk-dot-glow` and `vk-ping`. */
+
+/* WAITING and INPUT — the two states that want you, and the RING is what says
+   so. It is the source's exclusive vocabulary for "blocked, waiting on you", so
+   both states carry it and nothing else does.
+
+   THEY SHARE ONE INK, deliberately: web-terminal-kiro's `--status-input` yellow,
+   the ink that means "action required" over there. Both states mean exactly that,
+   and the source has no second hue to lend — its `--status-warning` is three hue
+   degrees off its input yellow, which it can afford only because it never paints
+   that state. Two near-identical yellows side by side in one strip would read as
+   an accident, so FILL carries the pair apart instead:
+
+   `input` is a SOLID disc in a ring — a decision is open and the turn is frozen
+   mid-flight, which is substance waiting on you. `waiting` is a HOLLOW disc in a
+   ring — the agent declared waiting_on_user and its turn is OVER, so there is
+   nothing in flight to fill the disc with. Fill therefore keeps the meaning it has
+   everywhere else in this vocabulary, and the ring keeps its one meaning across
+   both. The remedy is the same either way (open the tab and answer), so the
+   announced phrases stay unlike each other too.
+
+   This is what the WCAG 1.4.1 check demands and it is why no alias is declared:
+   `css-contrast.py dot` requires every pair of chat states to differ on a channel
+   that is not colour, and fill is one. An earlier pass reached the same place from
+   the other direction — the pair had shared one hue AND one visual, and giving
+   `input` the library's orange took them apart by hue first, freeing the hollow +
+   ring slot for `waiting`. The hue went back when the whole palette moved to the
+   sibling app's; the fill split is what survived, and it is the half that was
+   load-bearing.
+
+   Dropping `waiting`'s ring instead was the obvious reading of "separate them on
+   the surround" and it does not work: a solid ringless disc is exactly `done`, so
+   the collision moves rather than closing. hollow + ring is the only free
+   combination in the declared vocabulary.
+
+   The ring declaration is repeated rather than factored into a shared selector
+   list, so every state in this block stays exactly ONE rule. That is what lets
+   70-selection.css re-point a state with one line and what lets the tests read a
+   state's whole treatment from a single body. */
+.tab-status-dot[data-status="waiting"] {
+  background: transparent;
+  border: 1.5px solid var(--dot-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color) 30%, transparent);
+
+  --dot-color: var(--c-dot-input);
+}
+
+.tab-status-dot[data-status="input"] {
+  background: var(--dot-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color) 30%, transparent);
+
+  --dot-color: var(--c-dot-input);
+}
+
+/* Failed — the chat's last TURN ended `failed` or `refused`. Not an `error`
+   frame: that handler touches no turn state (handlers/turn.ts), which is the
+   breadth tabs.ts's dot phrase is written against. Still, because
+   nothing more is coming and nothing clears it until the next prompt; that is
+   the source's `crashed` semantics, not its animated `failed` (which is a LIVE
+   OSC 9;4 progress state marotte has no channel for).
+
+   A DIAMOND, which is the one deviation from the source's geometry and it is
+   forced by measurement. `failed` and `done` are both settled solid discs, so
+   with motion spent on `working` and the ring spent on the wants-you pair they
+   had only hue left — and in greyscale they are close enough to alias. The source
+   vocabulary has the same gap between `crashed` and `done`; porting it would have
+   shipped a 1.4.1 failure.
+
+   `--dot-size-sm` rather than `--dot-size`, because a rotated square's DIAGONAL is
+   its footprint: 6px on the diagonal is 8.49px, which sits within 6% of the 8px
+   disc beside it. The pair it replaces was an 8px square against a 9px disc —
+   11.31px against 9, over by a quarter — so the diamond read as the biggest mark
+   in the strip. */
+.tab-status-dot[data-status="failed"] {
+  inline-size: var(--dot-size-sm);
+  block-size: var(--dot-size-sm);
+  background: var(--dot-color);
+  border-radius: 1.5px;
+  transform: rotate(45deg);
+
+  --dot-color: var(--c-dot-failed);
+}
+
+/* The leading slot's margin is derived from the DISC, so the smaller diamond
+   above would reserve less than every other state — and the chat's name would move
+   sideways at the exact moment its status flipped to or from failed, which is the
+   one moment the reader is looking at that row. Re-derived from its own width so
+   the slot's total inline footprint stays one glyph either way. Specificity beats
+   the generic `:first-child` rule (class + attribute + pseudo-class), so the order
+   in this file is not what makes it win. */
+.tab-status-dot[data-status="failed"]:first-child {
+  margin-inline: calc((var(--icon-ui) - var(--dot-size-sm)) / 2);
+}
+
+/* Done — the turn finished: the agent declared it complete, or `turn_ended`
+   arrived and the transport's own verdict stands in (store.ts explains why the
+   second producer exists). A bare still disc, the source's `done` verbatim, and it
+   holds until the next turn starts — the same lifetime web-terminal-kiro's
+   engine-side latch gives it. */
+.tab-status-dot[data-status="done"] {
+  background: var(--dot-color);
+
+  --dot-color: var(--c-dot-done);
+}
+
+/* Background — the reply is over and a background job of the chat still runs.
+   STILL, because motion means the agent is replying now; working's ink, because
+   the chat is busy. Hollow with a 3px band, twice idle's 1.5px, so it separates
+   from idle without hue, and from waiting by having no ring. */
+.tab-status-dot[data-status="background"] {
+  background: transparent;
+  border: 3px solid var(--dot-color);
+
+  --dot-color: var(--c-dot-working);
+}
+
+/* Dirty — an editor tab's unsaved changes. Not a chat state: editor tabs never
+   receive setTabStatus and chat tabs never receive setTabDirty, so the two
+   halves cannot collide on the one attribute. */
+.tab-status-dot[data-status="dirty"] {
+  background: var(--dot-color);
+
+  --dot-color: var(--c-accent);
+}
+
+/* ==========================================================================
+   A RUN ROW'S DOT *IS* THE WORKFLOW MARK
+   ==========================================================================
+   ONE MARK PER SUBJECT, and the subject here is a workflow run rather than a
+   conversation. A run's row carries no `.tab-run-dot` at all (tabs.ts appends one
+   for the chat kind only), so the mark reaches such a row through the one element
+   it does carry, its activity dot — and what it takes is the whole treatment, not
+   just the outline. The mark on the launching chat's row and this dot report the
+   SAME run, so every channel they answer differently is the strip contradicting
+   itself one row apart. Reported as the two squares not matching, which was
+   `working`: the square was there and it was FILLED, so a solid disc said "a
+   conversation is mid-turn" in the square the strip spends on a workflow, under a
+   hollow ring saying the opposite about the same run.
+
+   THREE STATES CONVERGE, which is the mark's whole vocabulary — `working` a 2px
+   ring with the beat, `waiting` a 1px ring with the halo, `input` a 2px ring with
+   the halo — and the two OUTCOMES do not. `done` and `failed` are states the mark
+   has no vocabulary for at all, because it WITHDRAWS when a run ends, so they keep
+   the dot's disc. That split is what re-spends the channels on this row rather than
+   losing one: FILL says finished-or-not (the three live states are rings, the two
+   outcomes are discs), the HALO says a person is owed something, BAND says which of
+   the two wants-you states it is, and MOTION says a step is executing. A chat row
+   spends fill on the wants-you pair instead, because it has no outcome to tell them
+   from; both readings are consistent within their own row, which is the population
+   WCAG 1.4.1 is judged over (`scripts/css-contrast.py dot` carries one pairwise
+   pass per row).
+
+   THE BAND LADDER IS THE MARK'S, 1px against 2px, and taking it is what makes the
+   wants-you pair legible here: hollow beside hollow leaves band as the only
+   separator, and the dot's own 1.5px hairline would have given 1.33:1 against
+   `input` — a third of a pixel of ink at 8px. 1px against 2px is the exec state
+   column's own 2:1, which is the floor that pair is gated at.
+
+   KEYED ON THE KIND, not on `.tab-child`: the silhouette may not depend on where the
+   row stands.
+
+   `failed` KEEPS ITS OWN ROTATED SQUARE at --dot-size-sm with its own measured
+   corner, so it is excluded from the radius rule below rather than re-rounded: that
+   shape is what separates it from `done` on this row (WCAG 1.4.1), and both of them
+   are discs. The arithmetic that forces the square silhouette in the first place is
+   at the workflow mark's own block header further down.
+
+   THE MARK'S OWN RULES ARE NOT REUSED BY SELECTOR LIST, deliberately: every
+   declaration below is one the DOT's rule already made and this row answers
+   differently, so the rules read as the difference between the two marks rather
+   than as a second copy of one. The four numbers they name — the two bands, the
+   closing beat's hole, the still band at the end of this file — are the mark's, and
+   `tab-dot.test.ts` measures both marks against each other rather than against a
+   transcription. */
+.tab[data-kind="run"] .tab-status-dot:not([data-status="failed"]) {
+  border-radius: var(--dot-radius-square);
+}
+
+/* Working — a step is executing. TWO things this row answers differently, and the
+   second is the one a reader is most likely to undo.
+
+   The DISC's opacity beat is cancelled, because this row is not a disc. Fading a
+   ring whole says nothing a ring cannot already say, and it would run BESIDE the
+   closing beat below — two animations claiming one fact, which is the defect this
+   file spends most of its length avoiding. `animation: none` rather than scoping the
+   base rule away from `[data-kind="run"]`: the base rule's subject is the silhouette
+   it paints, and a `:not()` there would make every future disc rule read as though
+   run rows were a special case of it.
+
+   `position: relative` is HERE rather than on the base rule, because the overlay is
+   this row's alone now — a chat row's dot animates itself and carries no pseudo.
+
+   --run-band is the mark's name for the band, read by the closing beat below so the
+   two cannot drift apart on width. `overflow` and the promotion are that beat's, for
+   the reasons its own state rule gives. */
+.tab[data-kind="run"] .tab-status-dot[data-status="working"] {
+  background: transparent;
+  border: var(--run-band) solid var(--dot-color);
+  position: relative;
+  overflow: hidden;
+  transform: translateZ(0);
+  animation: none;
+
+  --run-band: 2px;
+}
+
+/* Waiting — the run is parked and nothing is moving. Already hollow and already
+   haloed by the dot's own rule, so the band is the whole difference: a hairline for
+   a run that is merely stopped, against `input`'s heavy ring for one with a decision
+   open.
+
+   1px rather than the dot's declared 1.5px, and what that buys is the DECLARED
+   ladder rather than a visibly different hairline. Measured in Chromium 153 at dpr
+   1, 2 and 3: a declared 1.5px band reports and paints as 1px at every one of them,
+   so this row's `waiting` looked right against `input` only because the engine
+   snapped it there — 1.5px against 2px is 1.33:1 written down, under the 2:1 the
+   band channel is gated at, while 1px against 2px is 2:1 whether an engine snaps or
+   not. The gate reads the numbers, so the numbers are the ones that have to hold. */
+.tab[data-kind="run"] .tab-status-dot[data-status="waiting"] {
+  border-width: 1px;
+}
+
+/* Input — a step is asking. The halo comes from the dot's own rule; what changes is
+   the FILL, because on this row a disc means the run has ENDED and this one has not.
+   It is the state that was solid here and a ring on the mark 8px up, which is the
+   same defect `working` was reported for, one state over. */
+.tab[data-kind="run"] .tab-status-dot[data-status="input"] {
+  background: transparent;
+  border: 2px solid var(--dot-color);
+}
+
+/* ==========================================================================
+   The workflow mark
+   ==========================================================================
+   A SECOND mark in a chat row's leading cluster, immediately after the activity
+   dot: a run this chat launched is still going. The two facts are genuinely
+   independent, which is why they are two marks and not one compound state —
+   `run_workflow` returns as soon as the run is CREATED, so the launching turn
+   ends, the dot beside this one goes green and the run carries on for another
+   forty minutes. Compounding them either keeps that green (no signal at all,
+   which is the reported defect) or overwrites it (a lie about the turn).
+
+   A RING at --dot-size, never a disc and never a pictogram. The pictogram is
+   ruled out by arithmetic rather than by taste: `ICON_TAB_RUN` is a three-node
+   graph in a 24-unit viewBox whose stroke is a FIXED 1 CSS px (`stroke-width: 1`
+   plus `vector-effect: non-scaling-stroke`, 03-base.css), so at 8px each 6x5-unit
+   node rect is 2.00 x 1.67px with 1px walls and fills solid — six features
+   collapsing into three blobs. The ring is what the exec view's state column
+   (31-exec-view.css) reaches for at the same size for the same reason, and it is
+   what `.run-bar-glyph` now shares this rule to get, `box-sizing: border-box`
+   included so --dot-size IS the painted diameter.
+
+   ITS SILHOUETTE IS A ROUNDED SQUARE, and that is the one channel spend the whole
+   block rests on. A circle was tried and it does not have the room: this mark
+   shares the dot's violet for `working` and its yellow for the wants-you pair, so
+   at identical hue the only separators left are fill, the halo, motion and band
+   width — and every one of them is already spoken for on the element 8px to its
+   left. The arithmetic that settles it is the REDUCED-MOTION pair. With motion
+   gone the dot's `working` is a 2.2px band around a 3.6px hole, and a circular
+   mark would have to answer it with a band that is tellable apart at the exec
+   column's own 2:1 — so 1.1px or less, which collides with `waiting` below, or
+   4.4px or more, which closes the hole at this diameter and paints the disc this
+   mark may never be. There is no third option, because the mark may not take the
+   halo for a state that wants nothing (the correction the dot's own donut carries)
+   and may not fill (the disc is the dot's). A square answers every state at once
+   and needs no band arithmetic to do it: FLAT SIDES against a curve, which is the
+   channel `failed` already spends one element over as a rotated square. Axis
+   aligned, so it cannot be read as that diamond either, and its radius is
+   --dot-radius-square (01-tokens.css) so the silhouette stays proportional if the
+   token moves.
+
+   THE MARK NAMES THE SUBJECT RATHER THAN THIS ELEMENT, so a RUN's own tab row takes
+   the whole treatment on its activity dot — silhouette, fill, band and beat
+   (`.tab[data-kind="run"] .tab-status-dot`, its own block above). What stays a
+   circle is a CHAT's activity: the round dot means a conversation's state and the
+   square means a workflow run's, whichever element is carrying it.
+
+   THE CLUSTER ARITHMETIC ABOVE IS UNCHANGED BY THAT, because a run row carries no
+   `.tab-run-dot` at all (tabs.ts's sub-tab branch appends one for the chat kind
+   only, pinned by chat-run-dots.test.ts) — one mark per row, so no square is ever
+   8px from another square and none of the cross-mark reasoning above acquires a
+   second population. The two squares that CAN be adjacent are vertical: a chat
+   row's fold mark and, one row below it, that chat's own run sub-tab's dot. They
+   are CO-REFERENTIAL — the child's run is one of the runs the parent's mark folds —
+   and the answer is that they are the SAME mark in the same state rather than two
+   marks a reader has to tell apart. Cross-row and cross-state, the ladder is the
+   mark's own 1px/2px either way, so every such pair is either identical or 2:1.
+
+   THAT REVERSES what this block used to say, and the earlier reasoning is worth
+   keeping because it failed on its GOAL rather than on its arithmetic. It priced the
+   vertical pair as one to separate, and measured that fill did so for half of the
+   yellow combinations and nothing did for the other half (mark:waiting x dot:waiting
+   was 1.5px of band against 1px, and mark:input x dot:waiting 2px against 1.5px,
+   both under the 2:1 floor scripts/css-contrast.py gates a band-only separation at).
+   Both numbers were right. Separation was the wrong thing to want: two marks
+   reporting ONE run must not disagree, so the pair closes by convergence, and the
+   "product decision" that entry deferred to — withdrawing a chat row's fold mark
+   for a run that already has an open sub-tab — is not needed to close it.
+
+   `failed` KEEPS ITS OWN ROTATED SQUARE at --dot-size-sm, which is why the run
+   row's radius rule excludes it: that mark is already a square with a measured
+   corner, and re-rounding it would cost `done` and `failed` their shape channel on
+   a run row (WCAG 1.4.1).
+
+   FOUR STATES, and the two missing ones are a statement about the INPUT rather
+   than a simplification: `run-store.ts`'s live inventory deletes a run's row at
+   its terminal status, so an OUTCOME is not available to paint. The mark
+   WITHDRAWS when a run ends — the same answer `run-bar.ts` gives over the same
+   inventory — and it never turns green or red.
+
+   THE CHANNELS. Every state is a square, so the cross-mark question is answered
+   once and what is left is separating the three from EACH OTHER:
+
+     working  2px band, no halo, BREATHING      a run is executing
+     waiting  1px band, halo                    parked, nothing moving
+     input    2px band, halo                    a decision is open
+
+   BAND WIDTH carries the wants-you pair, at 1px against 2px — the exec column's
+   own 2:1 (2px against a declared 0.0938rem Chromium snaps to 1px), not the
+   1.33:1 that a 1.5px hairline would have given, because a third of a pixel is
+   not a channel. All three are declared in px, like the dot's own 1.5px and 2px
+   above, so the relation survives a root font size other than 16px. The halo is
+   the app's exclusive wants-you marker and both states carrying it here genuinely
+   want you, so it keeps meaning exactly one thing across the two marks rather
+   than being borrowed for a third meaning. Motion separates `working` from both,
+   and under prefers-reduced-motion it is replaced by a heavier band (the block at
+   the end of this file).
+
+   THE MARK COSTS THE ROW NOTHING UNTIL A RUN EXISTS. It used to hold its box in
+   every state (`visibility: hidden`), which bought a title that never moved and
+   charged the whole strip for it: the leading cluster was one glyph slot plus a gap
+   plus this mark whether or not a run was going, so EVERY chat row carried 16px of
+   empty space between its dot and its title, and every other kind's title carried a
+   matching 16px indent to keep one text origin. Reported as a large permanent gap,
+   which is what it was — a reservation for a mark that is absent almost all of the
+   time.
+
+   WHAT REPLACED IT IS A SPAWN, not a jump. The mark is tucked behind the dot's own
+   gap with a negative margin that cancels its footprint, and a run starting animates
+   that margin away before the mark fades in — so the title slides right to make the
+   room and the mark then arrives in it. The cost, stated rather than hidden: while a
+   run is live that row's title sits one gap plus one mark right of its neighbours'.
+   That divergence is legible, because the thing that caused it is on screen and the
+   reader watched it happen; the permanent gap was not. */
+/* THE LOOK, SHARED by the three elements that carry this mark: a chat row's fold
+   mark, the composer band's live-run glyph (`.run-bar-glyph`, 26-dock.css) and a
+   History run row's lead (`.entry-mark`, history.ts). One rule rather than a copy,
+   because a copy drifts and one run then reads two ways at once; this block is the
+   one owner of the silhouette, the bands, the halo, the inks and the beat, and a
+   further surface joins by adding its selector here. The layout half does NOT
+   travel — each host's slot arithmetic stays in its own slice. */
+.tab-run-dot,
+.run-bar-glyph,
+.entry-mark {
+  /* RESTATED here rather than inherited from the reset's universal rule, because
+     every band width below is arithmetic against it: --dot-size has to be the
+     painted DIAMETER and not the diameter plus two bands, or a 3px band paints a
+     14px mark beside an 8px dot. It is also what the reset cannot reach on the
+     ::before this rule's `working` state closes the hole with. */
+  box-sizing: border-box;
+  inline-size: var(--dot-size);
+  block-size: var(--dot-size);
+
+  /* THE SILHOUETTE, and it is load-bearing rather than decorative — see the block
+     header for the reduced-motion arithmetic that forces it. A quarter of the
+     mark's own diameter leaves flat sides half its width on all four edges, which
+     is what a reader tells apart from the circle beside it. The proportion is
+     --dot-radius-square (01-tokens.css) rather than arithmetic here, for the
+     reason it is derived at all: a run row's own activity dot reads the same
+     token, so a --dot-size retune cannot round either silhouette into a disc and
+     the marks that report one run cannot drift apart. */
+  border-radius: var(--dot-radius-square);
+
+  /* The band's COLOUR and style live here once; its WIDTH is the channel, so
+     every state below sets the width and nothing else about the edge. */
+  border: 0 solid var(--dot-color);
+  flex-shrink: 0;
+
+  /* Every state paints from this one custom property, exactly as the activity dot
+     does, which is what lets 70-selection.css keep saying nothing (a tab's
+     selected fill never rewrites a status ink) and what keeps a state's whole
+     treatment readable from one rule body.
+     The DEFAULT is the dot's own — the quiet grey — rather than the violet this
+     mark's `working` takes: a state arm added below that forgot its ink then
+     paints as nothing in particular instead of claiming a run is executing. */
+  --dot-color: var(--c-dot-idle);
+}
+
+/* THE SPAWN, a chat ROW's own layout and nothing the bar shares: that glyph sits in
+   a reserved grid column which is why it needs no tuck, and a row of runs that
+   slid its labels sideways as each state landed would be the defect this rule
+   exists to avoid one surface over.
+
+   TUCKED, not hidden: the mark keeps its box and cancels its own footprint with a
+   negative leading margin, so a row with no run measures exactly as it would with
+   no mark at all — one gap between the dot and the title, and nothing else. That
+   is what `display: none` would also have bought, and the reason it is not used:
+   an element out of layout cannot animate INTO it, and the space has to open
+   before the mark appears in it (see the transition below). At rest the mark sits
+   under the dot's own gap at opacity 0, where it paints nothing and its state
+   rules do not apply — there is no `[data-status]`, so no band, no halo, no
+   overlay.
+
+   ONE property carries the space rather than an `inline-size` pair, so the mark is
+   its real size at every frame and none of the band arithmetic above is measured
+   against a partial box. The cancellation: the row's `gap` is charged on both
+   sides of the mark, so tucking it by one mark plus one gap leaves one gap total
+   — and `--sp-2` is read here because it IS the row's gap (10-shell-app.css).
+   Both terms move with their tokens; neither is a literal.
+
+   THE ORDER is the whole of the transition: the space opens first, then the mark
+   fades into it. `margin-inline-start` is a LAYOUT property, which this app
+   otherwise animates only where nothing else can express the change — the same
+   carve-out `.tab`'s own exit keyframe holds one rung up, and for the same reason:
+   a sibling has to SLIDE rather than jump, and no transform reflows a flex
+   sibling. Bounded to one row, 8px, once per run, so the per-frame relayout is a
+   single flex line.
+
+   Two lists, because the two directions are not symmetric. This one is the EXIT
+   (it governs a change back to the tuck): the mark fades out on --dur-exit, and
+   the space closes behind it after that fade, so nothing is still on screen while
+   the row is reclaiming its width. The ENTRY list lives on the state rule below.
+   Under prefers-reduced-motion 40-a11y.css zeroes both durations, which lands the
+   mark and the space together and instantly — the correct degradation, so no
+   second rule is written for it. */
+.tab-run-dot {
+  margin-inline-start: calc(-1 * (var(--dot-size) + var(--sp-2)));
+  opacity: 0;
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    margin-inline-start var(--dur-standard) var(--ease-standard) var(--dur-exit);
+}
+
+/* A LIVE RUN is the whole reveal condition, so the row costs nothing for a mark
+   nothing is painting. Deliberately NOT the sub-tab dot's reservation one rung up:
+   that one covers a state arriving moments after the row is built (a run's first
+   frame, a delegate's invocation), while a chat's runs are absent for hours.
+
+   THE ENTRY, and it is the reverse of the tuck's list above: the space opens on
+   --dur-standard and the mark fades in AFTER it, delayed by that same duration, so
+   a reader sees the title make room and then the mark arrive in the room it made.
+   --dur-enter for the fade, which is this app's duration for something appearing. */
+.tab-run-dot[data-status] {
+  margin-inline-start: 0;
+  opacity: 1;
+  transition:
+    margin-inline-start var(--dur-standard) var(--ease-standard),
+    opacity var(--dur-enter) var(--ease-enter) var(--dur-standard);
+}
+
+/* Working — a run is executing. The beat shares the activity dot's CLOCK rather than
+   its construction: a disc animates its own opacity, while this mark's hole closes
+   (the overlay below). Both run on --dot-beat-dur off the one `--beat-phase` origin,
+   so a mark that starts mid-cycle closes as every dot peaks. */
+.tab-run-dot[data-status="working"],
+.run-bar-glyph[data-status="working"],
+.entry-mark[data-status="working"] {
+  border-width: var(--run-band);
+
+  /* The overlays' containing block and CLIP (`overflow` clips at the padding box,
+     which under border-box sizing IS the hole). Promoted so the overlay layers snap
+     against the ring rather than the page: their offset from it is whole pixels by
+     construction (the rounded inset below), so the closing circle stays centred
+     wherever the mark lands. */
+  position: relative;
+  overflow: hidden;
+  transform: translateZ(0);
+
+  /* The band, in one place, because the overlay below derives the hole from it. In
+     px like every other band in this file, so the `waiting` < `input` == `working`
+     relation holds at a root font size other than 16px. */
+  --run-band: 2px;
+  --dot-color: var(--c-dot-working);
+}
+
+/* THE CLOSING BEAT, shared by every square mark (the run row's own dot included).
+   The hole fills from its corners, passes through its inscribed circle and shrinks
+   to nothing, then reopens. Compositor-only: ::before is ink around a transparent
+   circle of the hole's corner radius sqrt(2) * h, scaled down to --mark-close, and
+   the parent's `overflow: hidden` clips it to the hole; half-size (h + 1px) /
+   --mark-close keeps its edge under the band at the peak (a 60px layer, ~14 KB at
+   dpr 1). Scaling leaves a 0.28px pinhole that reads as a dark pixel at dpr 2 and 3,
+   so ::after fades a fill over the hole as the scale bottoms out. */
+.tab-run-dot[data-status="working"]::before,
+.run-bar-glyph[data-status="working"]::before,
+.entry-mark[data-status="working"]::before,
+.tab[data-kind="run"] .tab-status-dot[data-status="working"]::before {
+  content: "";
+  position: absolute;
+  inset: round(down, var(--mark-hole) - (var(--mark-hole) + 1px) / var(--mark-close), 1px);
+  background: radial-gradient(
+    circle,
+    transparent 0 calc(1.4142 * var(--mark-hole)),
+    var(--dot-color) calc(1.4142 * var(--mark-hole) + 0.5px)
+  );
+
+  /* h, the hole's half-width, and the scale the beat closes it to (read by
+     `vk-mark-close` in 03-base.css as well as by the box above). */
+  --mark-hole: calc(var(--dot-size) / 2 - var(--run-band));
+  --mark-close: 0.1;
+
+  animation: vk-mark-close var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+}
+
+.tab-run-dot[data-status="working"]::after,
+.run-bar-glyph[data-status="working"]::after,
+.entry-mark[data-status="working"]::after,
+.tab[data-kind="run"] .tab-status-dot[data-status="working"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  background: var(--dot-color);
+  opacity: 0;
+  animation: vk-mark-seal var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+}
+
+/* WAITING and INPUT — the run wants you, and the halo is what says so. It is the
+   app's exclusive marker for "blocked on a person", so a second mark may only
+   carry it for a state that means exactly that; both of these do, which is why
+   taking it is agreement with the grammar rather than a loan against it.
+
+   THEY SHARE ONE INK with each other and with the activity dot's own pair, for
+   that file-wide reason: --c-dot-input is the one thing the source vocabulary says
+   for "action required" and there is no second hue to lend. BAND WIDTH carries
+   them apart — a hairline for a run parked with nothing moving, a heavy band for a
+   decision open on a step — which is the same axis `working` is separated on and
+   the reason this mark has no fill channel to spend: it is a ring in every state.
+
+   1px against 2px, which is the exec column's own ratio (2px against a declared
+   0.0938rem Chromium snaps to 1px) and NOT the 1.5px hairline the dot uses. That
+   is the one number in this block a reader is most likely to want to "align" with
+   the dot's, and doing it takes the pair to 1.33:1 — a third of a pixel of ink at
+   8px, which is a difference the file can measure and a reader cannot. The
+   silhouette is what keeps the pair apart from the dot's own; the ratio is what
+   keeps it apart from itself.
+
+   The halo declaration is repeated rather than factored into a selector list, so
+   every state in this block stays exactly ONE rule — what lets 70-selection.css
+   re-point a state with one line and what lets a test read a state's whole
+   treatment from a single body. */
+.tab-run-dot[data-status="waiting"],
+.run-bar-glyph[data-status="waiting"],
+.entry-mark[data-status="waiting"] {
+  border-width: 1px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color) 30%, transparent);
+
+  --dot-color: var(--c-dot-input);
+}
+
+.tab-run-dot[data-status="input"],
+.run-bar-glyph[data-status="input"],
+.entry-mark[data-status="input"] {
+  border-width: 2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color) 30%, transparent);
+
+  --dot-color: var(--c-dot-input);
+}
+
+/* THE SHARED TEXT ORIGIN needs no rule of its own, and the two that used to sit
+   here are DELETED rather than moved. They indented every non-chat row's title by
+   one gap plus one mark to match the space a chat row reserved for its withdrawn
+   workflow mark, so they were the second half of that reservation and they went
+   with it. What keeps the origin shared now is one fact: the leading state slot is
+   the kind glyph's own width (`.tab-status-dot:first-child`, --icon-ui), so a chat
+   row and a settings row put their titles at the same x by construction. Adding an
+   indent back here would answer a shift the mark now pays for itself. */
+
+@media (prefers-reduced-motion: reduce) {
+  /* Motion is what separates `working` from the settled states, so with it gone
+     the disc becomes a DONUT: a hole is shape rather than hue, and it separates
+     working from every solid state (done, failed, input) at a glance. The hole is
+     a genuinely transparent gradient stop rather than a background-coloured inset
+     shadow, so it shows whatever fill its row has — resting, hovered, selected or
+     pressed, in both themes — and needs no token that would have to be re-pointed
+     per rung.
+
+     NO RING here, and it used to have one. The ring is the wants-you marker and
+     `working` does not want you, so borrowing it put a false signal on the one
+     state that is making progress on its own. It was tolerable while the wants-you
+     pair shared a single visual; with the pair split, three of six states would
+     have carried a ring and the marker would have meant nothing. Dropping it also
+     leaves fewer weak pairs, not more: with the ring, working sat one channel from
+     BOTH ringed states; without it, only `idle` is one channel away.
+
+     That one remaining pair is why the hole is 45% and not the 55% it was. Both
+     are rings of ink at the disc's 8px, so the band widths have to be tellable
+     apart: 45% leaves a 2.2px band around a 3.6px hole against idle's 1.5px
+     hairline around a 5px one — heavy ring versus outline. Widening further would
+     close the hole until the donut read as a solid disc, which is the collision on
+     the other side. */
+  .tab-status-dot[data-status="working"] {
+    background: radial-gradient(closest-side, transparent 0 45%, var(--dot-color) 45% 100%);
+  }
+
+  /* NO `::before` ARM FOR THE DISC, because a chat row's dot no longer has one: it
+     animates its own opacity, and the global sweep in 40-a11y.css runs that once and
+     leaves it resting at the element's own `opacity` — 1, fully visible — so the
+     donut above is the whole degradation. The run ROW's dot does still carry a
+     pseudo, and it is removed with the other two square marks below rather than here,
+     because it is one of them. */
+
+  /* The workflow mark's `working` loses the same motion, and what it gains back is
+     BAND, in the one channel this mark spends: 3px around a 2px hole, the heaviest
+     ring anywhere in the cluster. That is what separates it from its own `input`
+     (2px, and still carrying the halo this does not) and from its own `waiting`
+     (1px, a 3:1 ratio). It needs nothing for the CROSS-mark pair, which is the
+     difference this silhouette bought: the dot's own reduced-motion donut is a
+     2.2px band around a 3.6px hole in the SAME violet 8px to the left, and a
+     circular mark could not have answered it — see the block header.
+
+     A heavier border rather than a radial-gradient donut, unlike the dot above.
+     The dot is SOLID at rest, so a hole is the only way it can say "still, but in
+     flight"; this mark is a ring in every state, so the same statement is one
+     number in the channel it already reads, and a gradient here would have had to
+     hand the whole border box over (`border-width: 0`, since `background-origin`
+     is the padding box) and then paint a CIRCULAR hole inside a square band. The
+     hole is bounded on the other side too: closing it further would read as the
+     solid disc this mark must never be. */
+  .tab-run-dot[data-status="working"],
+  .run-bar-glyph[data-status="working"],
+  .entry-mark[data-status="working"] {
+    border-width: 3px;
+  }
+
+  /* The overlay disappears ENTIRELY. Reduced motion would leave the beat resting at
+     scale 1 with the hole open, but that is a property of the declared REST;
+     removing the pseudo keeps the still band the whole answer whatever the rest. */
+  .tab-run-dot[data-status="working"]::before,
+  .run-bar-glyph[data-status="working"]::before,
+  .entry-mark[data-status="working"]::before,
+  .tab[data-kind="run"] .tab-status-dot[data-status="working"]::before,
+  .tab-run-dot[data-status="working"]::after,
+  .run-bar-glyph[data-status="working"]::after,
+  .entry-mark[data-status="working"]::after,
+  .tab[data-kind="run"] .tab-status-dot[data-status="working"]::after {
+    content: none;
+  }
+
+  /* AND THE SAME STILL BAND ON A RUN'S OWN ROW, because the two marks report one run
+     and a reader on this preference may not get a 2px ring under a 3px one. Its two
+     siblings need no arm at all: `waiting` and `input` are still with motion
+     available, so they lose nothing here, and the 1px/2px ladder they separate on is
+     untouched.
+
+     Re-pointing --run-band rather than declaring `border-width` keeps that number in
+     the one place the state's own rule reads it from, the closing beat's hole included —
+     which is moot here only because the overlay is gone. The dot's donut needs no
+     answer either: it is (0,2,0) against this rule's (0,4,0), so it loses on a row
+     that is already a ring. The overlay itself is removed by the square marks' own
+     `content: none` above, which names this row's selector alongside the other two. */
+  .tab[data-kind="run"] .tab-status-dot[data-status="working"] {
+    --run-band: 3px;
+  }
+
+  /* THE SPAWN'S DELAYS, which the global sweep cannot reach: 40-a11y.css zeroes
+     `transition-duration` but not `transition-delay`, so this preference would get
+     200ms of an empty open gap before the mark appeared. Zeroed here rather than in
+     that sweep because these are the only delayed transitions in the stylesheets.
+     Both selectors: each direction carries its delay in its own shorthand, and the
+     state rule outranks the tuck. */
+  .tab-run-dot,
+  .tab-run-dot[data-status] {
+    transition-delay: 0s;
+  }
+}
+
+.tab-context-menu {
+  position: fixed;
+  z-index: 999;
+  max-inline-size: min(24rem, 100vw - 2 * var(--sp-2));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+/* THE ANCHORED MENU SURFACE, the tab menu's, the tool group hooks list's (14-tools.css), the selection quote's
+ * (29-turns.css) and the rewind confirm's (rewind-confirm.ts). */
+.tab-context-menu,
+.tool-hook-popover,
+.selection-quote,
+.rewind-confirm {
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  padding: var(--sp-1);
+
+  /* The menu corner: inner = outer - 1px border - the list inset (12 - 1 - 4 = 7px). */
+  --menu-inset: var(--sp-1);
+  --menu-radius: calc(var(--r-lg) - 1px - var(--menu-inset));
+
+  box-shadow:
+    var(--shadow-ambient),
+    0 4px 12px oklch(0% 0 none / 25%);
+}
+
+/* The rewind confirm asks a question rather than listing rows: the anchored dialog's measure and padding
+ * (`.docs-new-popover`, 28-docs.css) over the menu surface. */
+.rewind-confirm {
+  inline-size: min(24rem, 100vw - 2rem);
+  padding: var(--sp-3);
+
+  & > .uip-ask-actions {
+    margin-block-start: var(--sp-3);
+  }
+}
+
+.tab-context-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-block-size: var(--menu-row-h);
+  padding: var(--menu-row-pad);
+  border: none;
+  background: none;
+  color: var(--c-text-primary);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  text-align: left;
+  border-radius: var(--menu-radius);
+}
+
+.tab-context-item:not([aria-disabled="true"]):hover {
+  background: var(--c-bg-tertiary);
+}
+
+.tab-context-item[aria-disabled="true"] {
+  color: var(--c-text-tertiary);
+  cursor: default;
+}
+
+.tab-context-label {
+  min-inline-size: 0;
+}
+
+.tab-context-label:has(> .tab-context-desc) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* The glyph's box, so a mark drawn over the glyph (the Git row's dirty dot) has its containing block. */
+.tab-context-icon {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* The chord sits at the row's inline end; the label keeps the row's start. */
+.tab-context-key {
+  margin-inline-start: auto;
+  padding-inline-start: var(--sp-3);
+  color: var(--c-text-secondary);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.tab-context-desc {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+/* THE SIDEBAR'S SECTIONS (Open, Pinned, Runs, History): a disclosure header over each list. */
+.side-section + .side-section {
+  margin-block-start: var(--sp-1);
+}
+
+/* Runs' hairline and inset over every section under a shown header, so Pinned under an empty
+   Open draws none. 10-shell-app.css `--tabs-need` counts it as each section's `--*-rule`. */
+.side-section:not([hidden]):has(> h2:not([hidden])) ~ .side-section {
+  padding-block-start: var(--sp-1);
+  border-block-start: var(--hairline) solid var(--c-border);
+}
+
+.side-section-h {
+  margin: 0;
+  padding-inline: var(--sp-2);
+  font: inherit;
+}
+
+/* The tab row's inline padding and reserved border, so the chevron and the name
+   start where a row's dot and name do. */
+.side-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  inline-size: 100%;
+  block-size: var(--row-tap-dense);
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--dur-micro);
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+    }
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.side-section-toggle[aria-expanded="true"] > .side-section-chevron {
+  --chev-turn: 0deg;
+}
+
+.side-section-chevron {
+  transition: transform var(--dur-micro) var(--ease-standard);
+}
+
+.side-section-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-section-count {
+  margin-inline-start: auto;
+  color: var(--c-text-tertiary);
+  font-weight: var(--fw-normal);
+  font-variant-numeric: tabular-nums;
+}
+
+/* History's "kept 7 days": the name truncates before it does. */
+.side-section-note {
+  flex: none;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-normal);
+  white-space: nowrap;
+}
+
+/* The section a dragged tab would land in (tabs-drag.ts `markTarget`): its header takes the slot
+   row's dashes and wash (10-shell-app.css), and says what the drop does in the count's place. */
+.side-section-h[data-drop-target] {
+  position: relative;
+
+  & > .side-section-toggle {
+    color: var(--c-text-primary);
+  }
+
+  & :is(.side-section-count, .side-section-dot, .side-section-note) {
+    visibility: hidden;
+  }
+
+  &::after {
+    content: attr(data-drop-target);
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: calc(var(--sp-2) * 2);
+    display: flex;
+    align-items: center;
+    color: var(--c-text-primary);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    pointer-events: none;
+  }
+}
+
+.history-list {
+  margin: 0;
+  list-style: none;
+}
+
+/* A tab row's geometry, so the closed rows and More line up with the tab rows above
+   them. A closed row's box is its item, as on the History page: the reopen target and Delete sit
+   side by side in it, so the hover wash covers both and neither target lies over the other. */
+:is(.history-item, .history-more) {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--tab-row-h);
+  border-radius: var(--r);
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+  transition: background var(--dur-micro);
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+      color: var(--c-text-primary);
+    }
+  }
+
+  /* The row a context menu acts on keeps its hover look while the menu shows; a touch has no hover. */
+  &:has(> .history-row[data-menu-open]) {
+    background: var(--c-hover);
+    color: var(--c-text-primary);
+  }
+
+  /* The display above outranks the UA [hidden], so a folded row would stay shown. */
+  &[hidden] {
+    display: none;
+  }
+}
+
+:is(.history-row, .history-more) {
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+  padding-inline: var(--sp-3) var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+
+  & > svg {
+    flex-shrink: 0;
+  }
+}
+
+.history-more {
+  inline-size: 100%;
+}
+
+/* At least half the touch floor's spare, so Delete's expanded target meets the row's edge. */
+.history-item {
+  gap: max(var(--sp-2), var(--tap-gap-sm) / 2);
+  padding-inline-end: var(--sp-2);
+}
+
+/* A touch hold opens the row menu, so the row selects no text. */
+.history-row {
+  flex: 1;
+  min-inline-size: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+
+  &[aria-busy="true"] {
+    cursor: progress;
+  }
+}
+
+.history-row-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-row-time {
+  color: var(--c-text-tertiary);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Delete PAINTS 24px and its target is --hit-floor (44px on touch) through the shared expander
+   (61-mcp-tools.css). Neither rule may set `overflow`, which would clip that target. */
+.history-row-delete {
+  flex: none;
+  inline-size: var(--ctl-h-sm);
+  block-size: var(--ctl-h-sm);
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--c-text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+
+  &[aria-busy="true"] {
+    cursor: progress;
+  }
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover-raised);
+      color: var(--c-danger);
+    }
+  }
+}

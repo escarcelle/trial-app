@@ -1,0 +1,66 @@
+import { describe, it, expect } from "vitest";
+
+import { buildPlanRow, planElement, updatePlanElement } from "./messages-plan.js";
+import type { PlanEntry } from "./types.js";
+
+function entry(over: Partial<PlanEntry>): PlanEntry {
+  return { content: "task", status: "pending", priority: "low", ...over } as PlanEntry;
+}
+
+describe("buildPlanRow / updatePlanRow markup", () => {
+  it("renders the status glyph + content as a text node and sets data-status", () => {
+    const row = buildPlanRow(entry({ content: "Do <the> thing & stuff", status: "completed" }));
+    expect(row.dataset["status"]).toBe("completed");
+    // A text node, not HTML: the angle brackets and ampersand survive verbatim.
+    expect(row.textContent).toBe("\u2705 Do <the> thing & stuff");
+    expect(row.querySelector(".plan-hi")).toBeNull();
+  });
+
+  it("appends a [high] badge element for high priority", () => {
+    const row = buildPlanRow(entry({ content: "X", status: "in_progress", priority: "high" }));
+    const hi = row.querySelector(".plan-hi");
+    expect(hi).not.toBeNull();
+    expect(hi?.textContent).toBe("[high]");
+    expect(row.textContent).toBe("\ud83d\udd04 X [high]");
+  });
+
+  it("uses the empty glyph for pending", () => {
+    const row = buildPlanRow(entry({ content: "Y", status: "pending", priority: "low" }));
+    expect(row.textContent).toBe("\u2b1c Y");
+    expect(row.querySelector(".plan-hi")).toBeNull();
+  });
+});
+
+describe("plan card entries", () => {
+  const rows = (card: HTMLElement): string[] =>
+    [...card.querySelectorAll<HTMLElement>(".plan-entry")].map(
+      (r) => `${r.dataset["status"] ?? ""}:${r.textContent}`,
+    );
+
+  it("renders two entries that read the same as two rows, each with its own status", () => {
+    const card = planElement([
+      entry({ content: "Run the tests", status: "completed" }),
+      entry({ content: "Run the tests", status: "pending" }),
+    ]);
+    expect(rows(card)).toEqual(["completed:\u2705 Run the tests", "pending:\u2b1c Run the tests"]);
+  });
+
+  it("leaves no stale row when a plan with a repeated entry is replaced", () => {
+    const card = planElement([
+      entry({ content: "Run the tests", status: "completed" }),
+      entry({ content: "Run the tests", status: "pending" }),
+    ]);
+    updatePlanElement(card, [
+      entry({ content: "Run the tests", status: "completed" }),
+      entry({ content: "Run the tests", status: "completed" }),
+      entry({ content: "Ship it", status: "pending" }),
+    ]);
+    expect(rows(card)).toEqual([
+      "completed:\u2705 Run the tests",
+      "completed:\u2705 Run the tests",
+      "pending:\u2b1c Ship it",
+    ]);
+    updatePlanElement(card, [entry({ content: "Ship it", status: "in_progress" })]);
+    expect(rows(card)).toEqual(["in_progress:\ud83d\udd04 Ship it"]);
+  });
+});

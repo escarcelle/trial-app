@@ -1,0 +1,179 @@
+package command
+
+// fork_chat and resume_session RETURN the chat they created, since the server mints its id. Both
+// use the op ledger: a retried resume would bind a second chat to one KAS session, and a retried
+// fork would fork a session nothing binds.
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/cplieger/marotte/internal/ids"
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+// resumeReqOp and forkReqOp are the op-carrying envelopes these tests need: the
+// existing helpers next door take an explicit chat id, which is the shape being
+// replaced.
+func resumeReqOp(t *testing.T, sessionID, name, opID string) *marotte.ClientCommand {
+	t.Helper()
+	payload, err := json.Marshal(marotte.ResumeSessionCommand{SessionID: sessionID, Name: name, OpID: opID})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return &marotte.ClientCommand{Type: marotte.CmdResumeSession, Payload: payload}
+}
+
+func forkReqOp(t *testing.T, parent marotte.ChatID, title, opID string) *marotte.ClientCommand {
+	t.Helper()
+	payload, err := json.Marshal(marotte.ForkChatCommand{ParentChatID: parent, Title: title, OpID: opID})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return &marotte.ClientCommand{Type: marotte.CmdForkChat, Payload: payload}
+}
+
+func TestCmdResumeSession_MintsAndReturnsTheChat(t *testing.T) {
+	store := newChats(t)
+
+	body, err := cmdResumeSession(t.Context(), newTestMembership(t, store), nil,
+		resumeReqOp(t, "sess_abc-123", "Earlier work", "op-1"))
+
+	if statusOf(err) != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", statusOf(err), errText(err))
+	}
+	id := chatIDOfResponse(t, body)
+	if !ids.ValidChatID(string(id)) {
+		t.Errorf("returned id %q is not a valid chat id", id)
+	}
+	c, ok, _ := store.Lookup(t.Context(), id)
+	if !ok {
+		t.Fatalf("the returned chat %q is not in the store", id)
+	}
+	if c.ACPSessionID != "sess_abc-123" {
+		t.Errorf("acp_session_id = %q, want the adopted session", c.ACPSessionID)
+	}
+	if c.Name != "Earlier work" {
+		t.Errorf("name = %q, want the title the picker reported", c.Name)
+	}
+}
+
+// The consequence of losing the client-minted id's free idempotency, for the case
+// where it costs the most: two chats bound to one session.
+func TestCmdResumeSession_RepeatOpBindsOneChat(t *testing.T) {
+	store := newChats(t)
+	ops := newTestMembership(t, store)
+
+	first, err := cmdResumeSession(t.Context(), ops, nil, resumeReqOp(t, "sess_abc", "", "op-same"))
+	if err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	second, err := cmdResumeSession(t.Context(), ops, nil, resumeReqOp(t, "sess_abc", "", "op-same"))
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+
+	if got, want := chatIDOfResponse(t, second), chatIDOfResponse(t, first); got != want {
+		t.Errorf("retry returned %q, want the first attempt's %q", got, want)
+	}
+	if got := storedIDs(t, store); len(got) != 1 {
+		t.Errorf("store holds %d chats (%v), want 1: two chats on one session strand a transcript",
+			len(got), got)
+	}
+}
+
+func TestCmdForkChat_MintsAndReturnsTheChat(t *testing.T) {
+	store := newChats(t)
+	seedParent(t, store, "c-parent")
+	br := &recordingBridge{sessionID: "sess_parent", result: map[string]any{"sessionId": "sess_tangent"}}
+	host := newForkHost(store, br, "c-parent")
+
+	body, err := cmdForkChat(t.Context(), host, host, testWorkspace(t), newTestMembership(t, store),
+		forkReqOp(t, "c-parent", "Reaper detour", "op-1"))
+
+	if statusOf(err) != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", statusOf(err), errText(err))
+	}
+	id := chatIDOfResponse(t, body)
+	if id == "c-parent" || !ids.ValidChatID(string(id)) {
+		t.Fatalf("returned id %q is not a freshly minted chat id", id)
+	}
+	c, ok, _ := store.Lookup(t.Context(), id)
+	if !ok {
+		t.Fatalf("the returned chat %q is not in the store", id)
+	}
+	if c.ACPSessionID != "sess_tangent" {
+		t.Errorf("acp_session_id = %q, want the forked sess_tangent", c.ACPSessionID)
+	}
+	m, _ := body.(map[string]any)
+	if m["outcome"] != marotte.ForkOutcomeForked {
+		t.Errorf("outcome = %v, want %q", m["outcome"], marotte.ForkOutcomeForked)
+	}
+	if m["session_id"] != "sess_tangent" {
+		t.Errorf("session_id = %v, want sess_tangent", m["session_id"])
+	}
+}
+
+// The op is resolved BEFORE session/fork, so a retry does not fork twice. Asserted
+// through the bridge's call count, because a second fork is invisible in the store
+// (its session id is never bound) and shows up only as a leaked KAS session.
+func TestCmdForkChat_RepeatOpDoesNotForkTwice(t *testing.T) {
+	store := newChats(t)
+	seedParent(t, store, "c-parent")
+	br := &recordingBridge{sessionID: "sess_parent", result: map[string]any{"sessionId": "sess_tangent"}}
+	host := newForkHost(store, br, "c-parent")
+	ops := newTestMembership(t, store)
+
+	first, err := cmdForkChat(t.Context(), host, host, testWorkspace(t), ops,
+		forkReqOp(t, "c-parent", "", "op-same"))
+	if err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	callsAfterFirst := br.callCount
+	second, err := cmdForkChat(t.Context(), host, host, testWorkspace(t), ops,
+		forkReqOp(t, "c-parent", "", "op-same"))
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+
+	if got, want := chatIDOfResponse(t, second), chatIDOfResponse(t, first); got != want {
+		t.Errorf("retry returned %q, want the first attempt's %q", got, want)
+	}
+	if br.callCount != callsAfterFirst {
+		t.Errorf("the bridge took %d calls after the retry, want the %d it had already made: "+
+			"a repeat must not fork again", br.callCount, callsAfterFirst)
+	}
+	if got := storedIDs(t, store); len(got) != 2 {
+		t.Errorf("store holds %d chats (%v), want 2 (the parent and one tangent)", len(got), got)
+	}
+}
+
+// A retried fork whose first attempt started fresh must report `fresh`, derived
+// from the record. Restating this attempt's outcome would make the field a guess.
+func TestCmdForkChat_RepeatOpReportsThePathTheFirstAttemptTook(t *testing.T) {
+	store := newChats(t)
+	seedParent(t, store, "c-parent")
+	host := newForkHost(store, nil, "c-parent")
+	ops := newTestMembership(t, store)
+
+	if _, err := cmdForkChat(t.Context(), host, host, testWorkspace(t), ops,
+		forkReqOp(t, "c-parent", "", "op-same")); err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	body, err := cmdForkChat(t.Context(), host, host, testWorkspace(t), ops,
+		forkReqOp(t, "c-parent", "", "op-same"))
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+
+	m, _ := body.(map[string]any)
+	if m["outcome"] != marotte.ForkOutcomeFresh {
+		t.Errorf("outcome = %v, want %q: the first attempt had no session to fork",
+			m["outcome"], marotte.ForkOutcomeFresh)
+	}
+	if m["session_id"] != "" {
+		t.Errorf("session_id = %v, want empty: a fresh tangent has no forked session to name",
+			m["session_id"])
+	}
+}

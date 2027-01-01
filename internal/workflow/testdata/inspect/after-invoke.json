@@ -1,0 +1,48 @@
+{
+ "workflowId": "wf_a9239a70a27fce6e",
+ "state": {
+  "workflowId": "wf_a9239a70a27fce6e",
+  "workflowName": "askloop",
+  "status": "running",
+  "inputs": {},
+  "artifacts": {},
+  "capturedOutputs": {},
+  "root": {
+   "nodeId": "wf_a9239a70a27fce6e",
+   "type": "sequence",
+   "status": "pending",
+   "children": [
+    {
+     "nodeId": "ask",
+     "type": "step",
+     "status": "pending",
+     "agentName": "asker",
+     "modelId": "model-b-5.5",
+     "effortLevel": "high"
+    }
+   ]
+  },
+  "createdAt": "2026-11-01T09:58:26.445Z",
+  "planRevision": 0,
+  "parentSessionId": "sess_1da19162-bdcb-4912-8946-50d3b02a067d",
+  "rootConversationId": "sess_1da19162-bdcb-4912-8946-50d3b02a067d",
+  "workspacePath": "/work",
+  "memoryConfig": {
+   "mode": "disabled",
+   "reflection": false
+  },
+  "memoryConfigSource": "legacy",
+  "backgroundExecution": false,
+  "parentModelId": "model-b-5.5",
+  "parentEffortLevel": "high"
+ },
+ "nodePlan": [
+  {
+   "nodeId": "ask",
+   "type": "step",
+   "agentName": "asker",
+   "modelId": "model-b-5.5",
+   "effortLevel": "high"
+  }
+ ]
+}

@@ -1,0 +1,390 @@
+package agent
+
+// The leases against what kiro-cli knows: a run that ended while marotte was away releases its lease, and a run absent
+// from a good list starts a persisted clock, whose six continuous hours release the lease as bookkeeping. A run a
+// restart left paused is resumed by its chat (resumeInterruptedRuns).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/cplieger/marotte/internal/kirosession"
+	"github.com/cplieger/marotte/internal/marotte"
+	"github.com/cplieger/marotte/internal/runlease"
+	"github.com/cplieger/marotte/internal/workflow"
+)
+
+// leaseSweepBudget bounds the boot sweep: sequential `inspect`s at 45s each could hold boot for minutes.
+const leaseSweepBudget = 2 * time.Minute
+
+const leaseAbsenceBudget = 6 * time.Hour
+
+// sweepLeases names the chat of every lease that has none, drops the lease of a run no chat here started, which
+// stopped with the engine that ran it and nobody here can steer, then settles the others against kiro-cli's list.
+// Best-effort: skipping costs a stale row. Reports whether it reached KAS.
+func (rs *Runs) sweepLeases(ctx context.Context) (reached bool) {
+	rs.nameLeases(ctx)
+	rs.dropChatless(ctx)
+	if len(rs.leaseStore().List()) == 0 {
+		// No leases: nothing to ask.
+		return true
+	}
+	cctx, cancel := context.WithTimeout(ctx, leaseSweepBudget)
+	defer cancel()
+
+	runs, err := rs.listRaw(cctx)
+	if err != nil {
+		// Leave every lease; the next launch's list is the second chance.
+		slog.Warn("boot: run list unavailable, skipping the lease sweep", "error", err)
+		return false
+	}
+	status := make(map[string]marotte.RunStatus, len(runs))
+	for i := range runs {
+		status[runs[i].WorkflowID] = marotte.RunStatus(runs[i].Status)
+	}
+	rs.reconcileLeasePresence(cctx, status, time.Now(), true)
+	return true
+}
+
+// dropChatless releases every lease whose launching session a complete owner scan finds in no chat. One that records
+// no launching session proves nothing and is left to kiro-cli's list.
+func (rs *Runs) dropChatless(ctx context.Context) {
+	held := slices.DeleteFunc(rs.leaseStore().List(), func(l runlease.Lease) bool { return l.ChatID != "" || l.ParentSessionID == "" })
+	if len(held) == 0 {
+		return
+	}
+	scan := rs.chats.SessionOwners(ctx)
+	if !scan.Complete {
+		slog.Warn("boot: a chat file could not be read, so no lease is dropped for naming no chat", "leases", len(held))
+		return
+	}
+	for i := range held {
+		if l := &held[i]; len(scan.Owners.Of(l.ParentSessionID)) == 0 {
+			slog.Info("boot: releasing the lease of a run no chat here started", "workflow_id", l.WorkflowID, "recipe", l.Recipe)
+			rs.forgetBounds(ctx, l.WorkflowID)
+		}
+	}
+}
+
+// BootSweep is the boot pass: the finder of the sign-in gate's pauses, which retries on its own, the lease sweep,
+// then one read of every leased run's asks. Reports whether the sweep reached KAS; when it did not, nothing was read.
+// Its loop outlives Shutdown, so the pass is held on inflight and none runs once draining.
+func (rs *Runs) BootSweep(ctx context.Context) (reached bool) {
+	release, ok := rs.lifecycle.enterUnlessDraining()
+	if !ok {
+		return false
+	}
+	defer release()
+	rs.findHoldsAsync()
+	reached = rs.sweepLeases(ctx)
+	if !reached {
+		return false
+	}
+	rs.askBootPass(ctx)
+	return true
+}
+
+// askBootPass reads each leased run through the engine, one at a time. Its chat's session is made resident for it, which
+// resumes that chat's restart-paused runs now rather than at the user's return.
+func (rs *Runs) askBootPass(ctx context.Context) {
+	ctx = asAutomaticVerb(ctx)
+	leases := rs.leaseStore().List()
+	if len(leases) == 0 {
+		return
+	}
+	started := time.Now()
+	read := 0
+	for i := range leases {
+		if rs.bootReadOne(ctx, &leases[i]) {
+			read++
+		}
+	}
+	slog.Info("boot: read every leased run's questions", "leases", len(leases), "read", read,
+		"took", time.Since(started).Round(time.Millisecond))
+}
+
+// bootReadOne is askBootPass's read of one leased run, reporting whether it was read. Its chat's session is held
+// resident until the read ends, so no chat's hold outlives its own run's read.
+func (rs *Runs) bootReadOne(ctx context.Context, l *runlease.Lease) bool {
+	c := rs.cellFor(l.WorkflowID)
+	if c == nil {
+		return false
+	}
+	if l.ChatID != "" {
+		_, release, err := rs.ensureResident(ctx, l.WorkflowID)
+		defer release()
+		if err != nil {
+			slog.Warn("boot: a run's chat could not be reopened", "workflow_id", l.WorkflowID, "error", err)
+		}
+	}
+	if _, err := rs.readAsks(ctx, c); err != nil {
+		slog.Warn("boot: a leased run could not be read", "workflow_id", l.WorkflowID, "error", err)
+		return false
+	}
+	return true
+}
+
+// releaseIfOver drops a run's lease and bounds (forgetBounds) when KAS says it is over, for a stop with no terminal
+// frame. Unknown needs no check, since a landed cancel proved KAS resolved the id; an unreadable run is left; a running
+// run is a no-op.
+func (rs *Runs) releaseIfOver(ctx context.Context, workflowID string) {
+	if workflowID == "" {
+		return
+	}
+	if _, held := rs.lease(workflowID); !held {
+		// Already released.
+		return
+	}
+	res, ok := rs.inspect(ctx, workflowID)
+	if !ok || !res.names(workflowID) || !res.State.Status.Terminal() {
+		return
+	}
+	slog.Info("releasing the lease of a run that stopped without a terminal frame",
+		"workflow_id", workflowID, "status", res.State.Status)
+	rs.forgetBounds(ctx, workflowID)
+}
+
+// reconcileLeasePresence settles every lease against one run list: terminal releases, listed resets the
+// absence clock, absent starts or spends it. Absence never cancels. Boot passes inspectAbsent.
+func (rs *Runs) reconcileLeasePresence(ctx context.Context, status map[string]marotte.RunStatus, now time.Time, inspectAbsent bool) {
+	held := rs.leaseStore().List()
+	for i := range held {
+		l := &held[i]
+		st, known := status[l.WorkflowID]
+		if known {
+			if st.Terminal() {
+				slog.Info("releasing the lease of a run with terminal status",
+					"workflow_id", l.WorkflowID, "recipe", l.Recipe, "status", st)
+				rs.forgetBounds(ctx, l.WorkflowID)
+				continue
+			}
+			if !l.FirstAbsentAt.IsZero() {
+				rs.setFirstAbsentAt(ctx, l.WorkflowID, time.Time{})
+			}
+			continue
+		}
+
+		if inspectAbsent {
+			if st, over, err := rs.readEnding(ctx, l.WorkflowID); err == nil && over {
+				slog.Info(goneLeaseMessage(st), "workflow_id", l.WorkflowID, "recipe", l.Recipe)
+				rs.forgetBounds(ctx, l.WorkflowID)
+				continue
+			}
+		}
+		rs.observeAbsentLease(ctx, l, now)
+	}
+}
+
+// goneLeaseMessage words the boot line for releasing an absent run's lease (readEnding): a terminal reply confirmed the
+// run is over, while no status means the engine no longer knows the run.
+func goneLeaseMessage(status marotte.RunStatus) string {
+	if status == "" {
+		return "boot: releasing the lease of a run the engine no longer knows"
+	}
+	return "boot: releasing the lease of a run inspect confirmed is over"
+}
+
+// readEnding asks KAS about one run: its status, and whether it is over, which a run KAS no longer knows is too, with
+// no status. err is a read that failed or answered about another run.
+func (rs *Runs) readEnding(ctx context.Context, workflowID string) (status marotte.RunStatus, over bool, err error) {
+	r, err := rs.rawInspect(ctx, workflowID)
+	if err != nil {
+		if workflowNotFound(err) {
+			return "", true, nil
+		}
+		return "", false, err
+	}
+	var res inspectRunState
+	if json.Unmarshal(r.raw, &res) != nil || !res.names(workflowID) {
+		return "", false, errInspectUndecoded
+	}
+	return res.State.Status, res.State.Status.Terminal(), nil
+}
+
+// workflowNotFound reports KAS's WorkflowNotFoundError from a search that covered every session (kiro-cli 2.37.0
+// acp-server.js): KAS sets searchIncomplete when a relayed session it could not reach may still hold the run.
+func workflowNotFound(err error) bool {
+	if errors.Is(err, errRunRemovedOnDisk) {
+		return true
+	}
+	e, ok := errors.AsType[*marotte.RPCError](err)
+	if !ok {
+		return false
+	}
+	var data struct {
+		ErrorType        string `json:"errorType"`
+		SearchIncomplete bool   `json:"searchIncomplete"`
+	}
+	return json.Unmarshal(e.Data, &data) == nil && data.ErrorType == "WorkflowNotFoundError" && !data.SearchIncomplete
+}
+
+// Only leaseAbsenceBudget of unbroken absence releases.
+func (rs *Runs) observeAbsentLease(ctx context.Context, l *runlease.Lease, now time.Time) {
+	if l.FirstAbsentAt.IsZero() {
+		rs.setFirstAbsentAt(ctx, l.WorkflowID, now)
+		return
+	}
+	if now.Sub(l.FirstAbsentAt) < leaseAbsenceBudget {
+		return
+	}
+
+	slog.Warn("run stayed absent past the lease budget; no terminal signal was ever seen",
+		"workflow_id", l.WorkflowID, "recipe", l.Recipe, "first_absent_at", l.FirstAbsentAt)
+	rs.forgetBounds(ctx, l.WorkflowID)
+}
+
+func (rs *Runs) setFirstAbsentAt(ctx context.Context, workflowID string, at time.Time) {
+	if err := rs.leaseStore().SetFirstAbsentAt(ctx, workflowID, at); err != nil {
+		slog.Warn("run lease absence clock not persisted",
+			"workflow_id", workflowID, "error", err)
+	}
+}
+
+// inspectRunState is what the pause predicates read off `_kiro/workflow/inspect`, detail included, so this
+// guard sees what pauseFrame's gate sees.
+type inspectRunState struct {
+	State struct {
+		PauseDetail  *pauseDetail `json:"pauseDetail"`
+		PausePending *struct {
+			Initiator string `json:"initiator"`
+		} `json:"pausePending"`
+		Status        marotte.RunStatus `json:"status"`
+		PauseReason   string            `json:"pauseReason"`
+		StopInitiator string            `json:"stopInitiator"`
+		StopReason    string            `json:"stopReason"`
+		WorkflowID    string            `json:"workflowId"`
+		// ParentSessionID is the run's launching session, how RunOwner attributes an unleased run.
+		ParentSessionID string `json:"parentSessionId"`
+	} `json:"state"`
+	WorkflowID string `json:"workflowId"`
+}
+
+// names reports whether the reply is about workflowID, as workflow.DecodeInspect decides it: every id it names is
+// workflowID, and it names one.
+func (r *inspectRunState) names(workflowID string) bool {
+	top, inner := r.WorkflowID, r.State.WorkflowID
+	return (top != "" || inner != "") && (top == "" || top == workflowID) && (inner == "" || inner == workflowID)
+}
+
+// heldForSignIn reports the sign-in gate's own landed pause, which KAS attributes to the user; a later user pause
+// replaces its reason.
+func (r *inspectRunState) heldForSignIn() bool {
+	st := &r.State
+	return st.Status == marotte.RunStatusPaused && st.PausePending == nil &&
+		st.StopInitiator == initiatorUser && isHoldReason(st.StopReason)
+}
+
+// userParked mirrors KAS's test for a user pause, pending or landed; neither the sweep nor a heal may touch one.
+func (r *inspectRunState) userParked() bool {
+	st := &r.State
+	return (st.PausePending != nil && st.PausePending.Initiator == initiatorUser) ||
+		(st.Status == marotte.RunStatusPaused && st.StopInitiator == initiatorUser)
+}
+
+// inspect reads one run's inspect reply, false when it cannot be read or decoded at all.
+func (rs *Runs) inspect(ctx context.Context, workflowID string) (inspectRunState, bool) {
+	res, _, err := rs.readInspect(ctx, workflowID)
+	return res, err == nil
+}
+
+var errInspectUndecoded = errors.New("a run's inspect reply could not be decoded")
+
+// readInspect is inspect with the reply and its failure: the RPC's, or errInspectUndecoded.
+func (rs *Runs) readInspect(ctx context.Context, workflowID string) (inspectRunState, inspectRead, error) {
+	r, err := rs.rawInspect(ctx, workflowID)
+	if err != nil {
+		slog.Warn("could not read a run's state",
+			"workflow_id", workflowID, "error", err)
+		return inspectRunState{}, inspectRead{}, err
+	}
+	var res inspectRunState
+	if !unmarshalKeepingReadable(r.raw, &res) {
+		return inspectRunState{}, inspectRead{}, errInspectUndecoded
+	}
+	return res, r, nil
+}
+
+// errRunRemovedOnDisk is an inspect of a finished run no directory holds: kiro-cli answers it from memory for a while
+// after its removal, and it reads as not found.
+var errRunRemovedOnDisk = errors.New("marotte removed this run")
+
+// inspectRead is one `_kiro/workflow/inspect` reply: its bytes and their one decode for the run asked about,
+// undecoded saying why in is not OK.
+type inspectRead struct {
+	undecoded error
+	raw       json.RawMessage
+	in        workflow.Inspect
+}
+
+// rawInspect issues `_kiro/workflow/inspect` and types its failure, so callers use errors.Is. Every
+// reply about the run seeds the step-session registry before any caller acts on it: after a restart it is
+// the only attribution a step's unmarked frames get, and a caller may send to a step from this read.
+// A reply that does not decode seeds nothing and is still answered.
+func (rs *Runs) rawInspect(ctx context.Context, workflowID string) (inspectRead, error) {
+	cctx, cancel := context.WithTimeout(ctx, sessionListTimeout)
+	defer cancel()
+	raw, err := rs.engine.rawCall(cctx, "workflow inspect call", methodKiroWorkflowInspect,
+		map[string]any{keyWorkflowID: workflowID})
+	if err != nil {
+		return inspectRead{}, workflow.Classify(err)
+	}
+	in, undecoded := workflow.DecodeInspect(workflowID, raw)
+	if in.OK && kirosession.FinishedStatus(in.State.Status) && rs.goneOnDisk(workflowID) {
+		return inspectRead{}, errRunRemovedOnDisk
+	}
+	if in.OK {
+		rs.translate.RecordInspect(context.WithoutCancel(ctx), in.State)
+		rs.seedRouterSteps(workflowID, in.State)
+		rs.signals.observe(workflowID, in.State)
+	}
+	return inspectRead{raw: raw, in: in, undecoded: undecoded}, nil
+}
+
+// seedRouterSteps teaches the router every step session an inspect names, so a step's frames after a restart reach
+// its run's owner before any node_start is read again.
+func (rs *Runs) seedRouterSteps(workflowID string, s *workflow.State) {
+	if rs.router == nil {
+		return
+	}
+	var ids []string
+	for _, st := range workflow.Steps(s) {
+		if st.SessionID != "" {
+			ids = append(ids, st.SessionID)
+		}
+	}
+	rs.router.seedSteps(workflowID, ids)
+}
+
+// observeInspected reads workflowID once and feeds its status to the run clock: an executing run is armed, a stopped
+// one disarmed. It decides a run mutation no frame settled.
+func (rs *Runs) observeInspected(ctx context.Context, workflowID string) error {
+	r, err := rs.rawInspect(ctx, workflowID)
+	if err != nil {
+		if workflowNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if r.undecoded != nil {
+		return r.undecoded
+	}
+	switch marotte.RunStatus(r.in.State.Status) {
+	case marotte.RunStatusRunning:
+		if !rs.bounded(workflowID) {
+			rs.armDeadline(ctx, workflowID)
+		}
+	case marotte.RunStatusPaused:
+		if rs.bounded(workflowID) {
+			rs.disarmDeadline(ctx, workflowID)
+		}
+	default:
+		if rs.bounded(workflowID) {
+			rs.disarmDeadline(ctx, workflowID)
+		}
+	}
+	return nil
+}

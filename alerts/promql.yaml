@@ -1,0 +1,339 @@
+# Recommended PromQL alert rules for marotte, for Prometheus, Mimir or vmalert.
+# marotte ships no log rules: every alert it recommends is in this file.
+# Scrape marotte's /metrics on port 9847 as job "marotte"; MarotteDown reads
+# that job name. The scraper must call marotte by its IP address or a name in
+# ALLOWED_HOSTS.
+# Each alert carries the scrape's job and instance labels, so several marottes
+# alert separately.
+# Thresholds, for: windows and severity labels are starting points.
+# docs/monitoring.md explains each rule.
+groups:
+  - name: marotte
+    rules:
+      # Two arms, because `up == 0` cannot match a target that no longer
+      # exists and `absent()` cannot see one that is failing.
+      - alert: MarotteDown
+        expr: up{job="marotte"} == 0 or absent(up{job="marotte"})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte is down or no longer scraped"
+          description: >
+            No successful scrape of marotte for 5m, so every other rule here is
+            blind. Check the container, the port, ALLOWED_HOSTS and that the
+            scrape job is named marotte.
+
+      # The engine is not ready while marotte downloads kiro-cli on a first
+      # start, and the image allows 5 minutes for that. A requested restart is
+      # back within seconds, so 10 minutes covers both.
+      - alert: MarotteEngineDown
+        expr: marotte_engine_up == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "marotte's agent engine has not been ready for 10 minutes"
+          description: >
+            No chat or workflow can run. If /healthz reports a kiro-cli
+            install problem, fix that first. Otherwise the engine keeps failing
+            to start. marotte's warning banner names the cause when kiro-cli's
+            output proves one, and shows a failed start's last output line.
+
+      # The first matcher drops the stops marotte asked for. A stop from
+      # outside has its own rule, MarotteEngineStoppedExternally.
+      - alert: MarotteEngineCrashed
+        expr: |
+          sum without (cause) (increase(marotte_engine_exits_total{
+            cause!~"restart_confirmed|restart_auto|shutdown|stopped",
+            cause!="external_stop"}[15m])) >= 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte's agent engine crashed and restarted"
+          description: >
+            The engine ended by itself, so every running reply stopped and was
+            marked interrupted. marotte restarts it. The engine exited log line
+            names the cause and the container's memory kills.
+
+      - alert: MarotteEngineCrashLoop
+        expr: |
+          sum without (cause) (increase(marotte_engine_exits_total{
+            cause!~"restart_confirmed|restart_auto|shutdown|stopped",
+            cause!="external_stop"}[15m])) >= 3
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "marotte's agent engine keeps crashing"
+          description: >
+            The engine ended by itself 3 or more times in 15 minutes, so chats
+            and workflows keep stopping. Check the engine exited log lines, the
+            engine memory limit in Settings and the container's memory.
+
+      - alert: MarotteEngineStoppedExternally
+        expr: increase(marotte_engine_exits_total{cause="external_stop"}[15m]) >= 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte's agent engine was stopped by another process"
+          description: >
+            A signal from outside marotte, such as a kill command, ended the
+            engine, so running replies stopped. marotte restarts it. Find what
+            sent the signal. A crash raises MarotteEngineCrashed instead.
+
+      # marotte samples the engine's memory every 60 seconds. The limit series
+      # is absent while the limit is unknown, so the ratio is too.
+      - alert: MarotteEngineMemoryHigh
+        expr: marotte_engine_resident_memory_bytes / marotte_engine_heap_limit_bytes > 0.8
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte's agent engine is close to its memory limit"
+          description: >
+            The engine's resident memory is above 80% of its JavaScript heap
+            limit. Past the limit the engine crashes and every running reply
+            stops. Raise Agent engine memory limit in Settings if the container
+            has memory to spare.
+
+      # The series is 1 only while an engine is ready with the setting on, so
+      # it never fires beside MarotteEngineDown.
+      - alert: MarotteEngineWithoutHighThroughput
+        expr: marotte_engine_high_throughput_off == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte's agent engine runs without the high throughput optimizations"
+          description: >
+            High throughput optimizations is on in Settings, but the running
+            engine started on kiro-cli's Node.js without them
+            ({{ $labels.reason }}). The banner in marotte names the cause, and
+            the monitoring page lists each reason.
+
+      # pipe_death is a prompt the engine's own exit ended, which the engine
+      # rules already cover. signin_outage is a prompt refused at once during
+      # a known Kiro sign-in outage, which MarotteSignInFailing covers.
+      # throttled is the backend rate-limiting the account after its own retry
+      # layers spent their attempts: nothing to repair, and a busy day crosses
+      # any threshold on its own, so it is noise rather than a signal.
+      - alert: MarottePromptFailures
+        expr: |
+          sum without (class) (increase(marotte_prompt_failures_total{class!~"pipe_death|signin_outage|throttled"}[15m])) >= 5
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte prompts keep failing"
+          description: >
+            5 or more prompts failed in 15 minutes, rate-limited ones left
+            out. Common causes are an expired Kiro sign-in, a model the
+            account cannot use and a refused request. The prompt failed log
+            lines carry each failure's class.
+
+      - alert: MarotteSignInStagedCopyLeft
+        expr: increase(marotte_signin_save_failures_total{reason="staged_copy_left"}[15m]) >= 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte refused to save a sign-in"
+          description: >
+            A file an earlier sign-in save left is still on disk, so every
+            sign-in change fails until it goes. marotte retries the cleanup.
+            The log line names the file, which you can delete inside the
+            container.
+
+      # The state reads failing only after 2 minutes of failed renewals, so a
+      # normal renewal blip never fires it.
+      - alert: MarotteSignInFailing
+        expr: marotte_signin_state{state="failing"} == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte cannot renew the Kiro sign-in"
+          description: >
+            Kiro's sign-in service has not answered marotte's renewals for 2
+            minutes or more, which is usually an outage on Kiro's side. Chats
+            and workflow steps fail until it answers again. marotte keeps
+            retrying and resumes the workflows it held by itself.
+
+      - alert: MarotteSignedOut
+        expr: marotte_signin_state{state="signed_out"} == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte's Kiro sign-in ended"
+          description: >
+            Kiro refused marotte's sign-in or its renewal, so every chat and
+            workflow step fails. Sign in again from the account menu in
+            marotte. When marotte signs in with KIRO_API_KEY, Kiro refused the
+            key: replace it in marotte's environment, then restart marotte.
+
+      # A Bot's rule opens a turn nobody watches; a tool request in it waits
+      # 3 minutes, then marotte answers it for the absent user.
+      - alert: MarotteBotTurnNeedsApproval
+        expr: increase(marotte_bot_unattended_answers_total{answer="refused"}[24h]) >= 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte refused a tool for a Bot turn nobody watched"
+          description: >
+            A Bot's rule started a turn, the agent asked to approve a tool
+            with nobody watching, and marotte refused it. Add a permission
+            rule for that tool, or turn on approval under Unattended Bot
+            turns in Settings.
+
+      # Not a fault: it records that a tool ran on a rule's authority alone.
+      - alert: MarotteBotTurnSelfApproved
+        expr: increase(marotte_bot_unattended_answers_total{answer="approved"}[24h]) >= 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte approved a tool for a Bot turn nobody watched"
+          description: >
+            A Bot's rule started a turn and marotte approved its tool
+            request with nobody watching, because approval under Unattended
+            Bot turns is on. A rule's prompt can carry text
+            other people wrote. Turn the setting off to refuse instead.
+
+      # marotte retries the write every minute and loses nothing meanwhile, so
+      # a passing fault does not page.
+      - alert: MarotteRuleEngineWriteFailing
+        expr: marotte_rule_engine_write_failing == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "marotte's Bot rules are stopped: it cannot save a Bot"
+          description: >
+            marotte could not write a Bot's record for 5 minutes, so every
+            Bot's rules evaluate and send nothing. Nothing is lost: they
+            resume on the first write that works. Check the config volume's
+            free space and permissions.
+
+      # marotte looks through the rules at least once a minute, whether or not
+      # one is due. The first arm is a loop that stands still, the second one
+      # that runs but cannot read a Bot. An engine that is down and a write
+      # that fails have rules of their own.
+      - alert: MarotteRulesStalled
+        expr: |
+          (time() > marotte_rule_engine_deadline_timestamp_seconds + 600
+            or time() > marotte_rule_engine_last_success_timestamp_seconds + 600)
+          and marotte_engine_up == 1
+          and marotte_rule_engine_write_failing == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "marotte may no longer wake a Bot"
+          description: >
+            marotte has not looked through its Bots' rules for several minutes,
+            or it cannot read a chat that is a Bot or may be one. The log
+            names such a chat. Without one in the log, restart marotte.
+
+      # A failed delivery is a prompt marotte gave up on: 10 tries failed,
+      # or the rule could not be evaluated, rendered or sent at all.
+      # marotte looks again every few minutes, so what lasts shorter is a
+      # passing fault of the site.
+      - alert: MarotteBotGitSiteUnreadable
+        expr: marotte_rule_looks_failing > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte cannot read a git site that a Bot waits for"
+          description: >
+            For 30 minutes there was always a Bot's rule whose git site marotte
+            could not read, so nothing there wakes the Bot. The rule's card in
+            the Bot says why. Often the account needs a new sign-in.
+
+      - alert: MarotteRuleDeliveryFailing
+        expr: |
+          sum by (job, instance) (
+            increase(marotte_rule_deliveries_total{outcome="failed"}[30m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte gave up on a Bot rule's prompt"
+          description: >
+            marotte gave up on a Bot rule's prompt: 10 tries failed, or the
+            rule could not be evaluated or rendered, or its text was refused.
+            The rule's card says why. Check that the agent engine is up.
+
+      # A failed removal leaves a finished run's step sessions in the agent
+      # engine's store, and every session the store holds slows each of the
+      # engine's session writes.
+      - alert: MarotteRunRetentionFailing
+        expr: increase(marotte_retention_removal_failures_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte could not remove a finished workflow run's files"
+          description: >
+            In the last hour marotte failed to remove a finished workflow run
+            or its step logs from the agent engine's store. They stay on disk,
+            and enough of them slow the whole app down. The run retention
+            warning log lines name the path and the error; check the volume's
+            free space and permissions.
+
+      # The scheduler re-arms at least once an hour, so a deadline two hours
+      # past means it stopped. The boot pass arms the deadline within seconds,
+      # so a 0 that lasts 10 minutes means it never armed.
+      - alert: MarotteRetentionStalled
+        expr: |
+          (time() > marotte_retention_deadline_timestamp_seconds + 7200
+            and marotte_retention_deadline_timestamp_seconds > 0)
+          or marotte_retention_deadline_timestamp_seconds == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte's retention passes have stopped"
+          description: >
+            marotte's retention scheduler, which removes old chats and finished
+            workflow runs, has not run when it was due. Old runs and their step
+            logs pile up in the agent engine's store until it runs again.
+            Restart marotte, and check its log for a retention pass that never
+            completed.
+
+      # The step-log prune follows the agent engine's own index-write times,
+      # read from the engine's log. Sessions created with no such line for 15
+      # minutes mean the prune cannot see the cost, most likely because a
+      # kiro-cli upgrade changed the line.
+      - alert: MarotteStepIndexSignalMissing
+        expr: marotte_retention_index_signal_missing == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte cannot see how slow the agent engine's session writes are"
+          description: >
+            The agent engine keeps creating sessions, but for 15 minutes its log
+            has shown none of the index-write lines marotte reads to decide when
+            to prune old workflow step logs. Until it sees them again, those logs
+            are pruned only by Days kept, and a busy store can slow the whole app
+            down. A kiro-cli upgrade that changed its log line is the likely
+            cause; check marotte's known upstream issues for that version.
+
+      # A failed backup is tried again every hour, so three hours are three
+      # failures and not a disk that was full for a moment.
+      - alert: MarotteChatBackupFailing
+        expr: marotte_chat_backup_failing == 1
+        for: 3h
+        labels:
+          severity: warning
+        annotations:
+          summary: "marotte could not make last night's backup of the chats"
+          description: >
+            marotte tries again every hour, and its log says why. Most often the
+            disk of /config has no room for two more copies of the database.

@@ -1,0 +1,537 @@
+== start ==
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+# HELP marotte_engine_exits_total Agent engine exits, by the cause the exit line names.
+# TYPE marotte_engine_exits_total counter
+marotte_engine_exits_total{cause="crash"} 0
+marotte_engine_exits_total{cause="external_stop"} 0
+marotte_engine_exits_total{cause="lane_overflow"} 0
+marotte_engine_exits_total{cause="parse_breaker"} 0
+marotte_engine_exits_total{cause="restart_auto"} 0
+marotte_engine_exits_total{cause="restart_confirmed"} 0
+marotte_engine_exits_total{cause="shutdown"} 0
+marotte_engine_exits_total{cause="stdin_stalled"} 0
+marotte_engine_exits_total{cause="stopped"} 0
+# HELP marotte_prompt_failures_total Failed prompts, failed empty-turn retries included, by failure class; pipe_death is a prompt the engine's own exit ended, signin_outage one refused at once during a known Kiro sign-in outage.
+# TYPE marotte_prompt_failures_total counter
+marotte_prompt_failures_total{class="auth"} 0
+marotte_prompt_failures_total{class="busy"} 0
+marotte_prompt_failures_total{class="fatal"} 0
+marotte_prompt_failures_total{class="hook_blocked"} 0
+marotte_prompt_failures_total{class="pipe_death"} 0
+marotte_prompt_failures_total{class="rejected"} 0
+marotte_prompt_failures_total{class="signin_outage"} 0
+marotte_prompt_failures_total{class="throttled"} 0
+marotte_prompt_failures_total{class="transient"} 0
+# HELP marotte_bot_unattended_answers_total Permission asks of automatic Bot turns answered with nobody watching, by answer.
+# TYPE marotte_bot_unattended_answers_total counter
+marotte_bot_unattended_answers_total{answer="approved"} 0
+marotte_bot_unattended_answers_total{answer="refused"} 0
+# HELP marotte_rule_evaluations_total Evaluations of a Bot's rules, by trigger kind and outcome.
+# TYPE marotte_rule_evaluations_total counter
+marotte_rule_evaluations_total{outcome="fired",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="every"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="every"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="manual"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="manual"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="run_concluded"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="run_concluded"} 0
+# HELP marotte_rule_deliveries_total Delivery tries of a Bot's rule prompts, by outcome.
+# TYPE marotte_rule_deliveries_total counter
+marotte_rule_deliveries_total{outcome="delivered"} 0
+marotte_rule_deliveries_total{outcome="dropped"} 0
+marotte_rule_deliveries_total{outcome="failed"} 0
+marotte_rule_deliveries_total{outcome="retry"} 0
+# HELP marotte_retention_removed_total Finished workflow runs and step sessions removed from the agent engine's store, by kind and reason.
+# TYPE marotte_retention_removed_total counter
+marotte_retention_removed_total{kind="run",reason="age"} 0
+marotte_retention_removed_total{kind="run",reason="cost"} 0
+marotte_retention_removed_total{kind="run",reason="delete"} 0
+marotte_retention_removed_total{kind="step_session",reason="age"} 0
+marotte_retention_removed_total{kind="step_session",reason="cost"} 0
+marotte_retention_removed_total{kind="step_session",reason="delete"} 0
+# HELP marotte_retention_removal_failures_total Run, step-session and leftover removals that failed, so their files stay on disk.
+# TYPE marotte_retention_removal_failures_total counter
+marotte_retention_removal_failures_total 0
+# HELP marotte_retention_index_signal_parse_failures_total Index-write lines in the agent engine's log that marotte could not read.
+# TYPE marotte_retention_index_signal_parse_failures_total counter
+marotte_retention_index_signal_parse_failures_total 0
+# HELP marotte_unowned_session_frames_total Session frames from the agent engine that no chat, workflow step or sub-agent owned, so marotte dropped or refused them.
+# TYPE marotte_unowned_session_frames_total counter
+marotte_unowned_session_frames_total 0
+# HELP marotte_build_info Build information, always 1.
+# TYPE marotte_build_info gauge
+marotte_build_info{version="dev"} 1
+# HELP marotte_signin_state 1 for the Kiro sign-in's current state and 0 for the others: ok, failing (renewals have failed for 2 minutes and the identity provider is unreachable), signed_out (the sign-in ended), none (no account).
+# TYPE marotte_signin_state gauge
+marotte_signin_state{state="failing"} 0
+marotte_signin_state{state="none"} 0
+marotte_signin_state{state="ok"} 0
+marotte_signin_state{state="signed_out"} 0
+# HELP marotte_engine_high_throughput_off 1 for why the ready agent engine runs without the high throughput optimizations its setting asks for, 0 for the other reasons; all 0 while it runs with them, while the setting is off and while no engine is ready.
+# TYPE marotte_engine_high_throughput_off gauge
+marotte_engine_high_throughput_off{reason="cli_unreadable"} 0
+marotte_engine_high_throughput_off{reason="launcher_unknown"} 0
+marotte_engine_high_throughput_off{reason="node_path_set"} 0
+marotte_engine_high_throughput_off{reason="node_unverified"} 0
+marotte_engine_high_throughput_off{reason="node_version"} 0
+marotte_engine_high_throughput_off{reason="server_path_set"} 0
+# HELP marotte_engine_up 1 while the agent engine is ready to take prompts, else 0.
+# TYPE marotte_engine_up gauge
+marotte_engine_up 0
+# HELP marotte_rule_queue_events Events waiting in the queues of every Bot's rules.
+# TYPE marotte_rule_queue_events gauge
+marotte_rule_queue_events 0
+# HELP marotte_rule_engine_write_failing 1 while the rule engine cannot write a Bot's record and has stopped, else 0.
+# TYPE marotte_rule_engine_write_failing gauge
+marotte_rule_engine_write_failing 0
+# HELP marotte_rule_looks_failing Triggers of the Bots' rules whose git site could not be read at the last two looks or more.
+# TYPE marotte_rule_looks_failing gauge
+marotte_rule_looks_failing 0
+# HELP marotte_rule_engine_deadline_timestamp_seconds When the next look through the Bots' rules must have ended, in Unix seconds; 0 before the first.
+# TYPE marotte_rule_engine_deadline_timestamp_seconds gauge
+marotte_rule_engine_deadline_timestamp_seconds 0
+# HELP marotte_rule_engine_last_success_timestamp_seconds When the last look through the Bots' rules that got through every Bot ended, in Unix seconds; 0 before one.
+# TYPE marotte_rule_engine_last_success_timestamp_seconds gauge
+marotte_rule_engine_last_success_timestamp_seconds 0
+# HELP marotte_retention_deadline_timestamp_seconds When the retention scheduler's next pass is due, in Unix seconds; 0 before its first schedule.
+# TYPE marotte_retention_deadline_timestamp_seconds gauge
+marotte_retention_deadline_timestamp_seconds 0
+# HELP marotte_retention_last_success_timestamp_seconds When the last retention pass whose run retention completed without error ended, in Unix seconds; 0 before one.
+# TYPE marotte_retention_last_success_timestamp_seconds gauge
+marotte_retention_last_success_timestamp_seconds 0
+# HELP marotte_engine_index_write_seconds The highest median time the agent engine took to rewrite a session index, over the last usable 15 minutes of any workspace's index writes; 0 before one.
+# TYPE marotte_engine_index_write_seconds gauge
+marotte_engine_index_write_seconds 0
+# HELP marotte_retention_last_prune_timestamp_seconds When the step-log prune last removed step sessions, in Unix seconds; 0 since marotte started until it does.
+# TYPE marotte_retention_last_prune_timestamp_seconds gauge
+marotte_retention_last_prune_timestamp_seconds 0
+# HELP marotte_retention_last_prune_step_sessions How many step sessions the step-log prune's last removing batch took; 0 since marotte started until one.
+# TYPE marotte_retention_last_prune_step_sessions gauge
+marotte_retention_last_prune_step_sessions 0
+# HELP marotte_retention_index_signal_missing 1 while the agent engine creates sessions and its log shows no index write for 15 minutes, so the step-log prune cannot see the engine's cost, else 0.
+# TYPE marotte_retention_index_signal_missing gauge
+marotte_retention_index_signal_missing 0
+# HELP marotte_chat_backup_failing 1 while the last nightly backup of the chats failed or is missing, else 0.
+# TYPE marotte_chat_backup_failing gauge
+marotte_chat_backup_failing 0
+== recorded ==
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+# HELP marotte_engine_exits_total Agent engine exits, by the cause the exit line names.
+# TYPE marotte_engine_exits_total counter
+marotte_engine_exits_total{cause="crash"} 1
+marotte_engine_exits_total{cause="external_stop"} 0
+marotte_engine_exits_total{cause="lane_overflow"} 0
+marotte_engine_exits_total{cause="parse_breaker"} 0
+marotte_engine_exits_total{cause="restart_auto"} 0
+marotte_engine_exits_total{cause="restart_confirmed"} 0
+marotte_engine_exits_total{cause="shutdown"} 0
+marotte_engine_exits_total{cause="stdin_stalled"} 0
+marotte_engine_exits_total{cause="stopped"} 0
+# HELP marotte_prompt_failures_total Failed prompts, failed empty-turn retries included, by failure class; pipe_death is a prompt the engine's own exit ended, signin_outage one refused at once during a known Kiro sign-in outage.
+# TYPE marotte_prompt_failures_total counter
+marotte_prompt_failures_total{class="auth"} 1
+marotte_prompt_failures_total{class="busy"} 0
+marotte_prompt_failures_total{class="fatal"} 0
+marotte_prompt_failures_total{class="hook_blocked"} 0
+marotte_prompt_failures_total{class="pipe_death"} 0
+marotte_prompt_failures_total{class="rejected"} 0
+marotte_prompt_failures_total{class="signin_outage"} 0
+marotte_prompt_failures_total{class="throttled"} 0
+marotte_prompt_failures_total{class="transient"} 0
+# HELP marotte_signin_save_failures_total Sign-in changes the sign-in file could not take, by backend and reason.
+# TYPE marotte_signin_save_failures_total counter
+marotte_signin_save_failures_total{backend="golden-backend",reason="staged_copy_left"} 0
+marotte_signin_save_failures_total{backend="golden-backend",reason="write_failed"} 1
+# HELP marotte_bot_unattended_answers_total Permission asks of automatic Bot turns answered with nobody watching, by answer.
+# TYPE marotte_bot_unattended_answers_total counter
+marotte_bot_unattended_answers_total{answer="approved"} 0
+marotte_bot_unattended_answers_total{answer="refused"} 0
+# HELP marotte_rule_evaluations_total Evaluations of a Bot's rules, by trigger kind and outcome.
+# TYPE marotte_rule_evaluations_total counter
+marotte_rule_evaluations_total{outcome="fired",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="every"} 1
+marotte_rule_evaluations_total{outcome="skipped",trigger="every"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="manual"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="manual"} 1
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="run_concluded"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="run_concluded"} 0
+# HELP marotte_rule_deliveries_total Delivery tries of a Bot's rule prompts, by outcome.
+# TYPE marotte_rule_deliveries_total counter
+marotte_rule_deliveries_total{outcome="delivered"} 0
+marotte_rule_deliveries_total{outcome="dropped"} 0
+marotte_rule_deliveries_total{outcome="failed"} 0
+marotte_rule_deliveries_total{outcome="retry"} 1
+# HELP marotte_retention_removed_total Finished workflow runs and step sessions removed from the agent engine's store, by kind and reason.
+# TYPE marotte_retention_removed_total counter
+marotte_retention_removed_total{kind="run",reason="age"} 2
+marotte_retention_removed_total{kind="run",reason="cost"} 0
+marotte_retention_removed_total{kind="run",reason="delete"} 0
+marotte_retention_removed_total{kind="step_session",reason="age"} 0
+marotte_retention_removed_total{kind="step_session",reason="cost"} 0
+marotte_retention_removed_total{kind="step_session",reason="delete"} 5
+# HELP marotte_retention_removal_failures_total Run, step-session and leftover removals that failed, so their files stay on disk.
+# TYPE marotte_retention_removal_failures_total counter
+marotte_retention_removal_failures_total 1
+# HELP marotte_retention_index_signal_parse_failures_total Index-write lines in the agent engine's log that marotte could not read.
+# TYPE marotte_retention_index_signal_parse_failures_total counter
+marotte_retention_index_signal_parse_failures_total 0
+# HELP marotte_unowned_session_frames_total Session frames from the agent engine that no chat, workflow step or sub-agent owned, so marotte dropped or refused them.
+# TYPE marotte_unowned_session_frames_total counter
+marotte_unowned_session_frames_total 0
+# HELP marotte_build_info Build information, always 1.
+# TYPE marotte_build_info gauge
+marotte_build_info{version="dev"} 1
+# HELP marotte_signin_state 1 for the Kiro sign-in's current state and 0 for the others: ok, failing (renewals have failed for 2 minutes and the identity provider is unreachable), signed_out (the sign-in ended), none (no account).
+# TYPE marotte_signin_state gauge
+marotte_signin_state{state="failing"} 0
+marotte_signin_state{state="none"} 0
+marotte_signin_state{state="ok"} 0
+marotte_signin_state{state="signed_out"} 0
+# HELP marotte_engine_resident_memory_bytes Resident memory of the running agent engine's node process at its last sample.
+# TYPE marotte_engine_resident_memory_bytes gauge
+marotte_engine_resident_memory_bytes 3145728
+# HELP marotte_engine_high_throughput_off 1 for why the ready agent engine runs without the high throughput optimizations its setting asks for, 0 for the other reasons; all 0 while it runs with them, while the setting is off and while no engine is ready.
+# TYPE marotte_engine_high_throughput_off gauge
+marotte_engine_high_throughput_off{reason="cli_unreadable"} 0
+marotte_engine_high_throughput_off{reason="launcher_unknown"} 0
+marotte_engine_high_throughput_off{reason="node_path_set"} 0
+marotte_engine_high_throughput_off{reason="node_unverified"} 0
+marotte_engine_high_throughput_off{reason="node_version"} 0
+marotte_engine_high_throughput_off{reason="server_path_set"} 0
+# HELP marotte_engine_heap_limit_bytes JavaScript heap limit of the running agent engine; absent while the limit is unknown.
+# TYPE marotte_engine_heap_limit_bytes gauge
+marotte_engine_heap_limit_bytes 8388608
+# HELP marotte_engine_up 1 while the agent engine is ready to take prompts, else 0.
+# TYPE marotte_engine_up gauge
+marotte_engine_up 1
+# HELP marotte_rule_queue_events Events waiting in the queues of every Bot's rules.
+# TYPE marotte_rule_queue_events gauge
+marotte_rule_queue_events 3
+# HELP marotte_rule_engine_write_failing 1 while the rule engine cannot write a Bot's record and has stopped, else 0.
+# TYPE marotte_rule_engine_write_failing gauge
+marotte_rule_engine_write_failing 1
+# HELP marotte_rule_looks_failing Triggers of the Bots' rules whose git site could not be read at the last two looks or more.
+# TYPE marotte_rule_looks_failing gauge
+marotte_rule_looks_failing 0
+# HELP marotte_rule_engine_deadline_timestamp_seconds When the next look through the Bots' rules must have ended, in Unix seconds; 0 before the first.
+# TYPE marotte_rule_engine_deadline_timestamp_seconds gauge
+marotte_rule_engine_deadline_timestamp_seconds 1794189600
+# HELP marotte_rule_engine_last_success_timestamp_seconds When the last look through the Bots' rules that got through every Bot ended, in Unix seconds; 0 before one.
+# TYPE marotte_rule_engine_last_success_timestamp_seconds gauge
+marotte_rule_engine_last_success_timestamp_seconds 1794189600
+# HELP marotte_retention_deadline_timestamp_seconds When the retention scheduler's next pass is due, in Unix seconds; 0 before its first schedule.
+# TYPE marotte_retention_deadline_timestamp_seconds gauge
+marotte_retention_deadline_timestamp_seconds 1794189600
+# HELP marotte_retention_last_success_timestamp_seconds When the last retention pass whose run retention completed without error ended, in Unix seconds; 0 before one.
+# TYPE marotte_retention_last_success_timestamp_seconds gauge
+marotte_retention_last_success_timestamp_seconds 1794186000
+# HELP marotte_engine_index_write_seconds The highest median time the agent engine took to rewrite a session index, over the last usable 15 minutes of any workspace's index writes; 0 before one.
+# TYPE marotte_engine_index_write_seconds gauge
+marotte_engine_index_write_seconds 0
+# HELP marotte_retention_last_prune_timestamp_seconds When the step-log prune last removed step sessions, in Unix seconds; 0 since marotte started until it does.
+# TYPE marotte_retention_last_prune_timestamp_seconds gauge
+marotte_retention_last_prune_timestamp_seconds 0
+# HELP marotte_retention_last_prune_step_sessions How many step sessions the step-log prune's last removing batch took; 0 since marotte started until one.
+# TYPE marotte_retention_last_prune_step_sessions gauge
+marotte_retention_last_prune_step_sessions 0
+# HELP marotte_retention_index_signal_missing 1 while the agent engine creates sessions and its log shows no index write for 15 minutes, so the step-log prune cannot see the engine's cost, else 0.
+# TYPE marotte_retention_index_signal_missing gauge
+marotte_retention_index_signal_missing 0
+# HELP marotte_chat_backup_failing 1 while the last nightly backup of the chats failed or is missing, else 0.
+# TYPE marotte_chat_backup_failing gauge
+marotte_chat_backup_failing 0
+== limit unknown ==
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+# HELP marotte_engine_exits_total Agent engine exits, by the cause the exit line names.
+# TYPE marotte_engine_exits_total counter
+marotte_engine_exits_total{cause="crash"} 1
+marotte_engine_exits_total{cause="external_stop"} 0
+marotte_engine_exits_total{cause="lane_overflow"} 0
+marotte_engine_exits_total{cause="parse_breaker"} 0
+marotte_engine_exits_total{cause="restart_auto"} 0
+marotte_engine_exits_total{cause="restart_confirmed"} 0
+marotte_engine_exits_total{cause="shutdown"} 0
+marotte_engine_exits_total{cause="stdin_stalled"} 0
+marotte_engine_exits_total{cause="stopped"} 0
+# HELP marotte_prompt_failures_total Failed prompts, failed empty-turn retries included, by failure class; pipe_death is a prompt the engine's own exit ended, signin_outage one refused at once during a known Kiro sign-in outage.
+# TYPE marotte_prompt_failures_total counter
+marotte_prompt_failures_total{class="auth"} 1
+marotte_prompt_failures_total{class="busy"} 0
+marotte_prompt_failures_total{class="fatal"} 0
+marotte_prompt_failures_total{class="hook_blocked"} 0
+marotte_prompt_failures_total{class="pipe_death"} 0
+marotte_prompt_failures_total{class="rejected"} 0
+marotte_prompt_failures_total{class="signin_outage"} 0
+marotte_prompt_failures_total{class="throttled"} 0
+marotte_prompt_failures_total{class="transient"} 0
+# HELP marotte_signin_save_failures_total Sign-in changes the sign-in file could not take, by backend and reason.
+# TYPE marotte_signin_save_failures_total counter
+marotte_signin_save_failures_total{backend="golden-backend",reason="staged_copy_left"} 0
+marotte_signin_save_failures_total{backend="golden-backend",reason="write_failed"} 1
+# HELP marotte_bot_unattended_answers_total Permission asks of automatic Bot turns answered with nobody watching, by answer.
+# TYPE marotte_bot_unattended_answers_total counter
+marotte_bot_unattended_answers_total{answer="approved"} 0
+marotte_bot_unattended_answers_total{answer="refused"} 0
+# HELP marotte_rule_evaluations_total Evaluations of a Bot's rules, by trigger kind and outcome.
+# TYPE marotte_rule_evaluations_total counter
+marotte_rule_evaluations_total{outcome="fired",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="every"} 1
+marotte_rule_evaluations_total{outcome="skipped",trigger="every"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="manual"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="manual"} 1
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="run_concluded"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="run_concluded"} 0
+# HELP marotte_rule_deliveries_total Delivery tries of a Bot's rule prompts, by outcome.
+# TYPE marotte_rule_deliveries_total counter
+marotte_rule_deliveries_total{outcome="delivered"} 0
+marotte_rule_deliveries_total{outcome="dropped"} 0
+marotte_rule_deliveries_total{outcome="failed"} 0
+marotte_rule_deliveries_total{outcome="retry"} 1
+# HELP marotte_retention_removed_total Finished workflow runs and step sessions removed from the agent engine's store, by kind and reason.
+# TYPE marotte_retention_removed_total counter
+marotte_retention_removed_total{kind="run",reason="age"} 2
+marotte_retention_removed_total{kind="run",reason="cost"} 0
+marotte_retention_removed_total{kind="run",reason="delete"} 0
+marotte_retention_removed_total{kind="step_session",reason="age"} 0
+marotte_retention_removed_total{kind="step_session",reason="cost"} 0
+marotte_retention_removed_total{kind="step_session",reason="delete"} 5
+# HELP marotte_retention_removal_failures_total Run, step-session and leftover removals that failed, so their files stay on disk.
+# TYPE marotte_retention_removal_failures_total counter
+marotte_retention_removal_failures_total 1
+# HELP marotte_retention_index_signal_parse_failures_total Index-write lines in the agent engine's log that marotte could not read.
+# TYPE marotte_retention_index_signal_parse_failures_total counter
+marotte_retention_index_signal_parse_failures_total 0
+# HELP marotte_unowned_session_frames_total Session frames from the agent engine that no chat, workflow step or sub-agent owned, so marotte dropped or refused them.
+# TYPE marotte_unowned_session_frames_total counter
+marotte_unowned_session_frames_total 0
+# HELP marotte_build_info Build information, always 1.
+# TYPE marotte_build_info gauge
+marotte_build_info{version="dev"} 1
+# HELP marotte_signin_state 1 for the Kiro sign-in's current state and 0 for the others: ok, failing (renewals have failed for 2 minutes and the identity provider is unreachable), signed_out (the sign-in ended), none (no account).
+# TYPE marotte_signin_state gauge
+marotte_signin_state{state="failing"} 0
+marotte_signin_state{state="none"} 0
+marotte_signin_state{state="ok"} 0
+marotte_signin_state{state="signed_out"} 0
+# HELP marotte_engine_resident_memory_bytes Resident memory of the running agent engine's node process at its last sample.
+# TYPE marotte_engine_resident_memory_bytes gauge
+marotte_engine_resident_memory_bytes 4194304
+# HELP marotte_engine_high_throughput_off 1 for why the ready agent engine runs without the high throughput optimizations its setting asks for, 0 for the other reasons; all 0 while it runs with them, while the setting is off and while no engine is ready.
+# TYPE marotte_engine_high_throughput_off gauge
+marotte_engine_high_throughput_off{reason="cli_unreadable"} 0
+marotte_engine_high_throughput_off{reason="launcher_unknown"} 0
+marotte_engine_high_throughput_off{reason="node_path_set"} 0
+marotte_engine_high_throughput_off{reason="node_unverified"} 0
+marotte_engine_high_throughput_off{reason="node_version"} 0
+marotte_engine_high_throughput_off{reason="server_path_set"} 0
+# HELP marotte_engine_up 1 while the agent engine is ready to take prompts, else 0.
+# TYPE marotte_engine_up gauge
+marotte_engine_up 1
+# HELP marotte_rule_queue_events Events waiting in the queues of every Bot's rules.
+# TYPE marotte_rule_queue_events gauge
+marotte_rule_queue_events 3
+# HELP marotte_rule_engine_write_failing 1 while the rule engine cannot write a Bot's record and has stopped, else 0.
+# TYPE marotte_rule_engine_write_failing gauge
+marotte_rule_engine_write_failing 1
+# HELP marotte_rule_looks_failing Triggers of the Bots' rules whose git site could not be read at the last two looks or more.
+# TYPE marotte_rule_looks_failing gauge
+marotte_rule_looks_failing 0
+# HELP marotte_rule_engine_deadline_timestamp_seconds When the next look through the Bots' rules must have ended, in Unix seconds; 0 before the first.
+# TYPE marotte_rule_engine_deadline_timestamp_seconds gauge
+marotte_rule_engine_deadline_timestamp_seconds 1794189600
+# HELP marotte_rule_engine_last_success_timestamp_seconds When the last look through the Bots' rules that got through every Bot ended, in Unix seconds; 0 before one.
+# TYPE marotte_rule_engine_last_success_timestamp_seconds gauge
+marotte_rule_engine_last_success_timestamp_seconds 1794189600
+# HELP marotte_retention_deadline_timestamp_seconds When the retention scheduler's next pass is due, in Unix seconds; 0 before its first schedule.
+# TYPE marotte_retention_deadline_timestamp_seconds gauge
+marotte_retention_deadline_timestamp_seconds 1794189600
+# HELP marotte_retention_last_success_timestamp_seconds When the last retention pass whose run retention completed without error ended, in Unix seconds; 0 before one.
+# TYPE marotte_retention_last_success_timestamp_seconds gauge
+marotte_retention_last_success_timestamp_seconds 1794186000
+# HELP marotte_engine_index_write_seconds The highest median time the agent engine took to rewrite a session index, over the last usable 15 minutes of any workspace's index writes; 0 before one.
+# TYPE marotte_engine_index_write_seconds gauge
+marotte_engine_index_write_seconds 0
+# HELP marotte_retention_last_prune_timestamp_seconds When the step-log prune last removed step sessions, in Unix seconds; 0 since marotte started until it does.
+# TYPE marotte_retention_last_prune_timestamp_seconds gauge
+marotte_retention_last_prune_timestamp_seconds 0
+# HELP marotte_retention_last_prune_step_sessions How many step sessions the step-log prune's last removing batch took; 0 since marotte started until one.
+# TYPE marotte_retention_last_prune_step_sessions gauge
+marotte_retention_last_prune_step_sessions 0
+# HELP marotte_retention_index_signal_missing 1 while the agent engine creates sessions and its log shows no index write for 15 minutes, so the step-log prune cannot see the engine's cost, else 0.
+# TYPE marotte_retention_index_signal_missing gauge
+marotte_retention_index_signal_missing 0
+# HELP marotte_chat_backup_failing 1 while the last nightly backup of the chats failed or is missing, else 0.
+# TYPE marotte_chat_backup_failing gauge
+marotte_chat_backup_failing 0
+== gone ==
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+# HELP marotte_engine_exits_total Agent engine exits, by the cause the exit line names.
+# TYPE marotte_engine_exits_total counter
+marotte_engine_exits_total{cause="crash"} 1
+marotte_engine_exits_total{cause="external_stop"} 0
+marotte_engine_exits_total{cause="lane_overflow"} 0
+marotte_engine_exits_total{cause="parse_breaker"} 0
+marotte_engine_exits_total{cause="restart_auto"} 0
+marotte_engine_exits_total{cause="restart_confirmed"} 0
+marotte_engine_exits_total{cause="shutdown"} 0
+marotte_engine_exits_total{cause="stdin_stalled"} 0
+marotte_engine_exits_total{cause="stopped"} 0
+# HELP marotte_prompt_failures_total Failed prompts, failed empty-turn retries included, by failure class; pipe_death is a prompt the engine's own exit ended, signin_outage one refused at once during a known Kiro sign-in outage.
+# TYPE marotte_prompt_failures_total counter
+marotte_prompt_failures_total{class="auth"} 1
+marotte_prompt_failures_total{class="busy"} 0
+marotte_prompt_failures_total{class="fatal"} 0
+marotte_prompt_failures_total{class="hook_blocked"} 0
+marotte_prompt_failures_total{class="pipe_death"} 0
+marotte_prompt_failures_total{class="rejected"} 0
+marotte_prompt_failures_total{class="signin_outage"} 0
+marotte_prompt_failures_total{class="throttled"} 0
+marotte_prompt_failures_total{class="transient"} 0
+# HELP marotte_signin_save_failures_total Sign-in changes the sign-in file could not take, by backend and reason.
+# TYPE marotte_signin_save_failures_total counter
+marotte_signin_save_failures_total{backend="golden-backend",reason="staged_copy_left"} 0
+marotte_signin_save_failures_total{backend="golden-backend",reason="write_failed"} 1
+# HELP marotte_bot_unattended_answers_total Permission asks of automatic Bot turns answered with nobody watching, by answer.
+# TYPE marotte_bot_unattended_answers_total counter
+marotte_bot_unattended_answers_total{answer="approved"} 0
+marotte_bot_unattended_answers_total{answer="refused"} 0
+# HELP marotte_rule_evaluations_total Evaluations of a Bot's rules, by trigger kind and outcome.
+# TYPE marotte_rule_evaluations_total counter
+marotte_rule_evaluations_total{outcome="fired",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="at"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="every"} 1
+marotte_rule_evaluations_total{outcome="skipped",trigger="every"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="forge_reconnect"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="issue_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="manual"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="manual"} 1
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_labeled"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="pr_opened"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="release_published"} 0
+marotte_rule_evaluations_total{outcome="fired",trigger="run_concluded"} 0
+marotte_rule_evaluations_total{outcome="skipped",trigger="run_concluded"} 0
+# HELP marotte_rule_deliveries_total Delivery tries of a Bot's rule prompts, by outcome.
+# TYPE marotte_rule_deliveries_total counter
+marotte_rule_deliveries_total{outcome="delivered"} 0
+marotte_rule_deliveries_total{outcome="dropped"} 0
+marotte_rule_deliveries_total{outcome="failed"} 0
+marotte_rule_deliveries_total{outcome="retry"} 1
+# HELP marotte_retention_removed_total Finished workflow runs and step sessions removed from the agent engine's store, by kind and reason.
+# TYPE marotte_retention_removed_total counter
+marotte_retention_removed_total{kind="run",reason="age"} 2
+marotte_retention_removed_total{kind="run",reason="cost"} 0
+marotte_retention_removed_total{kind="run",reason="delete"} 0
+marotte_retention_removed_total{kind="step_session",reason="age"} 0
+marotte_retention_removed_total{kind="step_session",reason="cost"} 0
+marotte_retention_removed_total{kind="step_session",reason="delete"} 5
+# HELP marotte_retention_removal_failures_total Run, step-session and leftover removals that failed, so their files stay on disk.
+# TYPE marotte_retention_removal_failures_total counter
+marotte_retention_removal_failures_total 1
+# HELP marotte_retention_index_signal_parse_failures_total Index-write lines in the agent engine's log that marotte could not read.
+# TYPE marotte_retention_index_signal_parse_failures_total counter
+marotte_retention_index_signal_parse_failures_total 0
+# HELP marotte_unowned_session_frames_total Session frames from the agent engine that no chat, workflow step or sub-agent owned, so marotte dropped or refused them.
+# TYPE marotte_unowned_session_frames_total counter
+marotte_unowned_session_frames_total 0
+# HELP marotte_build_info Build information, always 1.
+# TYPE marotte_build_info gauge
+marotte_build_info{version="dev"} 1
+# HELP marotte_signin_state 1 for the Kiro sign-in's current state and 0 for the others: ok, failing (renewals have failed for 2 minutes and the identity provider is unreachable), signed_out (the sign-in ended), none (no account).
+# TYPE marotte_signin_state gauge
+marotte_signin_state{state="failing"} 0
+marotte_signin_state{state="none"} 0
+marotte_signin_state{state="ok"} 0
+marotte_signin_state{state="signed_out"} 0
+# HELP marotte_engine_high_throughput_off 1 for why the ready agent engine runs without the high throughput optimizations its setting asks for, 0 for the other reasons; all 0 while it runs with them, while the setting is off and while no engine is ready.
+# TYPE marotte_engine_high_throughput_off gauge
+marotte_engine_high_throughput_off{reason="cli_unreadable"} 0
+marotte_engine_high_throughput_off{reason="launcher_unknown"} 0
+marotte_engine_high_throughput_off{reason="node_path_set"} 0
+marotte_engine_high_throughput_off{reason="node_unverified"} 0
+marotte_engine_high_throughput_off{reason="node_version"} 0
+marotte_engine_high_throughput_off{reason="server_path_set"} 0
+# HELP marotte_engine_up 1 while the agent engine is ready to take prompts, else 0.
+# TYPE marotte_engine_up gauge
+marotte_engine_up 0
+# HELP marotte_rule_queue_events Events waiting in the queues of every Bot's rules.
+# TYPE marotte_rule_queue_events gauge
+marotte_rule_queue_events 0
+# HELP marotte_rule_engine_write_failing 1 while the rule engine cannot write a Bot's record and has stopped, else 0.
+# TYPE marotte_rule_engine_write_failing gauge
+marotte_rule_engine_write_failing 0
+# HELP marotte_rule_looks_failing Triggers of the Bots' rules whose git site could not be read at the last two looks or more.
+# TYPE marotte_rule_looks_failing gauge
+marotte_rule_looks_failing 0
+# HELP marotte_rule_engine_deadline_timestamp_seconds When the next look through the Bots' rules must have ended, in Unix seconds; 0 before the first.
+# TYPE marotte_rule_engine_deadline_timestamp_seconds gauge
+marotte_rule_engine_deadline_timestamp_seconds 0
+# HELP marotte_rule_engine_last_success_timestamp_seconds When the last look through the Bots' rules that got through every Bot ended, in Unix seconds; 0 before one.
+# TYPE marotte_rule_engine_last_success_timestamp_seconds gauge
+marotte_rule_engine_last_success_timestamp_seconds 0
+# HELP marotte_retention_deadline_timestamp_seconds When the retention scheduler's next pass is due, in Unix seconds; 0 before its first schedule.
+# TYPE marotte_retention_deadline_timestamp_seconds gauge
+marotte_retention_deadline_timestamp_seconds 1794189600
+# HELP marotte_retention_last_success_timestamp_seconds When the last retention pass whose run retention completed without error ended, in Unix seconds; 0 before one.
+# TYPE marotte_retention_last_success_timestamp_seconds gauge
+marotte_retention_last_success_timestamp_seconds 1794186000
+# HELP marotte_engine_index_write_seconds The highest median time the agent engine took to rewrite a session index, over the last usable 15 minutes of any workspace's index writes; 0 before one.
+# TYPE marotte_engine_index_write_seconds gauge
+marotte_engine_index_write_seconds 0
+# HELP marotte_retention_last_prune_timestamp_seconds When the step-log prune last removed step sessions, in Unix seconds; 0 since marotte started until it does.
+# TYPE marotte_retention_last_prune_timestamp_seconds gauge
+marotte_retention_last_prune_timestamp_seconds 0
+# HELP marotte_retention_last_prune_step_sessions How many step sessions the step-log prune's last removing batch took; 0 since marotte started until one.
+# TYPE marotte_retention_last_prune_step_sessions gauge
+marotte_retention_last_prune_step_sessions 0
+# HELP marotte_retention_index_signal_missing 1 while the agent engine creates sessions and its log shows no index write for 15 minutes, so the step-log prune cannot see the engine's cost, else 0.
+# TYPE marotte_retention_index_signal_missing gauge
+marotte_retention_index_signal_missing 0
+# HELP marotte_chat_backup_failing 1 while the last nightly backup of the chats failed or is missing, else 0.
+# TYPE marotte_chat_backup_failing gauge
+marotte_chat_backup_failing 0

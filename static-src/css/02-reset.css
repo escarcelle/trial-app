@@ -1,0 +1,234 @@
+/* ==========================================================================
+   Reset & Base
+   ========================================================================== */
+
+@layer reset {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  /* The universal `*` rule above wipes the UA stylesheet's
+   `dialog { margin: auto }` centering for modal dialogs, so without
+   this rule every showModal()-opened dialog renders anchored to the
+   top-left of the viewport. `:modal` only matches dialogs in the
+   top layer (i.e. shown via showModal), preserving author-positioned
+   non-modal popovers untouched. */
+  dialog:modal {
+    margin: auto;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--c-accent) 25%, transparent);
+    color: var(--c-text-primary);
+  }
+
+  /* Base link ink. Without this, any anchor outside a classed component
+     (the open-external-URL banner, an elicitation card's link, transcript
+     markdown) falls to the UA stylesheet, whose dark-scheme link blue reads
+     ~3:1 on this background — and its :visited purple darker still. An
+     author rule covers :visited too (origin beats the UA pseudo-class).
+     Living in the reset layer, every component link skin (term-link,
+     popup-link, code-refs-link) still wins. */
+  a {
+    color: var(--c-link);
+  }
+
+  /* Same "no UA fallthrough" rule for the other UA-colored primitives that
+     reach the DOM unclassed: a bare <hr>; UA <mark> is yellow
+     with BLACK ink, unreadable if any future mark misses its class. */
+  hr {
+    border: none;
+    border-block-start: 1px solid var(--c-border);
+  }
+
+  mark {
+    background: color-mix(in srgb, var(--c-yellow) 25%, transparent);
+    color: inherit;
+  }
+
+  /* Placeholder ink everywhere, not per-listed-class: the find bar and the
+     permission rule forms sat outside the old seven-class list and fell to
+     the UA grey. */
+  ::placeholder {
+    color: var(--c-text-tertiary);
+  }
+
+  :is(
+    .steering-textarea,
+    .auth-input,
+    [id="prompt-input"],
+    [id="run-composer-input"],
+    .subagent-composer-input,
+    .modal-input,
+    .page-textarea,
+    .tool-form-input,
+    .tool-form-select,
+    .git-commit-input
+  ):focus {
+    outline: none;
+    border-color: var(--c-accent);
+  }
+
+  /* Custom checkbox: appearance:none + design-token colors so checkboxes
+ * across the app (file browser, settings toggles, markdown task
+ * lists, MCP forms, diff pane) all share one visual language and
+ * automatically pick up the active theme's bg / accent / border
+ * tokens. The check glyph is an inline SVG data URI.
+ *
+ * Hidden checkboxes inside .toggle (the iOS-style switch under
+ * Settings → notifications, etc.) keep their opacity:0; width:0
+ * sizing from 18-pages.css, so they're invisible regardless of
+ * the appearance reset. */
+  input[type="checkbox"] {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    flex-shrink: 0;
+    border: 1px solid var(--c-border);
+    border-radius: var(--r-sm);
+    background-color: var(--c-bg-secondary);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 0.75rem;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-micro) var(--ease-standard),
+      border-color var(--dur-micro) var(--ease-standard);
+  }
+
+  input[type="checkbox"]:hover {
+    border-color: var(--c-accent);
+  }
+
+  input[type="checkbox"]:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* Glyph SVGs come from the theme tokens: a data URI cannot read
+     --c-on-accent, so 01-tokens.css bakes the per-theme ink into
+     --img-{check,dash}-on-accent (dark ink on the pastel dark-mode accent,
+     white on the deep light-mode accent). */
+  input[type="checkbox"]:checked {
+    background-color: var(--c-accent);
+    border-color: var(--c-accent);
+    background-image: var(--img-check-on-accent);
+  }
+
+  input[type="checkbox"]:indeterminate {
+    background-color: var(--c-accent);
+    border-color: var(--c-accent);
+    background-image: var(--img-dash-on-accent);
+  }
+
+  /* TEXT INFLATION IS THE UA'S OWN DEFAULT, and on iOS it scales EACH BLOCK by
+     that block's own width, so blocks of different widths render different font
+     sizes. ONE declaration at the root covers every surface (it inherits). The
+     PREFIXED form is required: Safari implements only `-webkit-text-size-adjust`.
+     `100%` and not `none`, which also blocks the reader's own zoom-to-scale text
+     in older WebKit. */
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--fs-base);
+
+    /* Two-tone canvas: sidebar color for the first --sidebar-w (with the
+       sidebar's 1px border at its edge), page color after it. The shell boxes are
+       anchored to both edges of the fixed-positioning containing block, so this
+       paints only where that block is shorter than the screen: the short layout
+       viewport iOS hands a standalone app on a cold launch, until shell-viewport.ts
+       re-measures it. It continues each column's own colour into that band.
+       50-mobile.css resets this to flat primary where the sidebar is an
+       off-canvas drawer. */
+    background: linear-gradient(
+      to right,
+      var(--c-bg-secondary) calc(var(--sidebar-w) - 1px),
+      var(--c-border) calc(var(--sidebar-w) - 1px) var(--sidebar-w),
+      var(--c-bg-primary) var(--sidebar-w)
+    );
+
+    /* After the shorthand, which resets it to transparent; the gradient paints over it. Safari 26+
+       ignores theme-color; with no eligible fixed edge colour it tints its bars from body's
+       background-color, white on a light OS when transparent
+       (https://github.com/andesco/safari-color-tinting). It can also keep an earlier edge sample
+       after a live theme change (https://bugs.webkit.org/show_bug.cgi?id=333402). */
+    background-color: var(--c-bg-primary);
+    color: var(--c-text-primary);
+
+    /* dvh, not vh: 100vh includes the region behind a phone's collapsible URL
+       bar, pushing bottom-anchored toolbars off-screen while browser chrome shows. */
+    height: 100dvh;
+    overflow: hidden;
+    font-optical-sizing: auto;
+    scrollbar-gutter: stable;
+
+    /* PINCH TO ZOOM IS ON (WCAG 1.4.4), and `pinch-zoom` is the term that turns
+       it on: `pan-x pan-y` alone excludes the gesture, so the viewport meta's
+       lack of `user-scalable=no` would achieve nothing without it. It does not
+       reintroduce the 300ms double-tap delay: `touch-action: manipulation` on
+       `:where(button)` below removes that, independently. `touch-policy.test.ts`
+       pins both halves. */
+    touch-action: pan-x pan-y pinch-zoom;
+    /* The web-terminal-ui bundle (in the lowest `web-terminal-ui` layer) sets
+       `body { color-scheme: dark }` for its standalone full-page terminal.
+       marotte drives color-scheme from :root per theme, so inherit it here to
+       keep light-theme scrollbars/native controls correct. */
+    color-scheme: inherit;
+  }
+
+  :where(button) {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Form controls take the page's typeface. The UA sheet gives every button,
+     input and select a font of its own (Chromium on Linux: Arial at
+     13.3333px), so 109 controls on the chat page rendered in a different
+     family from the text around them, most visibly the pill labels beside a
+     system-ui transcript. Family only, deliberately: several icon buttons are
+     sized against the UA font-size, and `font: inherit` would move them. Zero
+     specificity, so a control that asks for --font-mono keeps it. */
+  :where(button, input, select, textarea) {
+    font-family: inherit;
+  }
+
+  /* And the SIZE, for text-entry controls only. The family rule above leaves the
+     UA's 13.3333px in force, which is not a rung of this app's scale at all: 18
+     of the 50 controls the shipped page renders had no font-size from any
+     component class and sat at that fractional default. It was invisible while a
+     coarse-tier floor rewrote every control to 16px (61-mcp-tools.css records why
+     that floor went); with the floor gone these fall back to the type scale
+     instead. --fs-md is the field rung the composer reads.
+     `button` is deliberately NOT in this selector, for the reason the family rule
+     states one line up: several icon buttons are sized against the UA font-size
+     and a size here would move them. Zero specificity, so this only ever reaches
+     a control nothing else has sized. */
+  :where(input, textarea, select) {
+    font-size: var(--fs-md);
+  }
+
+  [id="app"] {
+    display: grid;
+    grid-template-columns: 1fr;
+    position: fixed;
+    inset: 0;
+
+    /* Both edges anchored, never a stated height: a viewport unit can overstate
+       the window, and the shell must never state its own height.
+       `--shell-shortfall` is shell-viewport.ts's measured extension for a
+       transiently short containing block; absent, this is `bottom: 0`. */
+    bottom: calc(-1 * var(--shell-shortfall, 0px));
+  }
+
+  /* Physical, like the sidebar's `left: 0` (10-shell-app.css): it docks on the left in either direction. */
+  [id="chat-area"] {
+    margin-left: var(--sidebar-w);
+  }
+} /* @layer reset */

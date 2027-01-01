@@ -1,0 +1,373 @@
+/* ==========================================================================
+   SELECTION — one treatment, every surface that has one.
+
+   This file exists because CSS has no other way to say it once. The app had 20
+   selected-state rules across 9 recipes: fill only, ink only, fill+ink,
+   fill+border, fill+border+ink, an underline, a font-weight, and two segmented
+   controls that used no accent at all. Twelve of them filled with a token that
+   measured 1.000:1 against the surface a hovered row moved to, so "selected"
+   and "hovered" were the same colour in greyscale and to a deuteranope. The
+   user's complaint was the visible half of that: some surfaces coloured the
+   icon and others coloured the background.
+
+   The two channels travel TOGETHER, always. Fill says which row; the ink stays
+   legible on the fill. Either one alone is a treatment that some other surface
+   will disagree with, which is how nine recipes happen.
+
+   THERE IS NO SELECTED EDGE, and a census is why. `--c-selected-border` was read
+   in Chromium over this assembled sheet on every one of the 25 selectors below:
+   it painted on 16, and on 7 it landed on a `border: none` no rule reserved
+   against and painted nothing at all — both icon-toggle rules, the shell header's,
+   the turn footer's and all three find-box case buttons — so "three channels,
+   always" was already false for every icon toggle in the app. 3 of the 16 have no
+   production construction site. It was also actively wrong wherever it fired on a
+   FLUSH list, since `.pill-model-list` is `gap: 0` and `.fb-list` has no gap, so
+   selection drew a box around one row between two touching neighbours; that is
+   what was reported on the exec view's tree row. The 6 surfaces carrying a border
+   of their own keep it, reading 1.495:1 dark / 1.401:1 light against the fill
+   (`css-contrast.py pair`), so their outline no longer changes on selection while
+   their fill does.
+
+   WHY IT IS LAST IN THE MANIFEST. Each selector below carries its own real
+   specificity (a `:where()` wrapper would score 0,0,0 and lose to every base
+   rule), so the only way it can beat a feature file's `:hover` at equal
+   specificity is to come after it. That also means this file owns the whole
+   selected vocabulary — resting, hover and press — because a selected-hover
+   rule left behind in an earlier file would now lose to the resting fill here.
+   The two exceptions are deliberate and marked: `.tab.active:hover` and
+   `.tab.active:active` score (0,3,0) and stay in 10-shell-app.css beside the
+   rest of the tab strip.
+
+   Values: 01-tokens.css, `--c-selected-*`. Nothing here is a literal.
+   Enforcement: css-tokens.node.test.ts fails on a selected fill without its ink.
+   ========================================================================== */
+
+/* THE RESERVED 1px IS GEOMETRY NOW RATHER THAN A CHANNEL. It was added so the
+   border channel could be a colour change instead of a layout change; with the
+   channel gone it is simply part of each surface's box. Measured in Chromium,
+   removing it resizes 9 of the 10 reserving surfaces by 1-2px (`.seg`
+   32 -> 30, `.ev-tl-lane` 21 -> 19, `.fb-row` 38 -> 37; only `.tab` is unmoved,
+   its 36px floor absorbing it), so taking it out is a look change on those nine
+   and not a cleanup. `.tab` and `.seg` reserve theirs in their own files. */
+.pill-model-item,
+.pill-role-item,
+.ev-row-main,
+.ev-tl-lane,
+.git-branch-popover-row {
+  border: 1px solid transparent;
+}
+
+/* `.fb-row` reserves the same edge but cannot take the shorthand: a file row
+   already carries `border-block-end: 1px solid var(--c-border)` (19-files.css)
+   as the list's separator, and a four-side shorthand in THIS file — which the
+   MANIFEST puts last — resets that colour to transparent at equal specificity.
+   Every unselected row lost its horizontal rule, leaving the separator visible
+   only on a selected row. So reserve the other three sides and hand the block
+   end its own colour back. The selected rule below no longer touches any of the
+   four, so the separator is now `--c-border` on a selected row as well. */
+.fb-row {
+  border: 1px solid transparent;
+  border-block-end-color: var(--c-border);
+}
+
+/* THE treatment.
+
+   `[id="account-btn"]` is excluded from all three rules below. It is the sidebar
+   footer's identity control — the connection mark and the address as ONE button,
+   and the status card's trigger — and it took over `.pill-expandable` from
+   `.status-dot`, which is what this exclusion used to name. The old spelling would
+   now be DEAD and the button would start taking `--c-selected-bg` when its card
+   opens; it should not, for two reasons, and NEITHER is a violated floor.
+
+   1. THE USER'S INSTRUCTION IS THE LOGOUT BUTTON'S VOCABULARY, which is three
+      channels — hover, press, touch — and not four. The footer's two controls are a
+      PAIR and must answer the pointer alike. What renders the EXPANDED state is the
+      open card plus `aria-expanded`, not a repaint of the trigger.
+   2. IT DEGRADES THE MARK'S SEPARATION FROM ITS BACKDROP, measurably. The three
+      mark inks read 9.996 / 11.696 / 6.419 dark and 4.898 / 5.391 / 4.720 light
+      against `--c-bg-secondary` at rest, and 5.803 / 6.790 / 3.727 and
+      3.198 / 3.519 / 3.081 over `--c-selected-bg` — red in the light theme landing
+      at 3.081, a margin of 0.081 over the floor. That is a COST with no benefit,
+      since (1) already says the state is rendered elsewhere.
+
+   Stated honestly: EVERY ONE of those six figures CLEARS WCAG 1.4.11's 3:1, so the
+   decline does not rest on a floor being broken. An earlier draft of this comment
+   claimed it did, with an unmeasured ~2.4:1 estimate for light green; that estimate
+   was wrong and saying so is the point.
+
+   Excluded by ATTRIBUTE rather than by class or id because `selector-max-id: 0`
+   forbids the id form, and the rewrite is specificity-neutral: an attribute
+   `:not()` and the retired class `:not()` both contribute (0,1,0), so each selector
+   keeps (0,3,0) resting and (0,4,0) with a state pseudo — both inside
+   `selector-max-specificity: "0,4,3"` — and one attribute selector is inside
+   `selector-max-attribute: 2`. It mirrors `:not([id="pointer-mode-btn"])` fifteen
+   lines below. */
+.tab.active:not(.dragging),
+.seg.active,
+.pill-model-item.active,
+.pill-role-item.active,
+.fb-row.fb-row-selected,
+.repo-picker-chip-active,
+.repo-picker-row-selected,
+.git-branch-popover-row.current,
+.pill[aria-pressed="true"],
+.pill-expandable.pill-expanded:not([id="account-btn"]),
+.icon-btn.active,
+/* The pointer-mode toggle is excluded because its glyph IS its state
+   (`pointer-mode.ts`'s `paint()` slides the mouse out and the hand in), so a
+   selected fill would render one fact twice and left the header button looking
+   permanently selected; the theme toggle beside it takes no fill either.
+   `aria-pressed` STAYS as the screen-reader state channel, which is why the
+   button's accessible name does not flip. Only the paint goes, from all three
+   rules in this file. Excluded by id because there is exactly one member. */
+.icon-btn[aria-pressed="true"]:not([id="pointer-mode-btn"]),
+/* The shell panel's header toggles: full screen, and the key-toolbar trigger. A
+   control that writes aria-pressed must also show its state, or it announces a
+   state the user cannot see. */
+.shell-header-btn[aria-pressed="true"],
+.turn-action-btn[aria-pressed="true"],
+.turn-rewind[aria-expanded="true"],
+.chat-find-case[aria-pressed="true"],
+.fb-search-case[aria-pressed="true"],
+.fb-search-toggle[aria-pressed="true"],
+/* The exec view's tree row and timeline lane. TWO surfaces for one selection, by
+   design: the tree and the timeline are the same navigation from different angles
+   and a reader clicking either must see the other agree, which is only true if both
+   speak this vocabulary. */
+.ev-row.ev-selected > .ev-row-main,
+.ev-tl-lane.ev-selected,
+/* The run dock's row for the step the page shows, among several: in a list of one the
+   row the transcript belongs to is the only row, and a fill there says nothing. */
+.ev-dock-rows:has(> li + li) .ev-dock-row[aria-current="true"],
+.pr-merge-method:has(input:checked),
+.editor-find-case[aria-pressed="true"],
+.history-more.active,
+.bot-setup-start[aria-selected="true"],
+.tab-context-item[aria-checked="true"] {
+  background: var(--c-selected-bg);
+  color: var(--c-selected-fg);
+}
+
+/* A selected surface still answers the pointer, one rung into its own fill
+   rather than by repainting it — repainting is what erased the mark of
+   selection on every surface that hovered to a flat grey.
+
+   `any-hover`, not `hover`: tapping an UNSELECTED row moves the class away, so
+   a touchscreen's sticky :hover leaves with it, but tapping a SELECTED row
+   changes nothing and an ungated hover would latch there until the next tap
+   somewhere else. On a bare touchscreen the feedback is :active below, which is
+   the correct channel there. */
+@media (any-hover: hover) {
+  .seg.active:hover,
+  .pill-model-item.active:hover,
+  .pill-role-item.active:hover,
+  .fb-row.fb-row-selected:hover,
+  .repo-picker-chip-active:hover,
+  .repo-picker-row-selected:hover,
+  .git-branch-popover-row.current:hover,
+  .pill[aria-pressed="true"]:hover,
+  .pill-expandable.pill-expanded:not([id="account-btn"]):hover,
+  .icon-btn.active:hover,
+  .icon-btn[aria-pressed="true"]:not([id="pointer-mode-btn"]):hover,
+  .shell-header-btn[aria-pressed="true"]:hover,
+  .turn-action-btn[aria-pressed="true"]:hover,
+  .turn-rewind[aria-expanded="true"]:hover,
+  .chat-find-case[aria-pressed="true"]:hover,
+  .fb-search-case[aria-pressed="true"]:hover,
+  .fb-search-toggle[aria-pressed="true"]:hover,
+  .ev-row.ev-selected > .ev-row-main:hover,
+  .ev-tl-lane.ev-selected:hover,
+  .editor-find-case[aria-pressed="true"]:hover,
+  .history-more.active:hover,
+  .bot-setup-start[aria-selected="true"]:hover,
+  .tab-context-item[aria-checked="true"]:hover,
+
+  /* Keyboard focus, not decoration: `.pill-role-item`'s focus indicator IS a
+     background change (this app has no global :focus-visible ring — 02-reset.css
+     scopes one to checkboxes), so the resting fill would otherwise swallow it
+     and leave a focused selected role unmarked. */
+  .pill-role-item.active:focus-visible,
+
+  /* The sidebar tab strip. Its resting rule above carries `:not(.dragging)` so a
+     dragged active row keeps the drag's own fill, which means the resting rule
+     scores (0,3,0) — the same as this hover. Source order inside one file is
+     what puts hover on top, and it is why the tab's states could not stay in
+     10-shell-app.css. */
+  .tab.active:hover {
+    background: var(--c-selected-bg-hover);
+  }
+}
+
+.seg.active:active,
+.pill-model-item.active:active,
+.pill-role-item.active:active,
+.repo-picker-chip-active:active,
+.repo-picker-row-selected:active,
+.git-branch-popover-row.current:active,
+.pill[aria-pressed="true"]:active,
+.pill-expandable.pill-expanded:not([id="account-btn"]):active,
+.icon-btn.active:active,
+.icon-btn[aria-pressed="true"]:not([id="pointer-mode-btn"]):active,
+.shell-header-btn[aria-pressed="true"]:active,
+.turn-action-btn[aria-pressed="true"]:active,
+.turn-rewind[aria-expanded="true"]:active,
+.chat-find-case[aria-pressed="true"]:active,
+.fb-search-case[aria-pressed="true"]:active,
+.fb-search-toggle[aria-pressed="true"]:active,
+/* The two exec-view rows, matching the hover list above. They were in that list and
+   not this one, so a selected row pressed OUTSIDE the selected vocabulary: the
+   timeline lane is a `role="button"`, so 03-base.css's wash reached it and added the
+   second step on a different ramp that the opt-out below exists to prevent, and the
+   tree row is a `treeitem`, so nothing reached it and a selected row could not be
+   pressed at all. */
+.ev-row.ev-selected > .ev-row-main:active,
+.ev-tl-lane.ev-selected:active,
+.editor-find-case[aria-pressed="true"]:active,
+.history-more.active:active,
+.bot-setup-start[aria-selected="true"]:active,
+.tab-context-item[aria-checked="true"]:active,
+.tab.active:active {
+  background: var(--c-selected-bg-press);
+
+  /* Opt OUT of the app-wide press wash (03-base.css). A selected surface has its
+     own press token, one rung into its own fill, and the wash would add a second
+     step on a different ramp — so a pressed selected row would leave the selected
+     vocabulary this file exists to keep. Stated here because this file owns the
+     selected state, its hover and its press. */
+  box-shadow: none;
+}
+
+/* The shell header buttons paint their selected fill inside the box (21-shell-panel.css); the shorthand above resets
+   `background-clip`. */
+.shell-header-btn[aria-pressed="true"],
+.shell-header-btn[aria-pressed="true"]:hover,
+.shell-header-btn[aria-pressed="true"]:active {
+  background-clip: padding-box;
+}
+
+/* A ROW YIELDS ITS PRESS TO A CONTROL INSIDE IT: `:active` matches the pressed
+   element AND its ancestors, so a press on the tab's × would light the whole row.
+   Scored (0,4,0) against that rule's (0,3,0), so it wins wherever either file sits;
+   a `:not(:has(.tab-close:active))` guard would exceed stylelint's
+   `selector-max-pseudo-class` (3) and `selector-max-specificity`. The value is the
+   ramp's middle rung, one short of the row's own press. Ungated by any-hover
+   because `:active` unlatches on pointerup, unlike a touchscreen's `:hover`. Tabs
+   only: no other selected surface nests a control. */
+.tab.active:has(.tab-close:active) {
+  background: var(--c-selected-bg-hover);
+}
+
+/* `.fb-row.fb-row-selected` IS NOT IN THE PRESS LIST, and its absence is the finding
+   rather than an omission.
+
+   A press is feedback for an ACTIVATION, and a file-browser listing row has none: no
+   listener is attached to the row element, nothing is delegated on `#fb-list`, and
+   the row is a `div[role="listitem"]` rather than a label wrapping its checkbox
+   (`files.ts` `entryRow`). All three of its activations belong to CHILDREN — the name
+   span navigates or opens, the checkbox selects, and the git letter (`role="button"`,
+   so it takes 03-base.css's wash on its own) opens that file's diff. So the fill
+   marked two different lies: pressing the row's meta text or its dead space promised
+   an action that does not exist, and pressing one of those three children lit the
+   whole row up beside the control that was actually pressed — the tab strip's defect,
+   reached from its root instead of patched with a `:has()` yield.
+
+   The one `.fb-row` that IS a control cannot reach this rule anyway: a search hit
+   carries a click and a keydown, and it renders into `#fb-search-results` with no
+   `data-name`, so `updateRowHighlights` never marks it selected. That it has no press
+   of its own is a separate gap — a control shaped as a `listitem` gets nothing from
+   the app-wide rule — and not one to close by putting a press back on the row that
+   does nothing.
+
+   The resting and hover rungs above KEEP it: a selected fill states which rows an
+   action would apply to, and a hover fill on a row hosting three controls says which
+   row the pointer is on. Neither claims the row itself can be activated. */
+
+/* ==========================================================================
+   THE INK THAT DOES NOT INHERIT.
+
+   Row metadata that declares its own ink (`.pill-model-meta`, `.fb-meta` and the
+   rest below) keeps it on the selected fill, where every muted ink fails 4.5:1, so
+   each is re-inked here from 01-tokens.css's `--c-selected-*-fg`. A new selected
+   surface with its own metadata ink joins this list.
+   ========================================================================== */
+
+/* A plain list rather than `:is()`, deliberately: `:is()` would hand every
+   member the specificity of the most specific one, so the two
+   `.repo-picker-row-selected` descendants — naturally (0,2,0) — would score
+   (0,3,0) and start outranking rules they have no business beating. Each member
+   here only has to beat its own base declaration, which it does. */
+.pill-model-item.active .pill-model-meta,
+.pill-role-item.active .pill-role-scope,
+.fb-row.fb-row-selected .fb-icon,
+.fb-row.fb-row-selected .fb-meta,
+.repo-picker-row-selected .repo-picker-row-meta,
+.repo-picker-row-selected .repo-picker-row-age,
+.pr-merge-method:has(input:checked) .pr-merge-method-desc,
+.bot-setup-start[aria-selected="true"] .bot-setup-start-help,
+
+/* The exec view's tree row and timeline lane. Every one of these children sets its
+   own `--c-text-tertiary`, so the fill's inherited ink never reaches them: axe
+   measured 2.76:1 on four nodes (`#8d91a7` on `#4c476e`) before this, which is
+   exactly the third-channel failure this block exists for.
+   `.ev-selected > .ev-row-main` and then a DESCENDANT is deliberate on two counts:
+   the child step stops a selected container repainting its whole subtree (the way
+   its state rules once repainted every descendant glyph), and `.ev-row-main` holds
+   no nested row — children live in `.ev-kids`, its sibling — so the descendant half
+   cannot reach past this row. It also keeps the selector inside the (0,4,3)
+   specificity cap this file is linted against. */
+.ev-selected > .ev-row-main .ev-sub,
+.ev-selected > .ev-row-main .ev-dur,
+.ev-selected > .ev-row-main .ev-q,
+.ev-tl-lane.ev-selected .ev-tl-name,
+.ev-tl-lane.ev-selected .ev-q,
+.ev-tl-lane.ev-selected .ev-tl-dur {
+  color: var(--c-selected-muted-fg);
+}
+
+/* Status hues a selected row can contain. The file browser's git letter takes
+   its colour from the shared `git-st-*` vocabulary (14-tools.css) on the letter
+   element itself, so the on-selected variant is keyed the same way rather than
+   through `.fb-git-letter`, which carries shape only. */
+.fb-row.fb-row-selected .git-st-m {
+  color: var(--c-selected-yellow-fg);
+}
+
+.fb-row.fb-row-selected .git-st-a,
+/* stylelint-disable-next-line selector-class-pattern -- class is derived from git's raw status character ("?" for untracked) */
+.fb-row.fb-row-selected .git-st-\? {
+  color: var(--c-selected-green-fg);
+}
+
+.fb-row.fb-row-selected .git-st-d,
+.fb-row.fb-row-selected .git-st-u {
+  color: var(--c-selected-red-fg);
+}
+
+.fb-row.fb-row-selected .git-st-r {
+  color: var(--c-selected-blue-fg);
+}
+
+/* A selected Bot row's meta (12-tabs.css): its resting inks fall under 4.5:1 on the selected fill. */
+.tab.active .tab-meta {
+  color: var(--c-selected-muted-fg);
+}
+
+.tab.active .tab-meta.is-warn {
+  color: var(--c-selected-warning-fg);
+}
+
+/* A workspace agent shadowing a same-named global one: the marker that tells the
+   reader which definition a run will use, so it must survive selection. */
+.pill-role-item.active .pill-role-shadow {
+  color: var(--c-selected-yellow-fg);
+}
+
+/* A tab's selected fill never rewrites its activity dot. Selection belongs to
+   the row; status belongs to the chat, and its hue stays byte-identical whether
+   or not this device is reading that tab. The workflow mark beside it
+   (`.tab-run-dot`) likewise has no rule here: it reads the same --dot-color and
+   the same --c-dot-* family, so a selected row inherits both marks unchanged. */
+
+/* `.effort-knob` is deliberately absent: it is a handle on a track, painted in
+   15-input.css. Adding it here wins on MANIFEST order and costs the handle the 3:1
+   it needs against the bar it sits on. */

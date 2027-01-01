@@ -1,0 +1,700 @@
+# Unit tests for promql.yaml: promtool test rules alerts/promql_test.yaml
+rule_files: [promql.yaml]
+evaluation_interval: 1m
+tests:
+  - name: MarotteDown fires for a failing target and stays quiet for a healthy one
+    interval: 1m
+    input_series:
+      - series: 'up{job="marotte",instance="a:9847"}'
+        values: "0x10"
+      - series: 'up{job="marotte",instance="b:9847"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MarotteDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MarotteDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte is down or no longer scraped"
+              description: >
+                No successful scrape of marotte for 5m, so every other rule here is
+                blind. Check the container, the port, ALLOWED_HOSTS and that the
+                scrape job is named marotte.
+
+  - name: MarotteDown fires when the target is gone
+    interval: 1m
+    input_series:
+      - series: 'up{job="other",instance="c:9100"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MarotteDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MarotteDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte}
+            exp_annotations:
+              summary: "marotte is down or no longer scraped"
+              description: >
+                No successful scrape of marotte for 5m, so every other rule here is
+                blind. Check the container, the port, ALLOWED_HOSTS and that the
+                scrape job is named marotte.
+
+  - name: MarotteEngineDown waits out a first start's download and fires after 10 minutes down
+    interval: 1m
+    input_series:
+      # A first start: kiro-cli downloads for 6 minutes, then the engine is ready.
+      - series: 'marotte_engine_up{job="marotte",instance="a:9847"}'
+        values: "0x5 1x20"
+      # A requested restart: down for one sample.
+      - series: 'marotte_engine_up{job="marotte",instance="b:9847"}'
+        values: "1x5 0 1x20"
+      # An engine that never starts.
+      - series: 'marotte_engine_up{job="marotte",instance="c:9847"}'
+        values: "0x25"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: MarotteEngineDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MarotteEngineDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: marotte, instance: "c:9847"}
+            exp_annotations:
+              summary: "marotte's agent engine has not been ready for 10 minutes"
+              description: >
+                No chat or workflow can run. If /healthz reports a kiro-cli
+                install problem, fix that first. Otherwise the engine keeps failing
+                to start. marotte's warning banner names the cause when kiro-cli's
+                output proves one, and shows a failed start's last output line.
+
+  - name: MarotteEngineCrashed counts every cause the engine ended by itself and no requested or outside stop
+    interval: 1m
+    input_series:
+      - series: 'marotte_engine_exits_total{job="marotte",instance="a:9847",cause="crash"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="b:9847",cause="stdin_stalled"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="c:9847",cause="external_stop"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="c:9847",cause="restart_confirmed"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="c:9847",cause="shutdown"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="c:9847",cause="stopped"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="d:9847",cause="lane_overflow"}'
+        values: "0x2 1x30"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MarotteEngineCrashed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: MarotteEngineCrashed
+        exp_alerts: &crashed_alerts
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations: &crashed
+              summary: "marotte's agent engine crashed and restarted"
+              description: >
+                The engine ended by itself, so every running reply stopped and was
+                marked interrupted. marotte restarts it. The engine exited log line
+                names the cause and the container's memory kills.
+          - exp_labels: {severity: warning, job: marotte, instance: "b:9847"}
+            exp_annotations: *crashed
+          - exp_labels: {severity: warning, job: marotte, instance: "d:9847"}
+            exp_annotations: *crashed
+      - eval_time: 16m
+        alertname: MarotteEngineCrashed
+        exp_alerts: *crashed_alerts
+      - eval_time: 17m
+        alertname: MarotteEngineCrashed
+        exp_alerts: []
+
+  - name: MarotteEngineCrashLoop fires at the third crash in 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'marotte_engine_exits_total{job="marotte",instance="a:9847",cause="crash"}'
+        values: "0 1 1 1 2 2x20"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="a:9847",cause="parse_breaker"}'
+        values: "0 0 0 0 0 0 1x20"
+      # Requested restarts never count.
+      - series: 'marotte_engine_exits_total{job="marotte",instance="b:9847",cause="restart_auto"}'
+        values: "0+1x25"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="b:9847",cause="stopped"}'
+        values: "0+1x25"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MarotteEngineCrashLoop
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MarotteEngineCrashLoop
+        exp_alerts: &crashloop
+          - exp_labels: {severity: critical, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte's agent engine keeps crashing"
+              description: >
+                The engine ended by itself 3 or more times in 15 minutes, so chats
+                and workflows keep stopping. Check the engine exited log lines, the
+                engine memory limit in Settings and the container's memory.
+      - eval_time: 14m
+        alertname: MarotteEngineCrashLoop
+        exp_alerts: *crashloop
+      - eval_time: 15m
+        alertname: MarotteEngineCrashLoop
+        exp_alerts: []
+
+  - name: MarotteEngineStoppedExternally fires for an outside stop only
+    interval: 1m
+    input_series:
+      - series: 'marotte_engine_exits_total{job="marotte",instance="a:9847",cause="external_stop"}'
+        values: "0x2 1x30"
+      - series: 'marotte_engine_exits_total{job="marotte",instance="b:9847",cause="crash"}'
+        values: "0x2 1x30"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MarotteEngineStoppedExternally
+        exp_alerts: &stopped_externally
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", cause: external_stop}
+            exp_annotations:
+              summary: "marotte's agent engine was stopped by another process"
+              description: >
+                A signal from outside marotte, such as a kill command, ended the
+                engine, so running replies stopped. marotte restarts it. Find what
+                sent the signal. A crash raises MarotteEngineCrashed instead.
+      - eval_time: 16m
+        alertname: MarotteEngineStoppedExternally
+        exp_alerts: *stopped_externally
+      - eval_time: 17m
+        alertname: MarotteEngineStoppedExternally
+        exp_alerts: []
+
+  - name: MarotteEngineMemoryHigh fires above 80 percent of a known limit
+    interval: 1m
+    input_series:
+      - series: 'marotte_engine_resident_memory_bytes{job="marotte",instance="a:9847"}'
+        values: "3000 3300x10"
+      - series: 'marotte_engine_heap_limit_bytes{job="marotte",instance="a:9847"}'
+        values: "4000x10"
+      # Below the threshold.
+      - series: 'marotte_engine_resident_memory_bytes{job="marotte",instance="b:9847"}'
+        values: "3000x10"
+      - series: 'marotte_engine_heap_limit_bytes{job="marotte",instance="b:9847"}'
+        values: "4000x10"
+      # An unknown limit exports no limit series, so no ratio.
+      - series: 'marotte_engine_resident_memory_bytes{job="marotte",instance="c:9847"}'
+        values: "9000x10"
+      # Exactly at the threshold.
+      - series: 'marotte_engine_resident_memory_bytes{job="marotte",instance="d:9847"}'
+        values: "3200x10"
+      - series: 'marotte_engine_heap_limit_bytes{job="marotte",instance="d:9847"}'
+        values: "4000x10"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MarotteEngineMemoryHigh
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: MarotteEngineMemoryHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte's agent engine is close to its memory limit"
+              description: >
+                The engine's resident memory is above 80% of its JavaScript heap
+                limit. Past the limit the engine crashes and every running reply
+                stops. Raise Agent engine memory limit in Settings if the container
+                has memory to spare.
+
+  - name: MarotteEngineWithoutHighThroughput fires while the ready engine runs without the optimizations
+    interval: 1m
+    input_series:
+      - series: 'marotte_engine_high_throughput_off{job="marotte",instance="a:9847",reason="node_version"}'
+        values: "0 1 1 0"
+      - series: 'marotte_engine_high_throughput_off{job="marotte",instance="a:9847",reason="node_unverified"}'
+        values: "0x3"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: MarotteEngineWithoutHighThroughput
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: MarotteEngineWithoutHighThroughput
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", reason: node_version}
+            exp_annotations:
+              summary: "marotte's agent engine runs without the high throughput optimizations"
+              description: >
+                High throughput optimizations is on in Settings, but the running
+                engine started on kiro-cli's Node.js without them (node_version).
+                The banner in marotte names the cause, and the monitoring page
+                lists each reason.
+      - eval_time: 3m
+        alertname: MarotteEngineWithoutHighThroughput
+        exp_alerts: []
+
+  - name: MarottePromptFailures fires at 5 failures across classes and leaves pipe deaths, sign-in outages and rate limits out
+    interval: 1m
+    input_series:
+      - series: 'marotte_prompt_failures_total{job="marotte",instance="a:9847",class="auth"}'
+        values: "0 1 2 3 3 3x20"
+      - series: 'marotte_prompt_failures_total{job="marotte",instance="a:9847",class="fatal"}'
+        values: "0 0 0 0 1 2x20"
+      - series: 'marotte_prompt_failures_total{job="marotte",instance="a:9847",class="throttled"}'
+        values: "0 2 4 6 8 10x20"
+      - series: 'marotte_prompt_failures_total{job="marotte",instance="b:9847",class="pipe_death"}'
+        values: "0 2 4 6 8 10x20"
+      - series: 'marotte_prompt_failures_total{job="marotte",instance="b:9847",class="signin_outage"}'
+        values: "0 2 4 6 8 10x20"
+      - series: 'marotte_prompt_failures_total{job="marotte",instance="b:9847",class="fatal"}'
+        values: "0 1 1 1 1 1x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MarottePromptFailures
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MarottePromptFailures
+        exp_alerts: &prompt_failures
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte prompts keep failing"
+              description: >
+                5 or more prompts failed in 15 minutes, rate-limited ones left
+                out. Common causes are an expired Kiro sign-in, a model the
+                account cannot use and a refused request. The prompt failed log
+                lines carry each failure's class.
+      - eval_time: 14m
+        alertname: MarottePromptFailures
+        exp_alerts: *prompt_failures
+      - eval_time: 15m
+        alertname: MarottePromptFailures
+        exp_alerts: []
+
+  - name: MarotteSignInStagedCopyLeft fires for a refused save and not for a failed write
+    interval: 1m
+    input_series:
+      - series: 'marotte_signin_save_failures_total{job="marotte",instance="a:9847",backend="kiro",reason="staged_copy_left"}'
+        values: "0 0 1x20"
+      - series: 'marotte_signin_save_failures_total{job="marotte",instance="a:9847",backend="kiro",reason="write_failed"}'
+        values: "0 0 1x20"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MarotteSignInStagedCopyLeft
+        exp_alerts: &staged_copy_left
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", backend: kiro, reason: staged_copy_left}
+            exp_annotations:
+              summary: "marotte refused to save a sign-in"
+              description: >
+                A file an earlier sign-in save left is still on disk, so every
+                sign-in change fails until it goes. marotte retries the cleanup.
+                The log line names the file, which you can delete inside the
+                container.
+      - eval_time: 15m
+        alertname: MarotteSignInStagedCopyLeft
+        exp_alerts: *staged_copy_left
+      - eval_time: 16m
+        alertname: MarotteSignInStagedCopyLeft
+        exp_alerts: []
+
+  - name: MarotteSignInFailing fires while the state is failing and clears when it recovers
+    interval: 1m
+    input_series:
+      - series: 'marotte_signin_state{job="marotte",instance="a:9847",state="failing"}'
+        values: "0 1 1 0"
+      - series: 'marotte_signin_state{job="marotte",instance="a:9847",state="ok"}'
+        values: "1 0 0 1"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: MarotteSignInFailing
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: MarotteSignInFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", state: failing}
+            exp_annotations:
+              summary: "marotte cannot renew the Kiro sign-in"
+              description: >
+                Kiro's sign-in service has not answered marotte's renewals for 2
+                minutes or more, which is usually an outage on Kiro's side. Chats
+                and workflow steps fail until it answers again. marotte keeps
+                retrying and resumes the workflows it held by itself.
+      - eval_time: 3m
+        alertname: MarotteSignInFailing
+        exp_alerts: []
+
+  - name: MarotteSignedOut fires on an ended sign-in and not on a deliberate sign-out
+    interval: 1m
+    input_series:
+      - series: 'marotte_signin_state{job="marotte",instance="a:9847",state="signed_out"}'
+        values: "0 1 0 0"
+      - series: 'marotte_signin_state{job="marotte",instance="a:9847",state="none"}'
+        values: "0 0 1 1"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MarotteSignedOut
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", state: signed_out}
+            exp_annotations:
+              summary: "marotte's Kiro sign-in ended"
+              description: >
+                Kiro refused marotte's sign-in or its renewal, so every chat and
+                workflow step fails. Sign in again from the account menu in
+                marotte. When marotte signs in with KIRO_API_KEY, Kiro refused the
+                key: replace it in marotte's environment, then restart marotte.
+      - eval_time: 3m
+        alertname: MarotteSignedOut
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: MarotteSignInFailing
+        exp_alerts: []
+
+  - name: MarotteRuleEngineWriteFailing fires after 5 minutes of failed writes and clears on the first good one
+    interval: 1m
+    input_series:
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="a:9847"}'
+        values: "0 1x10 0x5"
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="b:9847"}'
+        values: "0x16"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MarotteRuleEngineWriteFailing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MarotteRuleEngineWriteFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte's Bot rules are stopped: it cannot save a Bot"
+              description: >
+                marotte could not write a Bot's record for 5 minutes, so every
+                Bot's rules evaluate and send nothing. Nothing is lost: they
+                resume on the first write that works. Check the config volume's
+                free space and permissions.
+      - eval_time: 12m
+        alertname: MarotteRuleEngineWriteFailing
+        exp_alerts: []
+
+  - name: MarotteBotGitSiteUnreadable fires after 30 minutes and not for a site that comes back
+    interval: 1m
+    input_series:
+      - series: 'marotte_rule_looks_failing{job="marotte",instance="a:9847"}'
+        values: "0 2x35 0x5"
+      - series: 'marotte_rule_looks_failing{job="marotte",instance="b:9847"}'
+        values: "0 1x20 0x2 1x18"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MarotteBotGitSiteUnreadable
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: MarotteBotGitSiteUnreadable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte cannot read a git site that a Bot waits for"
+              description: >
+                For 30 minutes there was always a Bot's rule whose git site marotte
+                could not read, so nothing there wakes the Bot. The rule's card in
+                the Bot says why. Often the account needs a new sign-in.
+      - eval_time: 38m
+        alertname: MarotteBotGitSiteUnreadable
+        exp_alerts: []
+
+  - name: MarotteRulesStalled fires when no look came for 10 minutes, and leaves a dead engine and failing writes to their own rules
+    interval: 1m
+    input_series:
+      - series: 'marotte_rule_engine_deadline_timestamp_seconds{job="marotte",instance="a:9847"}'
+        values: "0+60x5 300x20 1560+60x5"
+      - series: 'marotte_rule_engine_last_success_timestamp_seconds{job="marotte",instance="a:9847"}'
+        values: "0+60x5 300x20 1560+60x5"
+      - series: 'marotte_engine_up{job="marotte",instance="a:9847"}'
+        values: "1x40"
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="a:9847"}'
+        values: "0x40"
+      # The loop runs and cannot read a Bot.
+      - series: 'marotte_rule_engine_deadline_timestamp_seconds{job="marotte",instance="unread:9847"}'
+        values: "120+60x40"
+      - series: 'marotte_rule_engine_last_success_timestamp_seconds{job="marotte",instance="unread:9847"}'
+        values: "0+60x5 300x35"
+      - series: 'marotte_engine_up{job="marotte",instance="unread:9847"}'
+        values: "1x40"
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="unread:9847"}'
+        values: "0x40"
+      # Just started: the engine is ready before the first look.
+      - series: 'marotte_rule_engine_deadline_timestamp_seconds{job="marotte",instance="new:9847"}'
+        values: "0x1 120+60x38"
+      - series: 'marotte_rule_engine_last_success_timestamp_seconds{job="marotte",instance="new:9847"}'
+        values: "0x1 120+60x38"
+      - series: 'marotte_engine_up{job="marotte",instance="new:9847"}'
+        values: "1x40"
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="new:9847"}'
+        values: "0x40"
+      - series: 'marotte_rule_engine_deadline_timestamp_seconds{job="marotte",instance="down:9847"}'
+        values: "0x40"
+      - series: 'marotte_rule_engine_last_success_timestamp_seconds{job="marotte",instance="down:9847"}'
+        values: "0x40"
+      - series: 'marotte_engine_up{job="marotte",instance="down:9847"}'
+        values: "0x40"
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="down:9847"}'
+        values: "0x40"
+      - series: 'marotte_rule_engine_deadline_timestamp_seconds{job="marotte",instance="full:9847"}'
+        values: "0x40"
+      - series: 'marotte_rule_engine_last_success_timestamp_seconds{job="marotte",instance="full:9847"}'
+        values: "0x40"
+      - series: 'marotte_engine_up{job="marotte",instance="full:9847"}'
+        values: "1x40"
+      - series: 'marotte_rule_engine_write_failing{job="marotte",instance="full:9847"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MarotteRulesStalled
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: MarotteRulesStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte may no longer wake a Bot"
+              description: >
+                marotte has not looked through its Bots' rules for several minutes,
+                or it cannot read a chat that is a Bot or may be one. The log
+                names such a chat. Without one in the log, restart marotte.
+          - exp_labels: {severity: critical, job: marotte, instance: "unread:9847"}
+            exp_annotations:
+              summary: "marotte may no longer wake a Bot"
+              description: >
+                marotte has not looked through its Bots' rules for several minutes,
+                or it cannot read a chat that is a Bot or may be one. The log
+                names such a chat. Without one in the log, restart marotte.
+      - eval_time: 27m
+        alertname: MarotteRulesStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, job: marotte, instance: "unread:9847"}
+            exp_annotations:
+              summary: "marotte may no longer wake a Bot"
+              description: >
+                marotte has not looked through its Bots' rules for several minutes,
+                or it cannot read a chat that is a Bot or may be one. The log
+                names such a chat. Without one in the log, restart marotte.
+
+  - name: MarotteRuleDeliveryFailing fires for a prompt given up on in the last 30 minutes
+    interval: 1m
+    input_series:
+      - series: 'marotte_rule_deliveries_total{job="marotte",instance="a:9847",outcome="failed"}'
+        values: "0x5 1x45"
+      - series: 'marotte_rule_deliveries_total{job="marotte",instance="a:9847",outcome="delivered"}'
+        values: "0+1x50"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MarotteRuleDeliveryFailing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MarotteRuleDeliveryFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte gave up on a Bot rule's prompt"
+              description: >
+                marotte gave up on a Bot rule's prompt: 10 tries failed, or the
+                rule could not be evaluated or rendered, or its text was refused.
+                The rule's card says why. Check that the agent engine is up.
+      - eval_time: 34m
+        alertname: MarotteRuleDeliveryFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte gave up on a Bot rule's prompt"
+              description: >
+                marotte gave up on a Bot rule's prompt: 10 tries failed, or the
+                rule could not be evaluated or rendered, or its text was refused.
+                The rule's card says why. Check that the agent engine is up.
+      - eval_time: 35m
+        alertname: MarotteRuleDeliveryFailing
+        exp_alerts: []
+
+  - name: MarotteBotTurnNeedsApproval fires for a refused answer in the last 24 hours
+    interval: 1m
+    input_series:
+      - series: 'marotte_bot_unattended_answers_total{job="marotte",instance="a:9847",answer="refused"}'
+        values: "0x5 1x1500"
+      - series: 'marotte_bot_unattended_answers_total{job="marotte",instance="a:9847",answer="approved"}'
+        values: "0x5 1x1500"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MarotteBotTurnNeedsApproval
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MarotteBotTurnNeedsApproval
+        exp_alerts: &bot_refused
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", answer: refused}
+            exp_annotations:
+              summary: "marotte refused a tool for a Bot turn nobody watched"
+              description: >
+                A Bot's rule started a turn, the agent asked to approve a tool
+                with nobody watching, and marotte refused it. Add a permission
+                rule for that tool, or turn on approval under Unattended Bot
+                turns in Settings.
+      - eval_time: 24h4m
+        alertname: MarotteBotTurnNeedsApproval
+        exp_alerts: *bot_refused
+      - eval_time: 24h5m
+        alertname: MarotteBotTurnNeedsApproval
+        exp_alerts: []
+
+  - name: MarotteBotTurnSelfApproved fires for an approved answer in the last 24 hours
+    interval: 1m
+    input_series:
+      - series: 'marotte_bot_unattended_answers_total{job="marotte",instance="a:9847",answer="approved"}'
+        values: "0x5 2x1500"
+      - series: 'marotte_bot_unattended_answers_total{job="marotte",instance="a:9847",answer="refused"}'
+        values: "0x5 1x1500"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MarotteBotTurnSelfApproved
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MarotteBotTurnSelfApproved
+        exp_alerts: &bot_approved
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847", answer: approved}
+            exp_annotations:
+              summary: "marotte approved a tool for a Bot turn nobody watched"
+              description: >
+                A Bot's rule started a turn and marotte approved its tool
+                request with nobody watching, because approval under Unattended
+                Bot turns is on. A rule's prompt can carry text
+                other people wrote. Turn the setting off to refuse instead.
+      - eval_time: 24h4m
+        alertname: MarotteBotTurnSelfApproved
+        exp_alerts: *bot_approved
+      - eval_time: 24h5m
+        alertname: MarotteBotTurnSelfApproved
+        exp_alerts: []
+
+  - name: MarotteRunRetentionFailing fires for an hour after a removal fails
+    interval: 1m
+    input_series:
+      - series: 'marotte_retention_removal_failures_total{job="marotte",instance="a:9847"}'
+        values: "0x5 1x90"
+      - series: 'marotte_retention_removal_failures_total{job="marotte",instance="b:9847"}'
+        values: "0x95"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MarotteRunRetentionFailing
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MarotteRunRetentionFailing
+        exp_alerts: &retention_failing
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte could not remove a finished workflow run's files"
+              description: >
+                In the last hour marotte failed to remove a finished workflow run
+                or its step logs from the agent engine's store. They stay on disk,
+                and enough of them slow the whole app down. The run retention
+                warning log lines name the path and the error; check the volume's
+                free space and permissions.
+      - eval_time: 64m
+        alertname: MarotteRunRetentionFailing
+        exp_alerts: *retention_failing
+      - eval_time: 65m
+        alertname: MarotteRunRetentionFailing
+        exp_alerts: []
+
+  - name: MarotteRetentionStalled fires once a deadline is two hours past, not before
+    interval: 1m
+    input_series:
+      # Due at 60s and never re-armed: over 7200s past from 2h2m, so pending until 2h12m.
+      - series: 'marotte_retention_deadline_timestamp_seconds{job="marotte",instance="a:9847"}'
+        values: "60x200"
+      # Re-armed on the hour ceiling: always ahead.
+      - series: 'marotte_retention_deadline_timestamp_seconds{job="marotte",instance="b:9847"}'
+        values: "3600+60x200"
+    alert_rule_test:
+      - eval_time: 2h11m
+        alertname: MarotteRetentionStalled
+        exp_alerts: []
+      - eval_time: 2h12m
+        alertname: MarotteRetentionStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte's retention passes have stopped"
+              description: >
+                marotte's retention scheduler, which removes old chats and finished
+                workflow runs, has not run when it was due. Old runs and their step
+                logs pile up in the agent engine's store until it runs again.
+                Restart marotte, and check its log for a retention pass that never
+                completed.
+
+  - name: MarotteRetentionStalled fires when the scheduler never armed
+    interval: 1m
+    input_series:
+      - series: 'marotte_retention_deadline_timestamp_seconds{job="marotte",instance="a:9847"}'
+        values: "0x20"
+      # Armed at its boot pass, within the first minute.
+      - series: 'marotte_retention_deadline_timestamp_seconds{job="marotte",instance="b:9847"}'
+        values: "0 3600x19"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: MarotteRetentionStalled
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MarotteRetentionStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte's retention passes have stopped"
+              description: >
+                marotte's retention scheduler, which removes old chats and finished
+                workflow runs, has not run when it was due. Old runs and their step
+                logs pile up in the agent engine's store until it runs again.
+                Restart marotte, and check its log for a retention pass that never
+                completed.
+
+  - name: MarotteStepIndexSignalMissing fires after 30 minutes without the engine's cost
+    interval: 1m
+    input_series:
+      - series: 'marotte_retention_index_signal_missing{job="marotte",instance="a:9847"}'
+        values: "0x5 1x40"
+      # Blind for 20 minutes only, then the lines come back.
+      - series: 'marotte_retention_index_signal_missing{job="marotte",instance="b:9847"}'
+        values: "0x5 1x20 0x20"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: MarotteStepIndexSignalMissing
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: MarotteStepIndexSignalMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte cannot see how slow the agent engine's session writes are"
+              description: >
+                The agent engine keeps creating sessions, but for 15 minutes its log
+                has shown none of the index-write lines marotte reads to decide when
+                to prune old workflow step logs. Until it sees them again, those logs
+                are pruned only by Days kept, and a busy store can slow the whole app
+                down. A kiro-cli upgrade that changed its log line is the likely
+                cause; check marotte's known upstream issues for that version.
+
+  - name: MarotteChatBackupFailing fires after three hours without a good backup
+    interval: 5m
+    input_series:
+      - series: 'marotte_chat_backup_failing{job="marotte",instance="a:9847"}'
+        values: "0x5 1x60"
+      # Good again after two hours.
+      - series: 'marotte_chat_backup_failing{job="marotte",instance="b:9847"}'
+        values: "0x5 1x24 0x36"
+    alert_rule_test:
+      - eval_time: 3h25m
+        alertname: MarotteChatBackupFailing
+        exp_alerts: []
+      - eval_time: 3h35m
+        alertname: MarotteChatBackupFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: marotte, instance: "a:9847"}
+            exp_annotations:
+              summary: "marotte could not make last night's backup of the chats"
+              description: >
+                marotte tries again every hour, and its log says why. Most often the
+                disk of /config has no room for two more copies of the database.

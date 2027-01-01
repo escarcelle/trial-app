@@ -1,0 +1,475 @@
+{
+  "doc": [
+    "The oracle for where a run of tool cards ends in a turn's own lane, read by",
+    "static-src/tool-runs-contract.test.ts off the groups static-src/messages-blocks.ts indexGroups",
+    "mounts. status_off_hook_rows is also read by internal/chat's TestToolRunsContract_ServerHalf",
+    "through hiddenHookIDs, which find filters by. Each reader builds its own entries from these cases.",
+    "",
+    "body lists the turn's entries after its turn_open, in order; lane is \"\" when absent. runs lists",
+    "the chat lane's tool-card runs in order, each by its call ids. lane_runs, when present, lists",
+    "each delegate lane's runs the same way, as that delegate's own page draws them; a delegate lane",
+    "with a tool call is always listed. later_wake, when present, is a turn_wake payload recorded in a",
+    "later turn of the same chat. pane_runs, when present, is what a workflow run's tab draws instead",
+    "of runs: the tab is its own surface, where every mention of a run seats on its card.",
+    "",
+    "Every tool call here is a plain command, a read, a write, a steering box, a hook, a delegate's",
+    "invocation or a mention of a workflow run, and only an invocation or a mention that seats on the",
+    "run's card ends a run. The PostToolUse and PermissionRequest hooks right after such a card, and the PreToolUse hooks",
+    "right before it in a run of hooks only, are that card's, each set a run of its own.",
+    "status_off_hook_rows, when present, lists the chat lane's hooks drawn as rows while",
+    "hooks.showStatus is off: a quiet hook hides beside a failed, denied or declined card as beside a",
+    "passing one, and a hook whose result carries printed (its output printed before a bound cut it)",
+    "keeps its row. Which other hooks hide is hook_visibility_test.go's."
+  ],
+  "cases": [
+    {
+      "name": "consecutive commands are one run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "prose ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "x1", "kind": "text", "payload": { "text": "Now the tests." } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "results, binds, run names, deliveries, clears and reconciles end nothing",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "in_progress" } },
+        { "id": "c1:result", "kind": "tool_result", "payload": { "status": "completed" } },
+        { "id": "b1", "kind": "turn_bind", "payload": { "kas_message_id": "k-1" } },
+        { "id": "n1", "kind": "run_named", "payload": { "run": "wf_0123456789abcdef", "name": "publish-docs" } },
+        { "id": "d1", "kind": "steer_delivered", "payload": { "steer_id": "wfmsg-z", "read_ts": 1 } },
+        { "id": "k1", "kind": "steer_cleared", "payload": { "cause": "boundary", "session": "sess-a", "ids": ["notify-z"] } },
+        { "id": "r1", "kind": "reconciled", "payload": { "turn": "t-1" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "the reader's steer ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "s1", "kind": "steer", "payload": { "text": "skip the race run", "origin": "user", "state": "read" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "a steer a delegate read still ends the chat's run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "s1", "kind": "steer", "lane": "sub-1", "payload": { "text": "skip the race run", "origin": "user", "state": "read" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "a step message a later wake draws does not end a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "wfmsg-a", "kind": "steer", "payload": { "text": "step 2 is done", "origin": "step", "state": "read" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "later_wake": { "reason": "step_message", "run": "wf_0123456789abcdef", "steers": [{ "id": "wfmsg-a", "text": "step 2 is done" }] },
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "a row a later re-delivery draws does not end a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "wfmsg-b", "kind": "steer", "payload": { "text": "step 3 is done", "origin": "step", "state": "read" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "later_wake": { "reason": "rewake", "steers": [{ "id": "wfmsg-b", "text": "step 3 is done" }] },
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "a later wake that draws no rows leaves the step message ending a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "wfmsg-c", "kind": "steer", "payload": { "text": "step 4 is done", "origin": "step", "state": "read" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "later_wake": { "reason": "run_finished", "run": "wf_0123456789abcdef", "run_status": "completed", "steers": [{ "id": "wfmsg-c", "text": "step 4 is done" }] },
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "a dropped agent note the turn read does not end a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "notify-a", "kind": "steer", "payload": { "text": "lint is clean", "origin": "agent", "state": "dropped" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } },
+        { "id": "wfmsg-d:delivered", "kind": "steer_delivered", "payload": { "steer_id": "wfmsg-d", "kas_id": "notify-a", "read_ts": 2 } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "a dropped agent note nothing read ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "notify-b", "kind": "steer", "payload": { "text": "lint is clean", "origin": "agent", "state": "dropped" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "only the newest rewind row ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "rv1", "kind": "turn_revert", "payload": { "from": "t-0", "from_n": 1, "through": "t-0" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } },
+        { "id": "rv2", "kind": "turn_revert", "payload": { "from": "t-0", "from_n": 1, "through": "t-0" } },
+        { "id": "c3", "kind": "tool_call", "payload": { "id": "t-c3", "title": "go build", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"], ["c3"]]
+    },
+    {
+      "name": "only the first plan ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "p1", "kind": "plan", "payload": { "entries": [{ "content": "test", "priority": "medium", "status": "pending" }] } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } },
+        { "id": "p2", "kind": "plan", "payload": { "entries": [{ "content": "test", "priority": "medium", "status": "completed" }] } },
+        { "id": "c3", "kind": "tool_call", "payload": { "id": "t-c3", "title": "go build", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2", "c3"]]
+    },
+    {
+      "name": "the agent's acknowledgement ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "a1", "kind": "steer_ack", "payload": { "steer_id": "s-0", "text": "skipping it" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "a delegate's prose does not end the chat's run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "x1", "lane": "sub-1", "kind": "text", "payload": { "text": "delegate" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "a re-pin and the fallback that explains it end a run once",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "m1", "kind": "model_switched", "payload": { "from": "model-a", "to": "model-b", "reason": "unavailable" } },
+        { "id": "f1", "kind": "model_fallback", "payload": { "from": "model-a", "to": "model-b", "trigger": "unavailable" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "a sub-agent's fallback an earlier build recorded does not end a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "f1", "kind": "model_fallback", "payload": { "from": "model-a", "to": "model-b", "trigger": "unavailable", "subagent": true } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "a delegate's invocation opens its own box",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]]
+    },
+    {
+      "name": "a repeated invocation of a delegate whose card is open draws nothing and ends no run",
+      "body": [
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "i2", "kind": "tool_call", "payload": { "id": "t-i2", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "engine bookkeeping neither joins nor ends a run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "q1", "kind": "tool_call", "payload": { "id": "t-q1", "title": "Fetching your cloud config", "kind": "other", "status": "in_progress" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]]
+    },
+    {
+      "name": "the reader's steer does not end a delegate's run",
+      "body": [
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "s1", "kind": "steer", "payload": { "text": "skip the race run", "origin": "user", "state": "read" } },
+        { "id": "d2", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [],
+      "lane_runs": { "sub-1": [["d1", "d2"]] }
+    },
+    {
+      "name": "a delegate's prose ends its own run and not the chat's",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "ls", "kind": "execute", "status": "completed" } },
+        { "id": "x1", "lane": "sub-1", "kind": "text", "payload": { "text": "delegate" } },
+        { "id": "d2", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d2", "title": "cat go.mod", "kind": "execute", "status": "completed" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1", "c2"]],
+      "lane_runs": { "sub-1": [["d1"], ["d2"]] }
+    },
+    {
+      "name": "only a delegate's newest rewind row ends its run",
+      "body": [
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "v1", "lane": "sub-1", "kind": "turn_revert", "payload": { "from": "t-0", "from_n": 1, "through": "t-0" } },
+        { "id": "d2", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d2", "title": "go test", "kind": "execute", "status": "completed" } },
+        { "id": "v2", "lane": "sub-1", "kind": "turn_revert", "payload": { "from": "t-0", "from_n": 1, "through": "t-0" } },
+        { "id": "d3", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d3", "title": "go build", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [],
+      "lane_runs": { "sub-1": [["d1", "d2"], ["d3"]] }
+    },
+    {
+      "name": "a steering box after the read that triggered it joins the read's run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "Read go.mod", "kind": "read", "status": "in_progress" } },
+        { "id": "c1:result", "kind": "tool_result", "payload": { "status": "completed" } },
+        { "id": "g1", "kind": "tool_call", "payload": { "id": "steering-1", "title": "Steering loaded: go.md", "kind": "steering", "status": "completed", "steering_docs": ["file:///w/.kiro/steering/go.md"] } }
+      ],
+      "runs": [["c1", "g1"]]
+    },
+    {
+      "name": "a steering box after prose opens its own run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "Read go.mod", "kind": "read", "status": "completed" } },
+        { "id": "x1", "kind": "text", "payload": { "text": "Now the steering." } },
+        { "id": "g1", "kind": "tool_call", "payload": { "id": "steering-1", "title": "Steering loaded: go.md", "kind": "steering", "status": "completed", "steering_docs": ["file:///w/.kiro/steering/go.md"] } }
+      ],
+      "runs": [["c1"], ["g1"]]
+    },
+    {
+      "name": "a delegate's steering box joins the delegate's run and not the chat's",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "Read go.mod", "kind": "read", "status": "completed" } },
+        { "id": "g1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "steering-1", "title": "Steering loaded: go.md", "kind": "steering", "status": "completed", "steering_docs": ["file:///w/.kiro/steering/go.md"] } },
+        { "id": "x1", "kind": "text", "payload": { "text": "The delegate is reading." } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["c2"]],
+      "lane_runs": { "sub-1": [["d1", "g1"]] }
+    },
+    {
+      "name": "a delegate's own calls, stamped with its id, are one run on its page",
+      "body": [
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "go vet", "kind": "execute", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "d2", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d2", "title": "go test", "kind": "execute", "status": "completed", "agent_subtask_id": "sub-1" } }
+      ],
+      "runs": [],
+      "lane_runs": { "sub-1": [["d1", "d2"]] }
+    },
+    {
+      "name": "a grandchild delegate's card ends its parent delegate's run on that delegate's page",
+      "body": [
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "go vet", "kind": "execute", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "g1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-g1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-2" } },
+        { "id": "d2", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d2", "title": "go test", "kind": "execute", "status": "completed", "agent_subtask_id": "sub-1" } }
+      ],
+      "runs": [],
+      "lane_runs": { "sub-1": [["d1"], ["d2"]] }
+    },
+    {
+      "name": "only a run's first mention in the chat's lane opens its card, and a later one joins the run",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "Run Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "Inspect Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } },
+        { "id": "c3", "kind": "tool_call", "payload": { "id": "t-c3", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c2", "c3"]],
+      "pane_runs": [["c3"]]
+    },
+    {
+      "name": "a delegate's mention of a run leaves the chat's first mention its card",
+      "body": [
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "Run Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } },
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "Inspect Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["c2"]],
+      "lane_runs": { "sub-1": [] }
+    },
+    {
+      "name": "on a delegate's page a run's card ends the run and a later mention draws nothing",
+      "body": [
+        { "id": "d1", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "d2", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d2", "title": "Run Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } },
+        { "id": "d3", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d3", "title": "go build", "kind": "execute", "status": "completed" } },
+        { "id": "d4", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d4", "title": "Inspect Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } },
+        { "id": "d5", "lane": "sub-1", "kind": "tool_call", "payload": { "id": "t-d5", "title": "go test", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [],
+      "lane_runs": { "sub-1": [["d1"], ["d3", "d5"]] }
+    },
+    {
+      "name": "a delegate's hooks after the agent's text are runs of their own",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "x1", "kind": "text", "payload": { "text": "Now the delegate." } },
+        { "id": "h1", "kind": "tool_call", "payload": { "id": "t-h1", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "h2", "kind": "tool_call", "payload": { "id": "t-h2", "title": "Hook fired: notify", "kind": "hook", "status": "completed", "hook_trigger": "PostToolUse" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "Read File", "kind": "read", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["h1"], ["h2"], ["c2"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a failed delegate's quiet hooks after the agent's text hide like a passing one's",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "x1", "kind": "text", "payload": { "text": "Now the delegate." } },
+        { "id": "h1", "kind": "tool_call", "payload": { "id": "t-h1", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "failed", "agent_subtask_id": "sub-1" } },
+        { "id": "h2", "kind": "tool_call", "payload": { "id": "t-h2", "title": "Hook fired: notify", "kind": "hook", "status": "completed", "hook_trigger": "PostToolUse" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "Read File", "kind": "read", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["h1"], ["h2"], ["c2"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a failed run launch's quiet hooks after the agent's text hide like a passing one's",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "x1", "kind": "text", "payload": { "text": "Now the run." } },
+        { "id": "h1", "kind": "tool_call", "payload": { "id": "t-h1", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "l1", "kind": "tool_call", "payload": { "id": "t-l1", "title": "Run Workflow", "kind": "other", "status": "failed", "workflow_id": "wf-1" } },
+        { "id": "h2", "kind": "tool_call", "payload": { "id": "t-h2", "title": "Hook fired: notify", "kind": "hook", "status": "completed", "hook_trigger": "PostToolUse" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "Read File", "kind": "read", "status": "completed" } }
+      ],
+      "runs": [["c1"], ["h1"], ["h2"], ["c2"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "hooks between two delegates' cards split at the first that is not the earlier card's",
+      "body": [
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "failed", "agent_subtask_id": "sub-1" } },
+        { "id": "h1", "kind": "tool_call", "payload": { "id": "t-h1", "title": "Hook fired: notify", "kind": "hook", "status": "completed", "hook_trigger": "PostToolUse" } },
+        { "id": "h2", "kind": "tool_call", "payload": { "id": "t-h2", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "i2", "kind": "tool_call", "payload": { "id": "t-i2", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-2" } }
+      ],
+      "runs": [["h1"], ["h2"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a guard right after a delegate's card is the next call's",
+      "body": [
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "failed", "agent_subtask_id": "sub-1" } },
+        { "id": "h1", "kind": "tool_call", "payload": { "id": "t-h1", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } }
+      ],
+      "runs": [["h1", "c1"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a guard after a failed command stays in that command's run before a delegate's card",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "failed" } },
+        { "id": "h1", "kind": "tool_call", "payload": { "id": "t-h1", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } }
+      ],
+      "runs": [["c1", "h1"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a write's guards filed after the write stay in its run before a run launch",
+      "body": [
+        { "id": "e1", "kind": "tool_call", "payload": { "id": "t-e1", "title": "Write File", "kind": "edit", "status": "in_progress" } },
+        { "id": "g1", "kind": "tool_call", "payload": { "id": "t-g1", "title": "Hook fired: spec freeze", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "g2", "kind": "tool_call", "payload": { "id": "t-g2", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "g3", "kind": "tool_call", "payload": { "id": "t-g3", "title": "Hook fired: budget guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "e1:result", "kind": "tool_result", "payload": { "status": "completed" } },
+        { "id": "l1", "kind": "tool_call", "payload": { "id": "t-l1", "title": "Run Workflow", "kind": "other", "status": "completed", "workflow_id": "wf-1" } }
+      ],
+      "runs": [["e1", "g1", "g2", "g3"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "quiet guards hide beside failed commands, as in a run of shell commands",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "git status", "kind": "execute", "status": "completed" } },
+        { "id": "g1", "kind": "tool_call", "payload": { "id": "t-g1", "title": "Hook fired: Destructive command guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "git commit", "kind": "execute", "status": "failed" } },
+        { "id": "g2", "kind": "tool_call", "payload": { "id": "t-g2", "title": "Hook fired: Destructive command guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "c3", "kind": "tool_call", "payload": { "id": "t-c3", "title": "go test", "kind": "execute", "status": "failed" } },
+        { "id": "g3", "kind": "tool_call", "payload": { "id": "t-g3", "title": "Hook fired: Destructive command guard", "kind": "hook", "status": "completed", "hook_trigger": "PostToolUse" } }
+      ],
+      "runs": [["c1", "g1", "c2", "g2", "c3", "g3"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a hook that printed before the preview cut its output keeps its row",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "git status", "kind": "execute", "status": "completed" } },
+        { "id": "g1", "kind": "tool_call", "payload": { "id": "t-g1", "title": "Hook fired: Destructive command guard", "kind": "hook", "status": "in_progress", "hook_trigger": "PostToolUse" } },
+        { "id": "g1:result", "kind": "tool_result", "payload": { "status": "completed", "output": "      \n      ", "printed": true, "has_full": true, "output_bytes": 16384 } },
+        { "id": "g2", "kind": "tool_call", "payload": { "id": "t-g2", "title": "Hook fired: Destructive command guard", "kind": "hook", "status": "completed", "hook_trigger": "PostToolUse" } }
+      ],
+      "runs": [["c1", "g1", "g2"]],
+      "status_off_hook_rows": ["g1"]
+    },
+    {
+      "name": "a passing call's quiet PermissionRequest hook folds into its box",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "completed" } },
+        { "id": "p1", "kind": "tool_call", "payload": { "id": "t-p1", "title": "Hook fired: gate", "kind": "hook", "status": "completed", "hook_trigger": "PermissionRequest" } }
+      ],
+      "runs": [["c1", "p1"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a refused call's quiet PermissionRequest hook hides like a passing call's",
+      "body": [
+        { "id": "c1", "kind": "tool_call", "payload": { "id": "t-c1", "title": "go vet", "kind": "execute", "status": "failed" } },
+        { "id": "p1", "kind": "tool_call", "payload": { "id": "t-p1", "title": "Hook fired: gate", "kind": "hook", "status": "completed", "hook_trigger": "PermissionRequest" } }
+      ],
+      "runs": [["c1", "p1"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a delegate's PermissionRequest hook after its card is the card's, a run of its own",
+      "body": [
+        { "id": "x1", "kind": "text", "payload": { "text": "Now the delegate." } },
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-1" } },
+        { "id": "p1", "kind": "tool_call", "payload": { "id": "t-p1", "title": "Hook fired: gate", "kind": "hook", "status": "completed", "hook_trigger": "PermissionRequest" } },
+        { "id": "c2", "kind": "tool_call", "payload": { "id": "t-c2", "title": "Read File", "kind": "read", "status": "completed" } }
+      ],
+      "runs": [["p1"], ["c2"]],
+      "status_off_hook_rows": []
+    },
+    {
+      "name": "a refused delegate's quiet PermissionRequest hook after its card hides",
+      "body": [
+        { "id": "i1", "kind": "tool_call", "payload": { "id": "t-i1", "title": "invokeSubAgent", "kind": "other", "status": "failed", "agent_subtask_id": "sub-1" } },
+        { "id": "p1", "kind": "tool_call", "payload": { "id": "t-p1", "title": "Hook fired: gate", "kind": "hook", "status": "completed", "hook_trigger": "PermissionRequest" } },
+        { "id": "h2", "kind": "tool_call", "payload": { "id": "t-h2", "title": "Hook fired: seat guard", "kind": "hook", "status": "completed", "hook_trigger": "PreToolUse" } },
+        { "id": "i2", "kind": "tool_call", "payload": { "id": "t-i2", "title": "invokeSubAgent", "kind": "other", "status": "completed", "agent_subtask_id": "sub-2" } }
+      ],
+      "runs": [["p1"], ["h2"]],
+      "status_off_hook_rows": []
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+package agent
+
+import (
+	"net/http"
+
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/marotte/internal/buffer"
+	"github.com/cplieger/marotte/internal/httpreply"
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+func (rt *Runtime) handleFileChanges(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		httpreply.MethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	chatID := r.URL.Query().Get("chat_id")
+	if chatID == "" {
+		httpreply.BadRequest(w, "chat_id is required")
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		httpreply.BadRequest(w, "path query param is required")
+		return
+	}
+	ranges := rt.lines.Get(marotte.ChatID(chatID), path)
+	if ranges == nil {
+		ranges = []buffer.LineRange{}
+	}
+	httpserver.WriteJSON(w, map[string]any{"changes": ranges})
+}
