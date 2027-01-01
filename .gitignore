@@ -1,0 +1,10 @@
+# DRY_RUN artifact from scripts/publish.sh
+/tool-catalog.json
+
+# Local agent state
+**/.app-review/
+**/.judgement/
+**/.steering-maintenance/
+
+# Agent workflow scratch
+.agents/

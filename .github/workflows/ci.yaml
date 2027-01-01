@@ -3,7 +3,7 @@ on:
   pull_request:
   merge_group:
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "48 3 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     uses: escarcelle/ci/.github/workflows/validate.yaml@8e029bc03ff207ddf30dbe245699d96e550502df # v1.0.0-dev.61
   look:
     needs: ci
-    if: ${{ !cancelled() && github.ref_name == 'dev' }}
+    if: ${{ !cancelled() && github.ref_name == 'main' }}
     permissions:
       actions: write
       contents: write # for the badges
