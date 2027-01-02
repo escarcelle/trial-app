@@ -3,7 +3,7 @@ on:
   pull_request:
   merge_group:
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "48 3 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: escarcelle/ci/.github/workflows/validate.yaml@15a4b505d1d3fe312859de8954d9273d3bd70dc2 # v1.0.0-dev.80
+    uses: escarcelle/ci/.github/workflows/validate.yaml@dbb5bc2f459dd9465cadf58d6152828fa5bda372 # trial
   look:
     needs: ci
     if: ${{ !cancelled() && github.ref_name == 'dev' }}
@@ -22,6 +22,6 @@ jobs:
       issues: write
       packages: read
       security-events: write # for the list of holes in the image
-    uses: escarcelle/ci/.github/workflows/look.yaml@15a4b505d1d3fe312859de8954d9273d3bd70dc2 # v1.0.0-dev.80
+    uses: escarcelle/ci/.github/workflows/look.yaml@dbb5bc2f459dd9465cadf58d6152828fa5bda372 # trial
     with:
       checks: ${{ needs.ci.result }}

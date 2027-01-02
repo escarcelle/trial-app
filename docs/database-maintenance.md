@@ -1,0 +1,207 @@
+# Database maintenance
+
+This page covers the two databases trouvere keeps, their backups, what an update does to them, what to do when one cannot be opened, and how to look at their size. The commands use `/opt/appdata/trouvere`, the host folder the example `compose.yaml` mounts at `/data`. Use your own folder if it differs.
+
+## The files
+
+| File | What it holds |
+| --- | --- |
+| `/data/sqlite-live/trouvere.db` | your library as the media sources list it, the locks, the download history, the subtitles trouvere manages with the text each had before trouvere timed it, the jobs, and all settings but those of the sign-in |
+| `/data/sqlite-live/accounts.db` | the people who sign in, their sessions and API keys, how trouvere is reached, and the security log |
+
+Both databases have more files beside them while trouvere runs, such as `trouvere.db-wal`, which holds the newest saves. They belong together, so never move, copy or delete one alone.
+
+**Keep `sqlite-live` out of your backup tool.** A copy made while trouvere runs can lack the newest saves, and trouvere refuses to open one. Save the [backups](#backups) trouvere makes instead.
+
+The `sqlite-live` folder has to be on a local disk. On a network share, NFS or SMB, SQLite cannot keep the file safe, so trouvere does not open it there. When nothing is mounted at `/data`, a new trouvere ends at its start with `the data folder is not mounted`.
+
+## Backups
+
+trouvere makes a backup of both databases every night, into `/data/backups`, and keeps the newest 7 of each. The [`backups` section](configuration.md#backups) changes the hour and the number. While nobody can sign in because the accounts cannot be read, and for 24 hours after that, every backup stays. trouvere notes that in `keep-all.json` beside the databases. Each one is a file such as `trouvere-20270115T010000Z.db` or `trouvere-accounts-20270115T010000Z.db`, named after its time in UTC, and was read back and compared before it counts. Copy the folder to another machine with your own backup tool, and leave out names that begin with `.partial-`.
+
+A backup holds the locks, the download history, the subtitles trouvere manages and the list of your titles. It also holds the settings, and the names of the people who sign in. It leaves out what trouvere finds again by itself, such as the tracks inside each video.
+
+**No backup holds a password, a key or a token,** of you or of a service. So keep a copy of `/data/keys` and of `/data/tls/root.pem` in another safe place. [When the key file is gone](#when-the-key-file-is-gone) says what happens without the first.
+
+Whoever has the right `settings` chooses the folder, the hour and the number, an API key too. To bring a backup back, to delete one and to keep fewer is for a person who may manage users and has just signed in.
+
+The calls below come from two pages. `api` and its key are those of [Set up trouvere with commands](setup.md), and `person` is somebody signed in who may manage users, as in [Give trouvere its address](hardening.md#give-trouvere-its-address).
+
+### Make one now
+
+A key with the right `settings` starts a backup, once in 5 minutes. That suits a script that updates trouvere:
+
+```bash
+api -X POST "$url/backups/make"
+```
+
+The answer names the attempt. `api "$url/backups/attempts/<attempt>"` has `ended` once it is over, and `failed` says why there is none.
+
+### Send them to another folder
+
+1. Mount the folder below `/backups` in your compose file. A network share is fine:
+
+   ```yaml
+       volumes:
+         - "/mnt/nas/trouvere:/backups/nas"
+   ```
+
+2. Start the container again with `docker compose up -d trouvere`.
+3. Choose the folder by its name. `api "$url/backups/folders"` lists the names.
+
+   ```bash
+   api --json '{"folder": "nas"}' "$url/backups/move"
+   ```
+
+The backups that are there already stay where they are. trouvere remembers the folder in `/data/backups` and not in its database, so it still finds your backups after the database is lost. When the share is away, no backup is made anywhere else, and the condition `backup_folder_gone` says so.
+
+### Bring one back
+
+This replaces everything people have saved since that backup, and trouvere starts again for it.
+
+1. List the backups with `person "$url/backups/runs"`. Each has its time, its size and how many titles, locks, subtitles and people are in it.
+2. Bring one back by its `run`:
+
+   ```bash
+   person --json '{"run": "<run>"}' "$url/backups/restore"
+   ```
+
+3. Wait until trouvere answers again. `change` in `person "$url/backups/state"` then has an `ended`. A `refused` beside it says why nothing was changed.
+
+`asks` beside a backup in the list has what you have to agree to first: `other_store` for a backup of another trouvere in the same folder or of databases that are gone, or `today_unreadable:trouvere` when the library of today cannot be read, so that what only it has is lost. Send the words along: `{"run": "<run>", "agreed": ["today_unreadable:trouvere"]}`. Without them the call answers `backup_not_agreed`.
+
+### Say that the settings are right
+
+After a restore, trouvere deletes no old backup until you have looked at the settings. The number of backups to keep does not come back with a restore: it is the one of today, or 7 where the databases were gone. `offered` in `person "$url/settings/backups"` has the one of the backup. Set yours first. Then take the `tag` of `person "$url/settings/sections"` and say that the settings are right:
+
+```bash
+person -X POST -H 'If-Match: "<tag>"' "$url/settings/confirm"
+```
+
+[When the databases are gone](#when-the-databases-are-gone), this also says that you go on without them.
+
+The databases of today stay for 30 days. `person "$url/backups/replaced"` lists them, and `backups/back` returns to one. Everybody stays signed in, and nobody gets a password or a right back that was taken away since.
+
+### Bring one back while trouvere is stopped
+
+Use these commands when a database does not open, or when nobody can sign in:
+
+1. Look that `/data/keys/trouvere.key` is in its place, or [the stop loses the key](#when-the-key-file-is-gone). Then stop the container with `docker compose stop trouvere`.
+2. List the backups with `docker compose run --rm trouvere store backups`.
+3. Bring one back with `docker compose run --rm trouvere store restore <name>`. Name the one of `trouvere` alone, unless the accounts are lost too. If the file of today is damaged, the command says so and names what to add, such as `--without-today=accounts`. It ends with the settings that count from the next start on, so you see what has changed back. No password or key is among them, and neither are your sources and media servers: look at those after the start.
+4. Start the container with `docker compose start trouvere`. It reads each media source again with a full scan.
+5. [Say that the settings are right](#say-that-the-settings-are-right). Until then no old backup is deleted.
+
+Everything saved since that backup is then no longer in the database. A stored key stays where its address is still the same, and the others are asked for again: `api "$url/sources"` and `api "$url/settings/sections"` from [Set up trouvere with commands](setup.md) say which. A backup of the accounts never brings back a person, a right or a password that you have changed since. On a new installation, or in place of a damaged file, it brings the names back with nobody allowed in, and `admin setup-token` prints the code for the first account. The replaced database stays for 30 days, and `store back` returns to it. `docker compose run --rm trouvere store help` lists all commands, which also check the database, make a backup and start over with an empty one.
+
+## When an update changes the database
+
+An update that needs other tables changes the database at its first start and keeps everything in it. Before it does, it copies the database into `sqlite-live/before`, and the copy stays for 30 days. A start that is cut off in the middle leaves the database as it was, and the next start begins again.
+
+A version older than the one that wrote the database refuses to open it, and changes nothing.
+
+## When a database cannot be opened
+
+When `trouvere.db` alone is damaged or missing, people sign in as before after about half a minute, and an admin [brings a backup back](#bring-one-back). `person "$url/status"` has the condition `store_unreadable` with the `reason`. Every other call and page answers with the reason, and nothing is searched. trouvere deletes no backup meanwhile. It starts again by itself after the restore, and also once somebody has put the files right by hand. The healthcheck fails until then, and `/readyz` answers `200`, so a proxy goes on sending people to trouvere.
+
+While the accounts cannot be opened, or neither database can, nobody can sign in and nothing is searched. The page and every API call answer with the reason, the healthcheck fails, and `docker logs trouvere` shows `store.file.open_failed` with the same reason. trouvere tries again every 30 seconds and goes on by itself once the database opens. Two things end the container instead: `another program has the database open`, and TLS certificates that cannot be opened or written, such as on a disk that is full. The log names each.
+
+`could not open the accounts` means `accounts.db`, and `could not open the state store` means `trouvere.db`. The reasons and what to do:
+
+- `another program has the database open`: a second trouvere runs on the same folder. Stop it and start the container again.
+- `the database lies on a network share, where it cannot work: move its folder to a local disk`: mount a folder of the host's own disk at `/data`.
+- `the database was copied or moved while trouvere ran`: if the file that ends in `-wal` lies beside it, both belong together. Stop the container and run `docker compose run --rm trouvere store confirm trouvere`, or `accounts` for the other one. Otherwise bring a [backup](#backups) back.
+- `the newest saves are missing beside the database`: put back the very file that ended in `-wal`, and never an older one. If somebody has opened the database with another program, the saves are in it already: run `docker compose run --rm trouvere store confirm trouvere --without-log`. Otherwise bring a [backup](#backups) back.
+- `the database's file is missing, and its newest saves are still beside it`: put the very file back. An older copy or a backup does not fit those saves. Only if the file is lost, move the one that ends in `-wal` to another folder, and bring a [backup](#backups) back.
+- `another build of trouvere wrote the database`: an update before version 1.0 can need a new database, and says so in its release notes. [Start over](#start-over-with-an-empty-library), or set `image:` in your `compose.yaml` back to the version you had.
+- `a newer version of trouvere wrote the database`: set `image:` in your `compose.yaml` back to the newer version. A backup does not help here.
+- `the disk has no room for a copy of the database`: an update needs free space of about the size of the database. Make room and start again.
+- With the reason `no_access`, `full` or `read_only` the data is as it was, and needs no backup. Give the folder to the user that trouvere runs as, make room on the disk, or mount the folder so that trouvere can write to it. With `next_start`, start the container again.
+- `the database is damaged` or `the database's file is missing`: bring a [backup](#backups) back, or start over as below.
+- `the data folder is not in its place, so nothing can be saved`: the folder was deleted or its disk went away while trouvere ran. Bring the disk back, and everything saved before is there again. If somebody has deleted the folder, bring a [backup](#backups) back. Nothing after that moment counted as saved.
+
+### Start over with an empty library
+
+You lose the settings, the media sources and servers, the subtitle sites, the locks, the download history, and which subtitles trouvere manages. The subtitle files stay on disk, and trouvere lists them as not managed. The accounts stay, since they are in a file of their own. If you have a [backup](#backups), bring that back instead.
+
+1. Stop the container with `docker compose stop trouvere`.
+2. Run `docker compose run --rm trouvere store reset trouvere`. What was there stays for 30 days, and `store back` returns to it.
+3. Start the container.
+4. Set it up again from [step 3 of the setup](setup.md#3-create-an-api-key) on. The library then fills itself from your media sources and the files on disk.
+
+### Start over with no accounts
+
+You do not need this when somebody has forgotten a password: `docker exec trouvere /trouvere admin temporary-password <name>` prints one that works once.
+
+1. Stop the container with `docker compose stop trouvere`.
+2. Run `docker compose run --rm trouvere store reset accounts`. What was there stays for 30 days, and `store back` returns to it.
+3. Start the container.
+4. Create the owner again as [Set up trouvere with commands](setup.md#2-create-your-account) shows, and then the other people.
+5. Make new API keys and replace the old ones in every program that uses one. Set how trouvere is reached again too.
+
+## When the key file is gone
+
+`/data/keys/trouvere.key` holds the key that encrypts the stored passwords and API keys. When it is missing at a start, trouvere makes no new one, since the stored values need the old one. It goes on with everything that needs none of them, and the health check, the condition `key_file_missing` and the log say so. Your sources, media servers and subtitle sites then rest. People sign in with a password or a passkey. Whoever has an authenticator app needs a passkey, and nobody comes in by single sign-on.
+
+**If the file goes while trouvere runs, do not stop trouvere.** Only trouvere still has the key then, and a stop loses it. Put the file back from your copy, and trouvere goes on as before. Until then no backup can be brought back, and none is removed by itself. If you have no copy, the key cannot be saved: restart trouvere, and follow "The file is lost for good" below.
+
+- **You have a copy, or its disk comes back:** put the file in its place. trouvere starts again by itself within half a minute, and everything works as before.
+- **The file belongs to another trouvere,** which the condition `key_file_foreign` says: put the right one in its place in the same way.
+- **An older copy of the key file lies there,** which the condition `key_file_older` says: what was stored since the day in `later_key_at` does not open. Put the later file in its place.
+- **The file is there and cannot be used,** which the condition `key_file_unusable` says with its `reason`: for `damaged`, put a copy in its place. For `wrong_owner`, give the folder and all in it to the user trouvere runs as, such as `sudo chown -R 1000:1000 /opt/appdata/trouvere/keys`. For `no_access`, look at the permissions of both, and for `other` at the log.
+- **The file is lost for good:**
+  1. If another file lies there, such as an older or a damaged one, move it away.
+  2. Run `docker exec trouvere /trouvere admin new-key`. It says how many stored values no longer open, and trouvere starts again by itself.
+  3. Give each source, media server and subtitle site its key again. Do the same for the TMDB token and the client secret of single sign-on if you use them.
+  4. Let people with an authenticator app in with `docker exec trouvere /trouvere admin reset-second-factor <name>`, so that they set up a new one.
+
+## When the databases are gone
+
+If the folder of the databases is empty at a start, and the key file or a backup says that trouvere ran here before, trouvere makes empty databases and starts with its first setup. The condition `store_lost` says so, also after the next start, and the health check is red. Until you have chosen how to go on no backup is made, not even of what you set up anew, so choose before you set up the rest.
+
+1. Look first whether the right folder or disk is mounted at `/data`. If not, stop trouvere, mount it and start again.
+2. Create the first account, as at [the first start](setup.md). Traefik's Docker provider sends nobody to a container whose health check is red, so open trouvere by its own port for this.
+3. [Bring a backup back](#bring-one-back). Your own backups ask for `other_store` here, because the new databases do not know them. To go on with nothing instead, [say that the settings are right](#say-that-the-settings-are-right). Within a minute the condition ends, and backups are made again. The old ones stay until you delete them.
+
+A new trouvere says the same at its first start when it finds the backups of another one in a folder below `/backups`. So it does when a folder there gives an error, such as a network share that does not answer, since nobody can tell then whether trouvere ran before. Say there that the settings are right.
+
+trouvere looks for backups in `/data/backups`, in `/backups` and in each folder mounted below it, and `left` in the log line `store.library.lost` names what it found. If all of `/data` is gone, [choose the folder](#send-them-to-another-folder) with your backups again before you bring one back. [When the key file is gone](#when-the-key-file-is-gone) says what you have to enter once more.
+
+## When trouvere stops by itself
+
+If the disk fails in the middle of a save, nobody can know whether that save is stored. trouvere then logs `the state store does not know what it has stored` and ends, and the restart reads what is on the disk. With `restart: unless-stopped` in your `compose.yaml` this needs nothing from you. If it happens again, check the disk.
+
+## Looking at the database
+
+`docker exec trouvere /trouvere admin store-status` asks the running trouvere for the library database's counts and sizes. It changes nothing.
+
+With `--verify` it also reads the whole file for damage and counts the missing subtitles of every title again. On a large library this takes a while.
+
+It prints one JSON object, with no name, stored value or secret in it:
+
+| Field | What it holds |
+| --- | --- |
+| `Tables` | each table's `Name` and its number of `Rows` |
+| `FileBytes`, `FreeBytes`, `LogBytes` | the size of the file, the space in it that is free to use again, and the size of the newest saves beside it |
+| `Verified` | whether `--verify` ran |
+| `Damage` | with `--verify`, what SQLite found wrong in the file, nothing when it is sound |
+| `Miscounted` | with `--verify`, how many titles had a wrong number of missing subtitles, which is right again now |
+
+## Coming from subflux
+
+trouvere was called subflux up to version 0.9. That version kept everything in the folder mounted at `/config`: the settings in `config.yaml`, and the rest in `subflux.bolt`, or in `subflux.db` before that. trouvere begins empty. It never reads, changes or deletes those files, so no settings, locks, history or accounts come over. The subtitles beside your videos stay.
+
+1. Stop subflux with `docker compose stop subflux`. Keep a copy of your compose file, and of `.env` if you have one.
+2. Look up the addresses and keys of Sonarr, Radarr and your subtitle sites in `config.yaml`, since you enter them once more. Where it says `${SUBFLUX_...}`, the value is in your compose file or in `.env`.
+3. In your compose file, put the part for trouvere from the [quick start](../README.md#quick-start) in the place of the part for subflux. Copy your media folders, `user` and your other lines into it, but not the folder at `/config`. Mount a new, empty folder at `/data`. If your media is mounted at `/data` itself, mount it below that, such as at `/data/media`: of two lines for `/data`, Docker Compose uses only the last one.
+4. Start it with `docker compose up -d`, and follow [Set up trouvere with commands](setup.md). trouvere is at `https` on port 29310, and no longer at `http` on port 8374. Behind a reverse proxy, change that [as its page says](https.md#running-behind-a-reverse-proxy).
+5. If you gave titles in Sonarr or Radarr the tag `no-subflux`, so that they get no subtitles, rename that tag to `no-trouvere` there. You can also write `no-subflux` into the [`exclude_tags`](configuration.md) of the source.
+6. If you have alerts or graphs, take the files in [`alerts/`](../alerts) anew. Every metric begins with `trouvere_` now, and every alert with `Trouvere`.
+
+To go back, run `docker compose stop trouvere`. Put the copy of your compose file back, with your old version in `image`, such as `ghcr.io/cplieger/subflux:v0.9.4`, and run `docker compose up -d`. The old version goes on where it was. Subtitles that trouvere has saved or timed meanwhile stay as they are. A browser that has opened trouvere by a host name goes on asking for HTTPS there, so open the old one by its IP address.
+
+Once you need no way back, delete the old files. `config.yaml` has your keys as plain text, and each database has your accounts. If `backup.path` was another folder, the copies named `subflux-*.bolt` or `subflux-*.db` are there.
+
+```bash
+cd /opt/appdata/subflux && sudo rm -f config.yaml subflux.bolt* subflux-*.bolt subflux.db*
+```

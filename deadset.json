@@ -1,0 +1,22 @@
+{
+  "target": {
+    "kind": "application"
+  },
+  "analysis": {
+    "configurations": [
+      {
+        "id": "linux-amd64",
+        "os": "linux",
+        "arch": "amd64"
+      },
+      {
+        "id": "linux-amd64-corpus",
+        "os": "linux",
+        "arch": "amd64",
+        "tags": [
+          "corpus"
+        ]
+      }
+    ]
+  }
+}
