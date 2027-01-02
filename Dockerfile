@@ -1,7 +1,7 @@
 # check=error=true
 FROM scratch AS ci
-# v1.0.0-dev.73
-ADD https://github.com/escarcelle/ci.git#96e396df7bd04b59f8cfe99c0bd3f3e611611748:licenses /
+# v1.0.0-dev.76
+ADD https://github.com/escarcelle/ci.git#1c5c04bf41427595654962fc57bc43d1b89bf5db:licenses /
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS TARGETARCH
