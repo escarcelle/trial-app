@@ -1,0 +1,757 @@
+# Unit tests for promql.yaml: promtool test rules alerts/promql_test.yaml
+rule_files: [promql.yaml]
+evaluation_interval: 1m
+tests:
+  # Each condition rule pages once its code has stood for 15m.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="settings_invalid",id="search"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="admin_socket"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="site_data",id="opensubtitles"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="media_server",id="plex"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="series_order",id="sonarr"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="login_service_silent"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="key_file_missing"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="key_file_foreign"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="c",code="key_file_unusable"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="d",code="key_file_older"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="trusted_proxies_unverifiable"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TrouvereKeyFileMissing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TrouvereKeyFileMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: key_file_missing}
+            exp_annotations: &keyfile
+              summary: trouvere cannot use its key file
+              description: >
+                No stored password or API key opens, so sources, media servers and
+                subtitle sites rest. The status names the file and what is wrong.
+                Once that is put right, trouvere starts again by itself.
+          - exp_labels: {severity: critical, job: trouvere, instance: b, code: key_file_foreign}
+            exp_annotations: *keyfile
+          - exp_labels: {severity: critical, job: trouvere, instance: c, code: key_file_unusable}
+            exp_annotations: *keyfile
+          - exp_labels: {severity: critical, job: trouvere, instance: d, code: key_file_older}
+            exp_annotations: *keyfile
+      - eval_time: 14m
+        alertname: TrouvereLoginServiceSilent
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereLoginServiceSilent
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: login_service_silent}
+            exp_annotations:
+              summary: trouvere gets no answer from the single sign-on provider
+              description: >
+                For three days it has not said whether people are still there. After
+                a week they are signed out until they sign in again. Check the
+                provider and the client secret.
+      - eval_time: 14m
+        alertname: TrouvereTrustedProxiesUnverifiable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereTrustedProxiesUnverifiable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: trusted_proxies_unverifiable}
+            exp_annotations:
+              summary: trouvere cannot check its trusted proxies
+              description: >
+                trouvere cannot read or watch the host's default gateway addresses,
+                so it cannot leave them out of a listed network, and it trusts no
+                network in trusted_proxies. The trouvere log names the error.
+      - eval_time: 14m
+        alertname: TrouvereSettingRefused
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereSettingRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: settings_invalid}
+            exp_annotations:
+              summary: trouvere no longer takes one of its saved settings
+              description: &config >
+                This version of trouvere refuses a saved setting, so what needs it is
+                paused. The trouvere log names the part; save that part of the
+                settings again.
+      - eval_time: 14m
+        alertname: TrouvereAdminSocketFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereAdminSocketFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: admin_socket}
+            exp_annotations:
+              summary: trouvere could not open its admin socket
+              description: >
+                trouvere could not set up the admin socket at start, so the local admin
+                commands are unavailable. The trouvere log names the error, and trouvere
+                tries again only at its next start.
+      - eval_time: 14m
+        alertname: TrouvereSiteDataStale
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereSiteDataStale
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: site_data, id: opensubtitles}
+            exp_annotations:
+              summary: trouvere cannot refresh the data opensubtitles needs
+              description: >
+                Data this subtitle site needs, such as AnimeTosho's anime map, has
+                failed to refresh for 15m. The trouvere log names the error.
+      - eval_time: 14m
+        alertname: TrouvereMediaServerUnusable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereMediaServerUnusable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: media_server, id: plex}
+            exp_annotations:
+              summary: trouvere cannot use the media server plex
+              description: >
+                For 15m the media server could not be set up, could not be
+                reached, could not be used with trouvere's folders, or failed a
+                refresh. Check its address, its credentials and its library paths.
+      - eval_time: 14m
+        alertname: TrouvereSeriesOrderUnread
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereSeriesOrderUnread
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: series_order, id: sonarr}
+            exp_annotations:
+              summary: trouvere cannot read the episode list of a series in sonarr
+              description: >
+                trouvere goes on with the episodes it knows. New and renumbered
+                episodes of the series get no subtitle until its list can be read.
+                The status in trouvere names the series. Refresh it in the source.
+
+  # The TLS rules page once their code has stood for 15m; a failed re-issue
+  # that the next retry, 10m later, repairs pages nobody.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="tls_root_expiring"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="tls_reissue_failed"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="tls_reissue_failed"}'
+        values: '1x9 0x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TrouvereTLSRootExpiring
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereTLSRootExpiring
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: tls_root_expiring}
+            exp_annotations:
+              summary: trouvere's local TLS root expires within 90 days
+              description: >
+                The local root that signs trouvere's HTTPS certificate expires within
+                90 days, and trouvere does not replace it by itself. Rotate it in the
+                five steps of "Rotating the root" in docs/hardening.md.
+      - eval_time: 14m
+        alertname: TrouvereTLSReissueFailing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereTLSReissueFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: tls_reissue_failed}
+            exp_annotations:
+              summary: trouvere cannot renew its HTTPS certificate
+              description: >
+                Re-issuing the certificate port 29310 serves has failed for 15m, and
+                the previous certificate is still served until it expires. Check
+                that the TLS directory under /data is writable and has free space;
+                the trouvere log names the error.
+      - eval_time: 30m
+        alertname: TrouvereTLSReissueFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: tls_reissue_failed}
+            exp_annotations:
+              summary: trouvere cannot renew its HTTPS certificate
+              description: >
+                Re-issuing the certificate port 29310 serves has failed for 15m, and
+                the previous certificate is still served until it expires. Check
+                that the TLS directory under /data is writable and has free space;
+                the trouvere log names the error.
+
+  # job_records and pending_writes page beside their cause's series at 0,
+  # and stay silent while their cause is active on the same instance.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="job_records"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_saves_failing",id="trouvere"}'
+        values: '0x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="pending_writes"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="media_root",id="/media/tv"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TrouvereJobRecordsUnsaved
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereJobRecordsUnsaved
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: job_records}
+            exp_annotations:
+              summary: trouvere cannot store its finished jobs
+              description: &jobrecords >
+                Finished jobs have waited 15m to be written to the database, and
+                trouvere keeps retrying. The trouvere log names the error.
+      - eval_time: 14m
+        alertname: TrouvereSubtitleWritesWaiting
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereSubtitleWritesWaiting
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: b, code: pending_writes}
+            exp_annotations:
+              summary: &writessummary trouvere has subtitle writes waiting for their media folders
+              description: &writes >
+                Subtitle writes have waited 15m for media folders trouvere cannot
+                write now. Check that the folders are mounted and writable by the
+                container user.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_saves_failing",id="trouvere"}'
+        values: '1x60'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="job_records"}'
+        values: '1x60'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="media_root",id="/media/tv"}'
+        values: '1x60'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="pending_writes"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: TrouvereJobRecordsUnsaved
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: TrouvereSubtitleWritesWaiting
+        exp_alerts: []
+
+  # A cause on one instance never silences another instance's alert.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_saves_failing",id="trouvere"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="store_saves_failing",id="trouvere"}'
+        values: '0x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="job_records"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="media_root",id="/media/tv"}'
+        values: '1x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="media_root",id="/media/tv"}'
+        values: '0x30'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="pending_writes"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TrouvereJobRecordsUnsaved
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: b, code: job_records}
+            exp_annotations: {summary: trouvere cannot store its finished jobs, description: *jobrecords}
+      - eval_time: 15m
+        alertname: TrouvereSubtitleWritesWaiting
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: b, code: pending_writes}
+            exp_annotations: {summary: *writessummary, description: *writes}
+
+  # A folder that takes no file pages after 5m, also beside an unread root.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="media_folder"}'
+        values: '1x10 0x10'
+      - series: 'trouvere_condition{job="trouvere",instance="b",code="media_folder"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TrouvereMediaUnwritable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TrouvereMediaUnwritable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: media_folder}
+            exp_annotations:
+              summary: trouvere cannot save subtitles in a media folder
+              description: >
+                A folder with videos has taken no subtitle for 5m. Its disk is full, or
+                the container user may not write there. status.get and the trouvere log
+                say which folder it is and why.
+      - eval_time: 12m
+        alertname: TrouvereMediaUnwritable
+        exp_alerts: []
+
+  # A provider pages only once it outlasts one cooldown.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="site",id="opensubtitles"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: TrouvereSiteUnusable
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: TrouvereSiteUnusable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: site, id: opensubtitles}
+            exp_annotations:
+              summary: trouvere cannot use the subtitle site opensubtitles
+              description: >
+                The site rejected its credentials, or has been unreachable for over
+                an hour. Check its credentials in the settings, and whether the
+                site is up.
+
+  # Each rule fires on its own code only, and job_records, pending_writes and
+  # an unreachable source's problem page nobody beside their cause.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="site",id="opensubtitles"}'
+        values: '1x70'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="media_root",id="/media/tv"}'
+        values: '1x70'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="source",id="sonarr"}'
+        values: '1x70'
+      - series: 'trouvere_source_reachable{job="trouvere",instance="a",source="sonarr"}'
+        values: '0x70'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_saves_failing",id="trouvere"}'
+        values: '1x70'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="settings_invalid",id="search"}'
+        values: '1x70'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="job_records"}'
+        values: '1x70'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="pending_writes"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TrouvereMediaUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TrouvereMediaUnavailable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: media_root, id: /media/tv}
+            exp_annotations:
+              summary: trouvere cannot read the media under /media/tv
+              description: >
+                A file under this media root could not be checked for 5m, so the
+                share is likely unmounted or hung. Check the mount.
+      - eval_time: 14m
+        alertname: TrouvereSourceUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereSourceUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: sonarr}
+            exp_annotations:
+              summary: trouvere cannot reach the media source sonarr
+              description: >
+                trouvere has not reached this media source for 15m.
+                Check its address, its credentials and the network.
+      - eval_time: 2m
+        alertname: TrouvereStoreWriteFailing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TrouvereStoreWriteFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_saves_failing}
+            exp_annotations:
+              summary: trouvere cannot open or write its database
+              description: &store >
+                A database in /data does not open, is damaged or has gone, or nothing
+                can be saved in it. The /data volume may be full, read-only or
+                failing. The status and the log name the file.
+      - eval_time: 65m
+        alertname: TrouvereSiteUnusable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: site, id: opensubtitles}
+            exp_annotations:
+              summary: trouvere cannot use the subtitle site opensubtitles
+              description: >
+                The site rejected its credentials, or has been unreachable for over
+                an hour. Check its credentials in the settings, and whether the
+                site is up.
+      - eval_time: 65m
+        alertname: TrouvereSettingRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: settings_invalid}
+            exp_annotations: {summary: trouvere no longer takes one of its saved settings, description: *config}
+      - eval_time: 65m
+        alertname: TrouvereJobRecordsUnsaved
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: TrouvereSubtitleWritesWaiting
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: TrouvereSourceDegraded
+        exp_alerts: []
+
+  # TrouvereSourceUnreachable reads trouvere_source_reachable alone: conflict
+  # answers and stays reachable with its source condition raised, which pages
+  # as TrouvereSourceDegraded; outage fails from 0, its condition raised, and
+  # pages once; recovered fails for 20m then answers, its conflict still
+  # raised, so its page resolves and TrouvereSourceDegraded pages 15m later;
+  # booting has failed since its first probe, its series starting at 0;
+  # wrongpath answers a 404 at its address, which the scan loop sets 0.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_source_reachable{job="trouvere",instance="a",source="conflict"}'
+        values: '1x40'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="source",id="conflict"}'
+        values: '1x40'
+      - series: 'trouvere_source_reachable{job="trouvere",instance="a",source="outage"}'
+        values: '0x40'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="source",id="outage"}'
+        values: '1x40'
+      - series: 'trouvere_source_reachable{job="trouvere",instance="a",source="recovered"}'
+        values: '0x19 1x20'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="source",id="recovered"}'
+        values: '1x40'
+      - series: 'trouvere_source_reachable{job="trouvere",instance="b",source="booting"}'
+        values: '_x2 0x38'
+      - series: 'trouvere_source_reachable{job="trouvere",instance="a",source="wrongpath"}'
+        values: '1x4 0x35'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TrouvereSourceUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TrouvereSourceUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: outage}
+            exp_annotations:
+              summary: trouvere cannot reach the media source outage
+              description: &unreachable >
+                trouvere has not reached this media source for 15m.
+                Check its address, its credentials and the network.
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: recovered}
+            exp_annotations: {summary: trouvere cannot reach the media source recovered, description: *unreachable}
+      - eval_time: 17m
+        alertname: TrouvereSourceUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: outage}
+            exp_annotations: {summary: trouvere cannot reach the media source outage, description: *unreachable}
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: recovered}
+            exp_annotations: {summary: trouvere cannot reach the media source recovered, description: *unreachable}
+          - exp_labels: {severity: warning, job: trouvere, instance: b, source: booting}
+            exp_annotations: {summary: trouvere cannot reach the media source booting, description: *unreachable}
+      - eval_time: 20m
+        alertname: TrouvereSourceUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: outage}
+            exp_annotations: {summary: trouvere cannot reach the media source outage, description: *unreachable}
+          - exp_labels: {severity: warning, job: trouvere, instance: b, source: booting}
+            exp_annotations: {summary: trouvere cannot reach the media source booting, description: *unreachable}
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: wrongpath}
+            exp_annotations: {summary: trouvere cannot reach the media source wrongpath, description: *unreachable}
+      - eval_time: 15m
+        alertname: TrouvereSourceDegraded
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: source, id: conflict}
+            exp_annotations:
+              summary: trouvere reports a problem with the media source conflict
+              description: &degraded >
+                trouvere reaches this media source but has reported a problem with
+                it for 15m, such as a folder it could not scan, a setting the
+                source no longer serves or two items claiming one id.
+      - eval_time: 34m
+        alertname: TrouvereSourceDegraded
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: source, id: conflict}
+            exp_annotations: {summary: trouvere reports a problem with the media source conflict, description: *degraded}
+      - eval_time: 35m
+        alertname: TrouvereSourceDegraded
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: source, id: conflict}
+            exp_annotations: {summary: trouvere reports a problem with the media source conflict, description: *degraded}
+          - exp_labels: {severity: warning, job: trouvere, instance: a, code: source, id: recovered}
+            exp_annotations: {summary: trouvere reports a problem with the media source recovered, description: *degraded}
+
+  # Each source has a deadline of its own, two whole intervals after its last
+  # complete scan or its loop's start. One that passes it (tv and films, of 24h)
+  # fires 2h later; one that completes all along stays silent.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_scan_deadline_timestamp_seconds{job="trouvere",instance="a",source="tv"}'
+        values: '172800x3010'
+      - series: 'trouvere_scan_deadline_timestamp_seconds{job="trouvere",instance="a",source="films"}'
+        values: '172800x3010'
+      - series: 'trouvere_scan_deadline_timestamp_seconds{job="trouvere",instance="a",source="anime"}'
+        values: '172800+60x3010'
+      - series: 'trouvere_scan_deadline_timestamp_seconds{job="trouvere",instance="b",source="tv"}'
+        values: '7200+60x3010'
+    alert_rule_test:
+      - eval_time: 48h1m
+        alertname: TrouvereScanStalled
+        exp_alerts: []
+      - eval_time: 50h1m
+        alertname: TrouvereScanStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: tv}
+            exp_annotations:
+              summary: trouvere has not completed a full scan of tv
+              description: &stalled >
+                No full scan of this media source has completed in over two full
+                scan intervals. The source may be failing every scan, or a scan
+                may be stuck. The trouvere log names the error.
+          - exp_labels: {severity: warning, job: trouvere, instance: a, source: films}
+            exp_annotations: {summary: trouvere has not completed a full scan of films, description: *stalled}
+
+  # The deadline of a source with an interval of 1h passes while one of 24h stands.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_scan_deadline_timestamp_seconds{job="trouvere",instance="a",source="tv"}'
+        values: '172800x300'
+      - series: 'trouvere_scan_deadline_timestamp_seconds{job="trouvere",instance="b",source="tv"}'
+        values: '7200x300'
+    alert_rule_test:
+      - eval_time: 4h1m
+        alertname: TrouvereScanStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: b, source: tv}
+            exp_annotations: {summary: trouvere has not completed a full scan of tv, description: *stalled}
+
+  # Each problem of a database pages, whatever it is.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_unreadable",id="trouvere"}'
+        values: '1x10'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_lost",id="trouvere"}'
+        values: '1x10'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_lost",id="accounts"}'
+        values: '1x10'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_end_unknown",id="accounts"}'
+        values: '1x10'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_gone",id="accounts"}'
+        values: '1x10'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_damaged",id="accounts"}'
+        values: '1x10'
+      - series: 'trouvere_condition{job="trouvere",instance="a",code="store_limit_reached",id="accounts"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TrouvereStoreWriteFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_unreadable}
+            exp_annotations: {summary: trouvere cannot open or write its database, description: *store}
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_lost}
+            exp_annotations:
+              summary: trouvere has lost its databases
+              description: >
+                The databases in /data were gone at a start, so trouvere runs with
+                empty ones and makes no backup. Bring a backup back, or confirm the
+                settings to go on without.
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_end_unknown}
+            exp_annotations: {summary: trouvere cannot open or write its database, description: *store}
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_gone}
+            exp_annotations: {summary: trouvere cannot open or write its database, description: *store}
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_damaged}
+            exp_annotations: {summary: trouvere cannot open or write its database, description: *store}
+          - exp_labels: {severity: critical, job: trouvere, instance: a, code: store_limit_reached}
+            exp_annotations: {summary: trouvere cannot open or write its database, description: *store}
+
+  # TrouvereBackupStale: an instance that never backed up pages once it has
+  # run an hour; one whose backups succeed, or are off, stays silent.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_backup_deadline_timestamp_seconds{job="trouvere",instance="a"}'
+        values: '1x3100'
+      - series: 'trouvere_backup_last_success_timestamp_seconds{job="trouvere",instance="a",file="trouvere"}'
+        values: '0x3100'
+      - series: 'process_start_time_seconds{job="trouvere",instance="a"}'
+        values: '36000x3100'
+      - series: 'trouvere_backup_deadline_timestamp_seconds{job="trouvere",instance="b"}'
+        values: '1x3100'
+      - series: 'trouvere_backup_last_success_timestamp_seconds{job="trouvere",instance="b",file="trouvere"}'
+        values: '0+60x3100'
+      - series: 'process_start_time_seconds{job="trouvere",instance="b"}'
+        values: '0x3100'
+      - series: 'trouvere_backup_deadline_timestamp_seconds{job="trouvere",instance="c"}'
+        values: '0x3100'
+      - series: 'trouvere_backup_last_success_timestamp_seconds{job="trouvere",instance="c",file="trouvere"}'
+        values: '0x3100'
+      - series: 'process_start_time_seconds{job="trouvere",instance="c"}'
+        values: '0x3100'
+    alert_rule_test:
+      - eval_time: 3010m
+        alertname: TrouvereBackupStale
+        exp_alerts: []
+      - eval_time: 3020m
+        alertname: TrouvereBackupStale
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a}
+            exp_annotations:
+              summary: trouvere has not made a backup for two nights
+              description: >
+                Nightly backups are on, but none has succeeded for 50 hours. The
+                trouvere log names the error of each failed one; check that the
+                backup folder is there, is writable and has space.
+
+  # A target that answers no scrape pages after 5m, and no other one does.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="trouvere",instance="a"}'
+        values: '0x30'
+      - series: 'up{job="trouvere",instance="b"}'
+        values: '1x30'
+      - series: 'up{job="trouvere2",instance="a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TrouvereDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TrouvereDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a}
+            exp_annotations: &down
+              summary: Prometheus gets no answer from trouvere
+              description: >
+                No scrape of trouvere worked for 5m, or Prometheus has no such target.
+                The container is down, the network wrong, its name not one that trouvere
+                answers for, or the target gone. Every other rule here is blind.
+
+  # A job with no up series at all pages after 5m; another job's series, even
+  # a down one, counts for nothing.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="other",instance="a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TrouvereDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: TrouvereDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere}
+            exp_annotations: *down
+
+  # A target that disappears pages 5m after its up series goes stale.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="trouvere",instance="a"}'
+        values: '1x5 stale'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TrouvereDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: TrouvereDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere}
+            exp_annotations: *down
+
+  # More than 5 server errors in 10m, held for 10m, pages; client errors
+  # never count.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="500"}'
+        values: '0x14 3+0.3x30'
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="503"}'
+        values: '0x14 3+0.3x30'
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="404"}'
+        values: '0+50x45'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: TrouvereHTTP5xx
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: TrouvereHTTP5xx
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a}
+            exp_annotations:
+              summary: trouvere is returning HTTP 5xx
+              description: >
+                a returned more than 5 server errors in 10m. Its
+                log names each failed request.
+  # A trickle of server errors stays under the threshold, and client errors
+  # still do not count.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="503"}'
+        values: '0+0.45x60'
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="404"}'
+        values: '0+50x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: TrouvereHTTP5xx
+        exp_alerts: []
+
+  # Just over 5 server errors in exactly 10m page, summed over every 5xx
+  # status of one instance, which the alert names; exactly 5 never do, nor do
+  # two instances' errors together.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="500"}'
+        values: '0+0.2505x40'
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="520"}'
+        values: '0+0.2505x40'
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="b",code="500"}'
+        values: '0+0.3x40'
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="404"}'
+        values: '0+50x40'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: TrouvereHTTP5xx
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TrouvereHTTP5xx
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a}
+            exp_annotations:
+              summary: trouvere is returning HTTP 5xx
+              description: >
+                a returned more than 5 server errors in 10m. Its
+                log names each failed request.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_http_requests_total{job="trouvere",instance="a",code="503"}'
+        values: '0+0.5x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: TrouvereHTTP5xx
+        exp_alerts: []
+
+  # An ERROR line without a rule of its own rings at once and is over 15
+  # minutes later. One that has a rule rings nobody here.
+  - interval: 1m
+    input_series:
+      - series: 'trouvere_errors_logged_total{job="trouvere",instance="a",event="other"}'
+        values: '0x60'
+      - series: 'trouvere_errors_logged_total{job="trouvere",instance="a",event="store.folder.unmounted"}'
+        values: '_x30 1x30'
+      - series: 'trouvere_errors_logged_total{job="trouvere",instance="a",event="condition.state.began"}'
+        values: '0x30 1x30'
+      - series: 'process_start_time_seconds{job="trouvere",instance="a"}'
+        values: '-7200x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: TrouvereErrorLogged
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: TrouvereErrorLogged
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trouvere, instance: a, event: store.folder.unmounted}
+            exp_annotations:
+              summary: trouvere has logged an error
+              description: >
+                trouvere wrote a line at ERROR in the last 15 minutes, and no other
+                rule covers it. The event label is its name: look for it in the
+                trouvere log, which says what happened.
+      - eval_time: 50m
+        alertname: TrouvereErrorLogged
+        exp_alerts: []
