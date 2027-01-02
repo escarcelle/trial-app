@@ -1,0 +1,358 @@
+/* THE PLACEHOLDER FILL AND ITS PULSE — one rule for every shape below.
+ *
+ * The pulse is an OPACITY pulse and stays one: `opacity` is a composited
+ * property, so this costs no style recalc and no repaint per frame, which is
+ * what the sibling app's gradient shimmer could not say — subflux migrated its
+ * own shimmer to a `::after` + `transform` form for exactly that cost. Do not
+ * adopt a gradient here.
+ *
+ * `--skeleton-dur` rather than a literal (the rule `spin-period.test.ts` states
+ * for rings), `--ease-standard` rather than a bare `ease-in-out` (the four named
+ * easings are the whole vocabulary), `--c-skeleton` rather than `--c-border`
+ * (a fill and a hairline are different jobs, even where they share a value). */
+.skeleton {
+  background: var(--c-skeleton);
+  border-radius: var(--r);
+  animation: vk-skeleton var(--skeleton-dur) var(--ease-standard) infinite;
+}
+
+/* REDUCED MOTION PARKS THE PULSE AT ITS MEAN, and without this arm the
+ * preference makes the app LOUDER.
+ *
+ * 40-a11y.css's global sweep runs every animation once for 0.01ms with no
+ * iteration left, and `vk-skeleton` declares no `animation-fill-mode` — so the
+ * element reverts to its OWN opacity, which `.skeleton` does not declare, which
+ * is the initial value 1. Against an animated ceiling of 0.4 that is 2.5x the
+ * intended strength for the one reader who asked for less. The sweep is correct
+ * and is not touched: the missing declaration belongs here.
+ *
+ * 0.275 is the arithmetic mean of the keyframes' two amplitudes, (0.4 + 0.15) / 2
+ * — the pulse's own average, so a parked placeholder reads at the strength a
+ * moving one averages rather than at either end of it. Not 0.4 (the ceiling: the
+ * loudest instant, and 1.45x the mean) and not 0.15 (the trough: 0.55x, and the
+ * value the pulse spends the least time near).
+ *
+ * EFFECTIVE INK, stated because this arm is the one place a reader's RESTING
+ * rendering is not one of the animated band's two ends: the two alphas multiply,
+ * so `--c-border`'s 16% wash times 0.275 is ~4.4% of `--c-text-primary`, against
+ * the ~16% an un-parked `opacity: 1` gives that reader and the ~6.4%/~2.4% peak
+ * and trough an animated one sees. So this arm takes that reader from the
+ * LOUDEST resting rendering the bar can have to a quieter one — which is the
+ * point, the defect being that the preference made it louder — and 4.4% lands
+ * INSIDE the animated band rather than below its trough, so nobody is being
+ * given less than a moving bar shows. No second channel is owed for the loss of
+ * motion: a skeleton's channels are its GEOMETRY and its fill, and both survive
+ * the sweep untouched.
+ *
+ * REAL specificity, and the arm carries no `!important`: the sweep writes
+ * `animation-*`, never `opacity`, so there is nothing here to beat. What it does
+ * have to beat is the ANIMATION, and it does not have to — an animation outranks
+ * a normal declaration only while it is running, and after 0.01ms it is not.
+ *
+ * `.deep-link-flash` below is the precedent for a component declaring its own
+ * arm; this follows its shape. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    opacity: 0.275;
+  }
+}
+
+/* FORCED COLORS: `.skeleton`'s only paint is a background, which forced-colors mode
+ * forces to `Canvas`, so every bar would render as blank space. A 1px `CanvasText`
+ * border reads as a RESERVED SLOT, where a CanvasText fill would read as text already
+ * arrived, and `forced-color-adjust: none` would override the reader's palette. The
+ * pulse keeps running: reduced motion is a separate preference. This arm sits beside the
+ * rule it modifies; `skeleton-forced-colors.test.ts` asserts 40-a11y.css declares no
+ * competing `.skeleton` rule, which would win the equal-specificity tie. Border-box
+ * sizing (02-reset.css) keeps the bar's outer box unchanged. */
+@media (forced-colors: active) {
+  .skeleton {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* THE FOUR SHAPES. One base fill above plus the layout classes below; every one
+ * of them wears the real element's class rather than re-declaring its box,
+ * reserves a column rather than dropping it, and sizes a bar in `em` where it
+ * sits in text and `rem` where it sits in chrome. COMPOSITE has no class and no
+ * CSS by definition: it is a painter that calls the other three inside the real
+ * containers it stands in.
+ *
+ * This file sits at position 33 of `css/MANIFEST`, after every feature slice, so
+ * a rule here beats one of equal specificity in any of them. That is a hazard for
+ * any property a feature slice also declares, so a shape facing one says at its
+ * own rule how it avoids it: either the value becomes a custom property, which has
+ * one declaration to win wherever it is written, or the declaration stays in the
+ * slice that owns it. Nothing here restates a number a feature slice already
+ * declares. */
+
+/* TEXT BLOCK — a run of bars standing in for prose or code.
+ *
+ * No `gap`: each bar carries its own symmetric block margin, so the space between
+ * two bars is the text's own LEADING rather than a second number. Margins do not
+ * collapse in a flex column, which is what makes that exact. */
+.skeleton-text {
+  display: flex;
+  flex-direction: column;
+}
+
+/* One bar, one line box, in the TEXT's own metrics — `em` and `lh`, never `rem`,
+ * because this sits inside prose whose font-size is the container's. `1lh` is the
+ * bar's own computed line-height, inherited from that container, so a change to
+ * the container's type carries the placeholder with it and no line-height number
+ * is restated here.
+ *
+ * 0.7em of ink in the line box is the x-height-ish band a line of
+ * text actually occupies; the remainder is the leading, split symmetrically.
+ *
+ * A bar with NO `.skeleton` class is a deliberate BLANK LINE: it reserves the line
+ * box and paints nothing, which is how a document's shape (a declaration, a blank,
+ * then the body) reads as a document rather than as a block. `.editor-skel-line`
+ * below is where that convention comes from. */
+.skeleton-line-text {
+  block-size: 0.7em;
+  margin-block: calc((1lh - 0.7em) / 2);
+  border-radius: var(--r-sm);
+}
+
+/* ROW LIST — repeated rows wearing the real row's own class.
+ *
+ * `display: contents` is the whole mechanism: the rows become direct items of the
+ * REAL list, so the list's `gap`, its alignment, its `:nth-child` striping and its
+ * column context are the real list's by construction rather than restated here.
+ * The wrap exists only so `paintPlaceholder` has one node to mount and one node to
+ * remove (its teardown is `node.remove()`, which takes the subtree with it).
+ *
+ * `aria-hidden` and `id` are unaffected by `display: contents` — neither is a
+ * rendering property — so a contents wrap still hides its subtree from the
+ * accessibility tree and still resolves by id.
+ *
+ * `pointer-events` is NOT here, and cannot be: a `display: contents` element
+ * generates no box, so the property has nothing to apply to. It goes on the ROW's
+ * own modifier class, in the shared list below. */
+.skeleton-rows {
+  display: contents;
+}
+
+/* INLINE FIELD — one bar holding a single value's width open.
+ *
+ * `inline-size` is the ONE per-site variable, through `--skel-field-w`, and it is a
+ * custom property rather than a per-site `width` for a cascade reason: this file
+ * beats every feature slice at equal specificity, so a `width: 10em` here would
+ * OVERRIDE a slice's own width for its site and silently resize that site. A
+ * custom property has exactly one declaration to win, wherever it is written,
+ * and the `var()` fallback here is not a declaration
+ * and does not participate in the cascade for it.
+ *
+ * `max-inline-size: 100%` so a value wider than its column shrinks rather than
+ * overflowing it.
+ *
+ * The BOX is in `rem`: this is chrome — a sidebar footer row, a settings row's
+ * identity line — so its height follows the chrome scale rather than whatever type
+ * it happens to sit beside. The WIDTH's fallback is in `em` instead, because that
+ * is the unit both consuming sites hold their own value in, and a `rem` fallback
+ * would resize the one that declares none. */
+.skeleton-field {
+  display: inline-block;
+  inline-size: var(--skel-field-w, 10em);
+  max-inline-size: 100%;
+  block-size: 0.875rem;
+  border-radius: var(--r-sm);
+}
+
+/* A placeholder row is not a target: no hover tint, no text cursor, no press. One
+ * rule for every row-list site, so a new one gets it by wearing the class.
+ *
+ * `pointer-events` is the ONE declaration a `-skel` row modifier makes, and it is
+ * the only property that may move here from a feature slice: no slice contests it.
+ * A row's LAYOUT stays in its own slice — `.docs-skel-row`'s two-bar column shape
+ * is that surface's, and a shared rule here declaring `flex-direction` would beat
+ * it on source order.
+ *
+ * A site joins this list by wearing the class, and it joins in the same change
+ * that removes the declaration from its own slice: two owners of one property is
+ * what this rule exists to end, so half a move is worse than none.
+ *
+ * `.turn-skel` is the whole of the transcript placeholder's own CSS, and this one
+ * property does two jobs there: 29-turns.css gives `cursor: pointer` and a
+ * `--layer-hover` wash to `.turn:not([data-running], [data-no-fold])
+ * > .turn-header`, which a placeholder card matches, and a card transparent to
+ * the pointer can never match `:hover` while its cursor resolves to the
+ * ancestor's. Stamping `data-no-fold` would work too and is declined: that is a
+ * real state attribute the fold pass writes, and a placeholder carrying one is a
+ * lie a future `[data-no-fold]` rule could act on. */
+.fb-row-skel,
+.turn-skel {
+  pointer-events: none;
+}
+
+/* A PLACEHOLDER PROMPT COLUMN HAS TO STATE ITS INLINE EXTENT, because the real one
+ * gets it from its own text and a placeholder has none.
+ *
+ * `.turn-req` is a flex column with `align-items: flex-start` (29-turns.css), so
+ * `.turn-req-text` shrink-wraps to its content — and a run of PERCENTAGE-width bars
+ * has no intrinsic width, so the whole column resolves to zero and every prompt bar
+ * paints nothing. Measured before this rule existed: `inline-size: 0px` on
+ * `.turn-req-text`, with each bar's `block-size` correct at one line box, so the
+ * reserved height was right and the ink was gone. A source read cannot see it, which
+ * is why the rendered case in `skeleton-chat-card.test.ts` pins the bar against the
+ * column rather than against a literal.
+ *
+ * NOT a restated box: nothing declares `align-self` for that element anywhere, so
+ * this adds no second owner, and `.turn-skel` scopes it so no real card is reached.
+ * `stretch` rather than `inline-size: 100%` because the container's `align-items` is
+ * the thing being answered. */
+.turn-skel .turn-req-text {
+  align-self: stretch;
+}
+
+/* The real head row is one line box of its own text tall; fixed-height chrome bars are shorter,
+ * and the newest turn's row has no fold toggle to hold it open. */
+.turn-skel .turn-head-row {
+  min-block-size: 1lh;
+}
+
+.skeleton-line {
+  height: 0.75rem;
+  border-radius: var(--r-sm);
+}
+
+/* The tab strip's pending rows (index.html #tab-strip-skeleton). Matches a real
+   `.tab`'s box — same min-height, same radius, same row gap — so adopting the
+   tab set replaces the placeholder without moving the strip. */
+.skeleton-tab-row {
+  height: var(--row-tap);
+  border-radius: var(--r);
+}
+
+[id="tab-strip-skeleton"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+/* The editor's document placeholder, mounted inside `#editor-notice` and therefore
+   measuring in the pane's OWN inherited mono metrics: measured on the live
+   app, 12px at line-height 1.6, so one line box is 1.6em. A bar of 0.75em plus
+   symmetric 0.425em margins is exactly that box (margins do not collapse in a
+   flex column), which is what puts N bars on the first N real lines and keeps the
+   file landing shift-free. Left in `em` so a change to the pane's font-size
+   carries the placeholder with it. */
+.editor-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-skel-line,
+.editor-skel-title {
+  height: 0.75em;
+  margin-block: calc((1.6em - 0.75em) / 2);
+  border-radius: var(--r-sm);
+}
+
+/* The declaration line reads heavier than the body it introduces. Its box is the
+   same 1.6em, so the extra height comes out of the margins. */
+.editor-skel-title {
+  height: 1em;
+  margin-block: calc((1.6em - 1em) / 2);
+}
+
+/* The file browser's pending rows. The ROW reuses `.fb-row`, so its box — the
+   min-height, padding, gap and bottom rule — is the real row's by construction
+   rather than by a restated number, the same mechanism .git-repo-skel-section
+   uses. Only the COLUMNS are restated, each at its measured width. */
+.fb-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.fb-skel-check {
+  width: 1rem;
+  flex-shrink: 0;
+}
+
+.fb-skel-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+}
+
+.fb-skel-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.fb-skel-meta {
+  flex-shrink: 0;
+}
+
+/* The sidebar identity row's pending state, sized to roughly an email's width so
+   the footer does not reflow when the address lands. Same shape as the forge
+   account row's placeholder in 17-settings.css. */
+.sidebar-email-skeleton {
+  display: inline-block;
+  width: 10em;
+  max-width: 100%;
+  height: 0.875rem;
+  border-radius: var(--r-sm);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-border) transparent;
+}
+
+/* Text utilities */
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Deep-linked target (?highlight=<id> / openSetting, or a notification's
+   #pr=<identity>) — flash-target.ts. Two accent rings that fade, so the mark reads
+   on an element of any shape (checkbox, select, text input, a PR row) without
+   moving it: outline draws outside the box and takes no layout, unlike a border.
+   `outline` rather than `box-shadow` so it also traces a non-rectangular control
+   faithfully. */
+@keyframes deep-link-flash {
+  0%,
+  100% {
+    outline-color: transparent;
+    background-color: transparent;
+  }
+
+  15%,
+  55% {
+    outline-color: var(--c-accent);
+    background-color: var(--c-selected-bg);
+  }
+}
+
+/* Zero-specificity so a component's own radius wins: the ring traces the element's
+   real corner, and a bare control with no radius of its own still gets one. At equal
+   specificity this would SHRINK a flashed `.git-pr-row`'s corners for the flash's
+   duration, which is the opposite of the intent. Same mechanism as this file's
+   sibling hit-target floor in 61-mcp-tools.css. */
+:where(.deep-link-flash) {
+  border-radius: var(--r-sm);
+}
+
+.deep-link-flash {
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  animation: deep-link-flash 1.6s var(--ease-standard);
+}
+
+/* A flash is a "look here" cue, not information: a reader who has asked for no
+   motion still gets the scroll, and a steady ring instead of a pulsing one.
+   The class is stripped on a timer as well as on animationend, so suppressing
+   the animation here cannot leave the ring on permanently.
+
+   REAL specificity on both declarations, because each exists to beat the rule
+   immediately above: `animation: none` over its shorthand, and `outline-color` over
+   the `transparent` its `outline` shorthand set. */
+@media (prefers-reduced-motion: reduce) {
+  .deep-link-flash {
+    outline-color: var(--c-accent);
+    animation: none;
+  }
+}

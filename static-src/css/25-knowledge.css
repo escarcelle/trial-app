@@ -1,0 +1,88 @@
+/* ==========================================================================
+   Knowledge bases (Settings → Instructions)
+
+   The list reuses the generic .list-* + .page-section + .action-pill classes;
+   this slice only adds the enable hint, the item-count meta, and the live
+   indexing progress bar. The add row is the shared .add-form
+   (17-settings.css). Unlayered (like the other component slices) so it
+   wins over the layered base by source order. Reduced-motion is handled
+   globally in 40-a11y.css (the progress-bar width transition degrades there).
+   ========================================================================== */
+
+/* Enable hint: shown only when marotte's own knowledge_enabled is off (the
+   General toggle, not kiro-cli's chat.enableKnowledge). A subtle amber
+   wash so it reads as an advisory, not an error. The wash is the whole state
+   channel — the amber left edge that used to sit beside it said the same thing,
+   which is the decision `.pill-status-content` records in `15-input.css`. What
+   the hint IS is carried by its own prose. */
+.knowledge-hint {
+  margin-block-start: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-yellow) 8%, transparent);
+}
+
+/* Item-count meta uses tabular figures so counts don't jitter. */
+.knowledge-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.knowledge-progress {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+
+/* A native <progress>: track and fill on one element, so the UA reports the
+   value. Every engine has to be named — `appearance: none` plus the element's
+   own `background` is Gecko's track, `::-webkit-progress-bar` is Blink's, and
+   the fill is written twice (`::-webkit-progress-value` and
+   `::-moz-progress-bar`) — or that engine draws its default control. */
+.knowledge-bar {
+  appearance: none;
+  flex: 1;
+  block-size: 4px;
+  min-inline-size: 3rem;
+  max-inline-size: 10rem;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c-accent) 20%, transparent);
+  border: 0;
+  border-radius: var(--r-sm);
+}
+
+.knowledge-bar::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--c-accent) 20%, transparent);
+  border-radius: var(--r-sm);
+}
+
+/* Chromium only, like the upload bar's: Gecko does not animate
+   `::-moz-progress-bar`, so the bar there steps per poll. `width` and not the
+   logical `inline-size`, matching `.upload-progress-bar`: the engine sizes this
+   pseudo-element physically, and a progress fill is never in a vertical writing
+   mode. */
+.knowledge-bar::-webkit-progress-value {
+  background: var(--c-accent);
+  border-radius: var(--r-sm);
+  transition: width var(--dur-standard) var(--ease-standard);
+}
+
+.knowledge-bar::-moz-progress-bar {
+  background: var(--c-accent);
+  border-radius: var(--r-sm);
+}
+
+.knowledge-progress-text {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Remove button picks up a red tint on hover (the confirm dialog is the real
+   guard; this is just the affordance). */
+.knowledge-remove:hover {
+  color: var(--c-red);
+}

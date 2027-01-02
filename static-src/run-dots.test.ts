@@ -1,0 +1,436 @@
+// The activity dot on a workflow run's tab.
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { signal } from "@cplieger/reactive";
+import type { RunState } from "./run-store.js";
+
+const m = {
+  painted: [] as { id: string; status: string }[],
+  named: [] as { id: string; name: string }[],
+  tabs: new Set<string>(),
+  // One entry per unanswered ask, as the dock holds it: the chat id it is FILED under plus the run
+  // stamped on its payload.
+  asks: [] as { chatID: string; runID: string }[],
+  states: new Map<string, RunState>(),
+  names: new Map<string, string>(),
+  /** The run refs the projection holds, as `openRunRefs` answers them. Separate from `tabs`
+   *  above, which is keyed by the readable TAB id the fake resolves. */
+  runTabs: new Set<string>(),
+  /** One entry per `drawRun` call, in order, so the seed's bound is assertable. */
+  drawn: [] as string[],
+};
+
+const tabsVersion = signal(0);
+vi.mock("./tabs.js", () => ({
+  // The projection's lookup: a run's TAB id is opaque, so the module asks for it by `(kind, ref)`.
+  tabIdFor: vi.fn((_kind: string, ref: string) => (m.tabs.has(`run:${ref}`) ? `run:${ref}` : "")),
+  setTabStatus: vi.fn((id: string, status: string) => {
+    m.painted.push({ id, status });
+  }),
+  // The real one is a no-op when the row already carries the label, which is what bounds the
+  // self-write this effect makes; the fake records every call so a case can assert the repeat is
+  // suppressed.
+  renameTab: vi.fn((id: string, name: string) => {
+    if (m.names.get(id) === name) {
+      return;
+    }
+    m.names.set(id, name);
+    m.named.push({ id, name });
+    tabsVersion.value = tabsVersion.value + 1;
+  }),
+  // A signal read, like production: the effect's re-run on a tab mutation IS the dependency under
+  // test.
+  tabSetVersion: vi.fn(() => tabsVersion.value),
+  // TRACKED like production's, so the seed effect re-runs when a run tab lands.
+  openRunRefs: vi.fn(() => {
+    void tabsVersion.value;
+    return [...m.runTabs];
+  }),
+}));
+
+// All three dependencies have to stay SIGNAL reads, or the effect under test loses the dependency
+// that makes it repaint.
+const queueVersion = signal(0);
+vi.mock("./decision-dock.js", () => ({
+  // The RUN-scoped reader, and the fake performs the real join rather than a set lookup:
+  // `hasPendingDecision` is a CHAT-keyed predicate, so passing it a workflow id matched nothing
+  // ever and an agent-launched run's ask — the one population whose asks arrive on a chat's lane —
+  // never reached this dot.
+  runPendingAsks: vi.fn((workflowID: string) => {
+    void queueVersion.value;
+    const runKey = `run:${workflowID}`;
+    const mine = m.asks.filter((a) => a.runID === workflowID || a.chatID === runKey);
+    return { count: mine.length, asked: [], label: "" };
+  }),
+}));
+
+const statesVersion = signal(0);
+let observer: ((workflowID: string) => void) | null = null;
+vi.mock("./run-store.js", () => ({
+  // TRACKED, like the real runState: a cell write repaints.
+  runState: vi.fn((id: string) => {
+    void statesVersion.value;
+    return m.states.get(id);
+  }),
+  // The label, resolved by the store over the same cell. Untracked in production, which costs
+  // nothing here: the status read above is already the subscription.
+  runLabelOf: vi.fn((id: string) => m.states.get(id)?.displayName ?? ""),
+  // The store's seam for "this client now knows about this run", which the live-runs inventory
+  // reports each row to. Recorded rather than inert: whether a consumer registers at all is the
+  // half a store-side test cannot see.
+  registerLiveRunObserver: vi.fn((fn: (workflowID: string) => void) => {
+    observer = fn;
+  }),
+  // Recorded rather than resolved: a case drives the cell write itself, so the request and its
+  // answer are separately assertable.
+  drawRun: vi.fn((id: string) => {
+    m.drawn.push(id);
+  }),
+}));
+
+const { trackRun, refreshRunDots, installRunDotSubscriber } = await import("./run-dots.js");
+
+/** Bump the mocked dock queue the way a real push does, so the effect re-runs. */
+function dockChanged(): void {
+  queueVersion.value = queueVersion.value + 1;
+}
+
+function tabsChanged(): void {
+  tabsVersion.value = tabsVersion.value + 1;
+}
+
+function storeChanged(): void {
+  statesVersion.value = statesVersion.value + 1;
+}
+
+let installed = false;
+
+beforeEach(() => {
+  m.painted.length = 0;
+  m.named.length = 0;
+  m.tabs.clear();
+  m.asks.length = 0;
+  m.states.clear();
+  m.names.clear();
+  m.runTabs.clear();
+  m.drawn.length = 0;
+  if (!installed) {
+    installRunDotSubscriber();
+    installed = true;
+  }
+});
+
+describe("every run's tab gets a dot, whoever launched it", () => {
+  it("paints a run that has a tab open", () => {
+    m.tabs.add("run:wf_1");
+    m.states.set("wf_1", { workflowId: "wf_1", status: "running" });
+    trackRun("wf_1");
+    expect(m.painted).toEqual([{ id: "run:wf_1", status: "working" }]);
+  });
+
+  // The REVERSAL, pinned in the direction it was reversed.
+  it("paints an agent-launched run too, because its chat's dot goes idle first", () => {
+    m.tabs.add("run:wf_agent");
+    m.states.set("wf_agent", { workflowId: "wf_agent", status: "running" });
+    trackRun("wf_agent");
+    expect(m.painted).toEqual([{ id: "run:wf_agent", status: "working" }]);
+  });
+
+  it("ignores an empty workflow id", () => {
+    trackRun("");
+    expect(m.painted).toEqual([]);
+  });
+
+  it("paints nothing for a run with no tab open", () => {
+    m.states.set("wf_notab", { workflowId: "wf_notab", status: "running" });
+    trackRun("wf_notab");
+    expect(m.painted).toEqual([]);
+  });
+});
+
+// The name.
+
+describe("the tab's name is corrected when the run's state arrives", () => {
+  it("renames the row once the first fetch resolves", () => {
+    m.tabs.add("run:wf_name");
+    trackRun("wf_name");
+    // Nothing fetched yet: the factory's placeholder stands, and renaming to nothing would be worse
+    // than leaving it.
+    expect(m.named).toEqual([]);
+
+    m.states.set("wf_name", { workflowId: "wf_name", displayName: "nightly sweep" });
+    storeChanged();
+    expect(m.named).toEqual([{ id: "run:wf_name", name: "nightly sweep" }]);
+  });
+
+  it("renames once, not on every repaint", () => {
+    // The self-write this effect makes is bounded by renameTab returning early on an unchanged
+    // label. Without that it would re-enter on its own tab-set bump.
+    m.tabs.add("run:wf_once");
+    m.states.set("wf_once", { workflowId: "wf_once", displayName: "sweep" });
+    trackRun("wf_once");
+    expect(m.named).toEqual([{ id: "run:wf_once", name: "sweep" }]);
+
+    storeChanged();
+    dockChanged();
+    expect(m.named).toHaveLength(1);
+  });
+
+  it("follows a label the server later replaces", () => {
+    m.tabs.add("run:wf_relabel");
+    m.states.set("wf_relabel", { workflowId: "wf_relabel", displayName: "sweep.yaml" });
+    trackRun("wf_relabel");
+    m.states.set("wf_relabel", { workflowId: "wf_relabel", displayName: "nightly sweep" });
+    storeChanged();
+    expect(m.named.map((n) => n.name)).toEqual(["sweep.yaml", "nightly sweep"]);
+  });
+
+  it("renames nothing for a run whose tab is not open", () => {
+    m.states.set("wf_notab_name", { workflowId: "wf_notab_name", displayName: "sweep" });
+    trackRun("wf_notab_name");
+    expect(m.named).toEqual([]);
+  });
+});
+
+describe("the status comes from the store, as a tracked read", () => {
+  it("repaints on a store cell write alone, through a run's whole life", () => {
+    m.tabs.add("run:wf_3");
+    m.states.set("wf_3", { workflowId: "wf_3", status: "running" });
+    trackRun("wf_3");
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_3", status: "working" });
+
+    // A pause is not a finish: the run is stopped waiting for something. The drive is the STORE's
+    // own signal — the fetch an invalidation coalesced into resolving — with no run event and no
+    // dock churn.
+    m.states.set("wf_3", { workflowId: "wf_3", status: "paused" });
+    storeChanged();
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_3", status: "waiting" });
+
+    m.states.set("wf_3", { workflowId: "wf_3", status: "failed" });
+    storeChanged();
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_3", status: "failed" });
+
+    m.states.set("wf_3", { workflowId: "wf_3", status: "unknown" });
+    storeChanged();
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_3", status: "" });
+  });
+
+  it("paints nothing at all for a run the store has never answered for", () => {
+    // "" is the absent state, not `idle`: an idle dot would claim a run exists and is doing
+    // nothing, which is a different thing from not knowing yet.
+    m.tabs.add("run:wf_4");
+    trackRun("wf_4");
+    expect(m.painted).toEqual([{ id: "run:wf_4", status: "" }]);
+  });
+
+  it("refreshRunDots repaints a run the module already knows", () => {
+    // run-view's door: after its own fetch it calls trackRun (a no-op for a known id, so no bump) +
+    // refreshRunDots. The nudge must repaint from the store's CURRENT answer even though no tracked
+    // signal fired.
+    m.tabs.add("run:wf_nudge");
+    m.states.set("wf_nudge", { workflowId: "wf_nudge", status: "running" });
+    trackRun("wf_nudge");
+    m.painted.length = 0;
+
+    m.states.set("wf_nudge", { workflowId: "wf_nudge", status: "completed" });
+    trackRun("wf_nudge");
+    expect(m.painted).toEqual([]);
+    refreshRunDots();
+    expect(m.painted).toEqual([{ id: "run:wf_nudge", status: "done" }]);
+  });
+});
+
+describe("the dot repaints on a dock change, with no run event", () => {
+  // A run's ask is filed under the LAUNCHING chat's id, so only a scan over the payload's run finds it.
+  it("flips to input for a run's ask, filed under the launching chat", () => {
+    m.tabs.add("run:wf_6");
+    m.states.set("wf_6", { workflowId: "wf_6", status: "running" });
+    trackRun("wf_6");
+    m.painted.length = 0;
+
+    m.asks.push({ chatID: "c1", runID: "wf_6" });
+    dockChanged();
+    expect(m.painted).toEqual([{ id: "run:wf_6", status: "input" }]);
+  });
+
+  it("goes back to the run's own status once the ask is answered", () => {
+    m.tabs.add("run:wf_answered");
+    m.states.set("wf_answered", { workflowId: "wf_answered", status: "running" });
+    trackRun("wf_answered");
+    m.asks.push({ chatID: "c1", runID: "wf_answered" });
+    dockChanged();
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_answered", status: "input" });
+
+    m.asks.length = 0;
+    dockChanged();
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_answered", status: "working" });
+  });
+
+  it("ignores another run's ask", () => {
+    m.tabs.add("run:wf_7b");
+    m.states.set("wf_7b", { workflowId: "wf_7b", status: "running" });
+    trackRun("wf_7b");
+    m.painted.length = 0;
+
+    m.asks.push({ chatID: "c1", runID: "wf_OTHER" });
+    m.asks.push({ chatID: "c1", runID: "" });
+    dockChanged();
+    expect(m.painted).toEqual([{ id: "run:wf_7b", status: "working" }]);
+  });
+});
+
+describe("a tracked run without a tab keeps its place and paints on arrival", () => {
+  // The automatic tab offer is a server round trip, so a run's first frame routinely beats its own
+  // tab. PAUSED is used below because it is exactly the no-second-chance case.
+  it("paints the moment the tab lands, with no fresh run event", () => {
+    m.states.set("wf_race", { workflowId: "wf_race", status: "paused" });
+    trackRun("wf_race");
+    expect(m.painted).toEqual([]);
+
+    m.tabs.add("run:wf_race");
+    tabsChanged();
+    expect(m.painted).toEqual([{ id: "run:wf_race", status: "waiting" }]);
+  });
+
+  it("stops painting while the tab is closed, and resumes when it reopens", () => {
+    m.tabs.add("run:wf_7");
+    m.states.set("wf_7", { workflowId: "wf_7", status: "running" });
+    trackRun("wf_7");
+    expect(m.painted).toEqual([{ id: "run:wf_7", status: "working" }]);
+
+    // Closed: no paint — but the id is NOT dropped.
+    m.tabs.delete("run:wf_7");
+    m.painted.length = 0;
+    tabsChanged();
+    expect(m.painted).toEqual([]);
+
+    // Reopened from History: the tab-set dependency alone brings the dot back.
+    m.tabs.add("run:wf_7");
+    m.painted.length = 0;
+    tabsChanged();
+    expect(m.painted).toEqual([{ id: "run:wf_7", status: "working" }]);
+  });
+});
+
+// The live-runs inventory is the THIRD door into "this client knows about this run", and it is the
+// only one a PAUSED run restored on boot reaches: such a run emits no frame at all and nothing
+// paints its view, so without a consumer on the store's seam its row keeps the factory's
+// placeholder and its dot stays blank for the life of the pause.
+
+describe("the live-runs inventory reaches the dot, which a boot-restored run needs", () => {
+  it("registers with the store, so the inventory has something to report to", () => {
+    expect(typeof observer).toBe("function");
+  });
+
+  it("paints and names a reported run, with no run frame and no view paint", () => {
+    m.tabs.add("run:wf_boot");
+    m.states.set("wf_boot", {
+      workflowId: "wf_boot",
+      status: "paused",
+      displayName: "nightly sweep",
+    });
+
+    observer?.("wf_boot");
+
+    // The dot is asserted by CONTENT rather than by call count: the rename below bumps the tab set,
+    // so the effect re-enters once and repaints the same status. That extra pass is the documented
+    // bound, not a behaviour to pin.
+    expect(m.painted).toContainEqual({ id: "run:wf_boot", status: "waiting" });
+    expect(m.named).toEqual([{ id: "run:wf_boot", name: "nightly sweep" }]);
+  });
+});
+
+// The FOURTH door: an open run tab seeds its own run state.
+
+describe("an open run tab seeds its own run state, with no activation", () => {
+  it("fetches for a restored tab, then paints and names it when the cell resolves", () => {
+    // The cold-load shape: the tab set holds the run and the store holds nothing.
+    m.tabs.add("run:wf_resumed");
+    m.runTabs.add("wf_resumed");
+    tabsChanged();
+
+    expect(m.drawn).toEqual(["wf_resumed"]);
+    // Nothing is claimed before the fetch answers, which is run-dots' own rule.
+    expect(m.named).toEqual([]);
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_resumed", status: "" });
+
+    // The resolved fetch, as a cell write. `completed` deliberately: a settled run is exactly the
+    // population `/api/runs/live` cannot name.
+    m.states.set("wf_resumed", {
+      workflowId: "wf_resumed",
+      displayName: "Nightly audit",
+      status: "completed",
+    });
+    storeChanged();
+
+    // No trackRun, no refreshRunDots and no showRun in this case: both halves are repaired without
+    // the sub-tab ever being activated.
+    expect(m.named).toEqual([{ id: "run:wf_resumed", name: "Nightly audit" }]);
+    expect(m.painted.at(-1)).toEqual({ id: "run:wf_resumed", status: "done" });
+  });
+
+  it("asks once per run however often the tab set moves", () => {
+    m.tabs.add("run:wf_bounded");
+    m.runTabs.add("wf_bounded");
+    tabsChanged();
+    expect(m.drawn).toEqual(["wf_bounded"]);
+
+    tabsChanged();
+    tabsChanged();
+    tabsChanged();
+    expect(m.drawn).toHaveLength(1);
+  });
+});
+
+// The dot's status vocabulary, read against the REAL `store.js`.
+
+/** KAS's WorkflowStatusSchema, so the cases are exhaustive over it rather than over whatever subset a table names. */
+const RUN_STATUSES = ["running", "paused", "completed", "failed", "aborted"] as const;
+const { runStatusFor } = await import("./store.js");
+const { classifyRunStatus } = await import("./run-status.js");
+
+describe("an unanswered ask outranks the wire's own word for the run", () => {
+  // Exhaustive over the WIRE's own words rather than over whatever subset a table names, plus a
+  // status this build has never seen: an ask is the vocabulary's SECOND input and it wins over
+  // every one of them, so a run waiting on a person is amber even when the wire says it finished.
+  it.each([...RUN_STATUSES, "cancelled", "something-new-upstream"])(
+    "reads an unanswered ask on %s as amber rather than green",
+    (status: string) => {
+      expect(runStatusFor(classifyRunStatus(status), true)).toBe("input");
+    },
+  );
+});
+
+// The one store decides: a park reads amber only while the run-asks store holds an ask for the run.
+
+describe("a parked run's dot follows the store's asks, never the park itself", () => {
+  it("paints a need-input park blue while no ask is held for it", () => {
+    m.tabs.add("run:wf_park");
+    m.states.set("wf_park", {
+      workflowId: "wf_park",
+      status: "paused",
+      pauseReason: "Step 'review' is waiting for user input.",
+      root: {
+        nodeId: "root",
+        type: "sequence",
+        status: "paused",
+        children: [
+          { nodeId: "review", type: "step", status: "paused", completionSignal: "need_input" },
+        ],
+      },
+    });
+    trackRun("wf_park");
+    expect(m.painted).toEqual([{ id: "run:wf_park", status: "waiting" }]);
+  });
+
+  it("turns it amber once the store holds the step's ask, and blue again once it leaves", () => {
+    m.tabs.add("run:wf_asked");
+    m.states.set("wf_asked", { workflowId: "wf_asked", status: "paused" });
+    trackRun("wf_asked");
+    m.asks.push({ chatID: "c1", runID: "wf_asked" });
+    dockChanged();
+    m.asks.length = 0;
+    dockChanged();
+    expect(m.painted.map((p) => p.status)).toEqual(["waiting", "input", "waiting"]);
+  });
+});

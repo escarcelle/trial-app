@@ -1,0 +1,391 @@
+package agent
+
+// The per-chat admission slot, reserved synchronously before any bridge exists, so a prompt is admitted or refused
+// before its turn_open. openTurn then makes the Turn and startTurn stamps model and baseline. A wire turn holds no reservation.
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/cplieger/marotte/internal/chat"
+	"github.com/cplieger/marotte/internal/command"
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+// reserveAnswer is reserveLocked's answer: the reservation taken (a zero Token when not), the life gate's verdict
+// with the hold to wait on when the gate refused, and gone when the chat's record is deleted or in its purge teardown.
+type reserveAnswer struct {
+	idle    <-chan struct{}
+	res     command.Reservation
+	verdict gateVerdict
+	gone    bool
+}
+
+// reserveLocked takes lc's admission slot for a caller whose intent began at stamp. An ended life answers
+// gateClosedSince. Every reservation writes a call that needs the session to itself (a session/prompt, a revert, a
+// compaction), so none is taken beside a bracketed wire turn (bracketedWireLocked) or while KAS's state admits none
+// (kasPermits). It is a use of the chat, and one that is gone or going is refused; a chat with no record yet is not, since
+// its first prompt makes it. Caller holds lc.mu, so a close's hold either precedes this check or follows the
+// reservation, which the close's impact read then sees.
+func (r *turnRegistry) reserveLocked(lc *chatLifecycle, source marotte.TurnOpenSource, stamp uint64, messageID string) reserveAnswer {
+	if lc.ended {
+		return reserveAnswer{verdict: gateClosedSince}
+	}
+	if v, idle := r.gates.admit(lc.chatID, stamp); v != gateAdmitted {
+		return reserveAnswer{verdict: v, idle: idle}
+	}
+	if lc.reserved || !lc.kas.may().admit || lc.bracketedWireLocked() {
+		return reserveAnswer{}
+	}
+	if err := r.records.UseChat(context.Background(), lc.chatID); errors.Is(err, chat.ErrTombstoned) || errors.Is(err, chat.ErrInTeardown) {
+		return reserveAnswer{gone: true}
+	}
+	lc.setLiveLocked(lc.own, lc.pending, true)
+	lc.reservedSource = source
+	lc.admission = r.admissions.Add(1)
+	lc.admissionMessage = messageID
+	lc.admissionOpened = false
+	return reserveAnswer{res: command.Reservation{Chat: lc.chatID, Token: lc.admission, Stamp: lc.stamp}}
+}
+
+// holderSourceLocked names the admission holder: the bracket-owed prompt turn, else the reservation, else own. A
+// prompt admitted beside a wire turn must read as Busy, and a bare wire turn still shows. Caller holds mu.
+func (lc *chatLifecycle) holderSourceLocked() (marotte.TurnOpenSource, bool) {
+	if lc.pending != nil {
+		return lc.pending.Source, true
+	}
+	if lc.reserved {
+		return lc.reservedSource, true
+	}
+	if lc.own != nil {
+		return lc.own.Source, true
+	}
+	return 0, false
+}
+
+// releaseReservation frees the admission slot res holds and wakes every parked waiter, of which at most one
+// acquires. A slot another reservation holds is left alone.
+func (r *turnRegistry) releaseReservation(res command.Reservation) {
+	lc, ok := r.lookup(res.Chat)
+	if !ok {
+		return
+	}
+	lc.mu.Lock()
+	post := r.releaseReservationLocked(lc, res)
+	lc.mu.Unlock()
+	if post != nil {
+		post()
+	}
+}
+
+// releaseReservationLocked is releaseReservation's section: the run list learns the take gave its reservation back
+// (runList.reservationReleased). post, nil for a slot another reservation holds, reports the idle edge once mu is
+// released. Caller holds mu.
+func (r *turnRegistry) releaseReservationLocked(lc *chatLifecycle, res command.Reservation) (post func()) {
+	if !lc.reserved || lc.admission != res.Token {
+		return nil
+	}
+	rev, minted := lc.setLiveLocked(lc.own, lc.pending, false)
+	lc.reservedSource = 0
+	lc.admissionMessage = ""
+	lc.admissionOpened = false
+	lc.endOpensLocked(res.Token)
+	lc.run.reservationReleased(res.Token)
+	lc.wakeLocked()
+	idle := minted && !lc.liveLockedState()
+	announce := idle && r.records.EndTurn(context.Background(), res.Chat)
+	return func() {
+		if idle {
+			r.idle(res.Chat, announce, rev)
+		}
+	}
+}
+
+// bracketedWireLocked reports an open wire turn a prompt must not reach: KAS aborts its running turn on any client
+// session/prompt. A fold-opened wire turn is left out: no turn_end is owed for it, so it may never close, and
+// refusing prompts beside it would strand the chat. Caller holds mu.
+func (lc *chatLifecycle) bracketedWireLocked() bool {
+	t := lc.own
+	return t != nil && !t.finalizing && t.bracketed && t.Source == marotte.TurnSourceWireTurnStart
+}
+
+// admissionHolder reports the holder's source (open turn, else reservation), false when neither.
+func (r *turnRegistry) admissionHolder(chatID marotte.ChatID) (marotte.TurnOpenSource, bool) {
+	lc, ok := r.lookup(chatID)
+	if !ok {
+		return 0, false
+	}
+	lc.mu.Lock()
+	defer lc.mu.Unlock()
+	return lc.holderSourceLocked()
+}
+
+// LifeStamp is the life gate's position now, the stamp a caller takes where its intent toward a chat begins.
+func (bc *bridgeCoordinator) LifeStamp() uint64 { return bc.turns.gates.stamp() }
+
+// AwaitNoClose waits until no close or empty-turn refresh of chatID is held (chatGates.awaitNoClose).
+func (bc *bridgeCoordinator) AwaitNoClose(ctx context.Context, chatID marotte.ChatID) (bool, error) {
+	return bc.turns.gates.awaitNoClose(ctx, chatID)
+}
+
+// ReleaseTurnReservation frees the admission slot res took, waking every waiter.
+func (bc *bridgeCoordinator) ReleaseTurnReservation(res command.Reservation) {
+	bc.turns.releaseReservation(res)
+}
+
+// AdmissionHolderSource reports the holder: the open turn's source (a wire turn holds no reservation), else the
+// reservation's. Satisfies command.turnOutcomeAccess.
+func (bc *bridgeCoordinator) AdmissionHolderSource(chatID marotte.ChatID) (marotte.TurnOpenSource, bool) {
+	return bc.turns.admissionHolder(chatID)
+}
+
+// defaultIdleEndGrace is how long a wire turn waits for its turn_end once KAS reports no turn running. KAS 2.31
+// sends that report just before the turn's turn_completion and turn_end, so only a lost end outlasts it.
+const defaultIdleEndGrace = 10 * time.Second
+
+// WireTurnActivity takes KAS's report of whether the chat's session runs a turn into the chat's KAS state (kasExec).
+// While KAS reports none, an open bracketed wire turn closes after the grace unless its turn_end or a report of a
+// running turn comes first. No local silence closes it: KAS's activity counts its executions, so a slow model call,
+// a retry or a compaction keeps the turn open.
+func (bc *bridgeCoordinator) WireTurnActivity(chatID marotte.ChatID, active bool) {
+	t, arm, ok := bc.turns.noteKASActivity(chatID, active)
+	if !ok {
+		return
+	}
+	grace := cmp.Or(bc.idleEndGrace, defaultIdleEndGrace)
+	// Refused once Shutdown began, as armWireGrace's.
+	bc.lifecycle.afterUnlessDraining(grace, func() {
+		closed := bc.finalizeTurn(context.Background(), chatID, &turnClose{
+			Closer: closerKASIdle, Stop: marotte.StopReasonUnknown, Reason: kasIdleReason, Turn: t.ID,
+			Valid: func(lc *chatLifecycle, c *activeTurn) bool { return lc.idleSinceLocked(c, arm) },
+		})
+		if closed {
+			slog.Warn("the agent went idle without ending its turn; closed it", "chat_id", chatID, "turn", t.ID, "grace", grace)
+		}
+	})
+}
+
+// noteKASActivity applies KAS's report to the chat's KAS state and to the open bracketed wire turn, returning the arm
+// an idle close keys on when this report starts an idle stretch.
+func (r *turnRegistry) noteKASActivity(chatID marotte.ChatID, active bool) (*activeTurn, uint64, bool) {
+	lc, ok := r.lookup(chatID)
+	if !ok {
+		return nil, 0, false
+	}
+	lc.mu.Lock()
+	defer lc.mu.Unlock()
+	in := kasReportIdle
+	if active {
+		in = kasReportActive
+	}
+	lc.kasStepLocked(in, 0)
+	if !lc.bracketedWireLocked() {
+		return nil, 0, false
+	}
+	t := lc.own
+	if active || t.kasIdle {
+		t.kasIdle = !active
+		return nil, 0, false
+	}
+	t.kasIdle = true
+	t.idleArms++
+	return t, t.idleArms, true
+}
+
+// kasHoldWarnAfter is when a closer still waiting for KAS to go idle is logged. Elapsed time never ends the wait
+// (KAS's idle report, the session ending or shutdown do): a send beside a still-running execution is the loss the
+// wait prevents, while a refused prompt hands its text back.
+const kasHoldWarnAfter = 15 * time.Minute
+
+// wakeHoldBound is how long a terminal run_complete keeps its parent chat's session for KAS's wake (holdWake). KAS
+// sends the wake after one message-store append on the parent, whose longest logged duration was 24.6 s.
+const wakeHoldBound = 60 * time.Second
+
+// awaitKASIdle waits, after the fenced turn closed, until KAS's state permits session calls (kasPermits), so the
+// closer's model switch and drain are not queued beside a run KAS still reports, such as the cancelled
+// one or KAS's re-wake of the notifications a cancel kept, where KAS streams only one of them (its adapter owns
+// the last execution). False when a turn opened meanwhile, whose own close drains, when the life ended (its end
+// re-mints the epoch, so the fence fails), or when ctx ended.
+func (lc *chatLifecycle) awaitKASIdle(ctx context.Context, fence command.TurnFence) bool {
+	warn := time.NewTimer(kasHoldWarnAfter)
+	defer warn.Stop()
+	for {
+		lc.mu.Lock()
+		callable, changed := lc.kas.may().sessionCall, lc.changed
+		superseded := lc.holdSupersededLocked(fence)
+		lc.mu.Unlock()
+		switch {
+		case superseded:
+			return false
+		case callable:
+			return true
+		}
+		select {
+		case <-changed:
+		case <-warn.C:
+			slog.Warn("kiro-cli still reports the session busy after a turn closed; the chat's prompts wait for it",
+				"chat_id", lc.chatID, "waited", kasHoldWarnAfter)
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// holdSupersededLocked reports that a close's between-turns wait no longer owns the chat: a turn opened, whose own
+// close drains, or a teardown re-fenced the chat.
+func (lc *chatLifecycle) holdSupersededLocked(fence command.TurnFence) bool {
+	return lc.own != nil || lc.pending != nil || !lc.fenceHoldsLocked(fence)
+}
+
+// cancelWhenSuperseded cancels with errHoldSuperseded once holdSupersededLocked holds, or returns when ctx ends.
+func (r *turnRegistry) cancelWhenSuperseded(ctx context.Context, chatID marotte.ChatID, fence command.TurnFence, cancel context.CancelCauseFunc) {
+	lc, ok := r.lookup(chatID)
+	if !ok {
+		return
+	}
+	for {
+		lc.mu.Lock()
+		superseded, changed := lc.holdSupersededLocked(fence), lc.changed
+		lc.mu.Unlock()
+		if superseded {
+			cancel(errHoldSuperseded)
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// errPromptTurnClosed fails a prompt whose turn a closer took while its send waited; the chat's close answers
+// marotte.ErrChatClosedDuringCall instead, which owes no failure frame.
+var errPromptTurnClosed = errors.New("this prompt's turn closed before it was sent, so it was not sent; send it again")
+
+// AwaitPromptSend holds turnID's session/prompt until the prompt owns the chat while KAS admits it (markSentLocked),
+// then lets it go. No frame before the send is the prompt's (awaitsSend), so a notification re-wake keeps a turn of
+// its own: a bracketed one is waited out to its close, and a fold-opened one is claimed by the same section that
+// read KAS's state and closed here, unless its late turn_start claimed it first (bindPending), which leaves a
+// bracketed turn to wait out. It fails the prompt unsent only when its turn closed meanwhile (marotte.ErrChatClosedDuringCall
+// when the chat's close took it), ctx ended, or the reader's stop kept it unsent (command.ErrPromptStopped). Once it lets the send go it answers the write's commit
+// (sendCommitLocked).
+func (bc *bridgeCoordinator) AwaitPromptSend(ctx context.Context, chatID marotte.ChatID, turnID string) (func() error, error) {
+	for {
+		fold, commit, err := bc.turns.awaitPromptSend(ctx, chatID, turnID)
+		if err != nil || fold == nil {
+			return commit, err
+		}
+		slog.Info("closing the agent's unbracketed turn so an admitted prompt can be sent", "chat_id", chatID, "turn", fold.ID)
+		bc.finalizeTurn(ctx, chatID, &turnClose{
+			Closer: closerPromptHandoff, Stop: marotte.StopReasonUnknown, Reason: promptHandoffReason, Turn: fold.ID, Claimed: fold,
+		})
+	}
+}
+
+// awaitPromptSend is AwaitPromptSend's wait, answering the fold-opened turn it claimed for the caller to close before
+// the prompt can own the chat, or the write's commit once the send may go. A run KAS starts while the send is on the
+// wire is told apart by its turn_start, which does not echo this turn's tag (bindPending).
+func (r *turnRegistry) awaitPromptSend(ctx context.Context, chatID marotte.ChatID, turnID string) (*activeTurn, func() error, error) {
+	lc, ok := r.lookup(chatID)
+	if !ok {
+		return nil, nil, nil
+	}
+	warn := time.NewTimer(kasHoldWarnAfter)
+	defer warn.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if r.claimHook != nil {
+			r.claimHook()
+		}
+		step, fold, commit, changed, err := lc.sendAttempt(turnID)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch step {
+		case sendNow:
+			return nil, commit, nil
+		case sendCloseFold:
+			return fold, nil, nil
+		case sendStopped:
+			return nil, nil, command.ErrPromptStopped
+		case sendWait, sendRoleFailed, sendRoleCut:
+		}
+		select {
+		case <-changed:
+		case <-warn.C:
+			slog.Warn("the chat's admitted prompt still waits for kiro-cli's run or the open turn to end",
+				"chat_id", chatID, "waited", kasHoldWarnAfter)
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+}
+
+// sendAttempt is one pass of awaitPromptSend's gate on turnID, answering the channel to wait on for sendWait. A turn
+// gone from an ended life is the close's casualty (marotte.ErrChatClosedDuringCall); one another closer took is
+// errPromptTurnClosed.
+func (lc *chatLifecycle) sendAttempt(
+	turnID string,
+) (step sendStep, fold *activeTurn, commit func() error, changed <-chan struct{}, err error) {
+	lc.mu.Lock()
+	defer lc.mu.Unlock()
+	t := lc.liveLocked(turnID)
+	if t == nil || t.finalizing {
+		if lc.ended {
+			return 0, nil, nil, nil, marotte.ErrChatClosedDuringCall
+		}
+		return 0, nil, nil, nil, errPromptTurnClosed
+	}
+	step, fold = lc.markSentLocked(t)
+	switch step {
+	case sendRoleFailed:
+		return 0, nil, nil, nil, errBotRoleNotLoaded
+	case sendRoleCut:
+		return 0, nil, nil, nil, errBotRoleCut
+	case sendWait, sendNow, sendCloseFold, sendStopped:
+	}
+	if step == sendNow {
+		commit = lc.sendCommitLocked(t)
+		// The list marked t running and steerable; the header must say so before the call is written.
+		lc.wakeLocked()
+	}
+	return step, fold, commit, lc.changed, nil
+}
+
+// sendCommitLocked is the write commit of an attempt markSentLocked just let t's send go for: a stop requested since
+// t's first attempt was let through (sendStops) refuses the frame with command.ErrPromptStopped, and a stop requested
+// once it passed writes its session/cancel behind the frame, since both take the engine's write lock. Caller holds mu.
+func (lc *chatLifecycle) sendCommitLocked(t *activeTurn) func() error {
+	base := t.sendStops
+	return func() error {
+		if lc.stopCount.Load() != base {
+			return command.ErrPromptStopped
+		}
+		return nil
+	}
+}
+
+// unbracketedPrompt reports a prompt turn no wire turn_start bound: kiro-cli never streamed its run.
+func (t *activeTurn) unbracketedPrompt() bool {
+	t.lc.mu.Lock()
+	defer t.lc.mu.Unlock()
+	return t.Source.Acknowledgeable() && !t.acked
+}
+
+// idleSinceLocked reports whether t is still the open bracketed wire turn and KAS has reported no running turn since
+// arm. Caller holds mu.
+func (lc *chatLifecycle) idleSinceLocked(t *activeTurn, arm uint64) bool {
+	return lc.own == t && lc.bracketedWireLocked() && t.kasIdle && t.idleArms == arm
+}
+
+// The manager registers before Start, so presence is not liveness.
+func (bc *bridgeCoordinator) bridgeLive(chatID marotte.ChatID) bool {
+	sb := bc.bridge.mgr.get(chatID)
+	return sb != nil && sb.startedPastOpen()
+}

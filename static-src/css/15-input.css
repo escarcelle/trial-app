@@ -1,0 +1,2375 @@
+/* ==========================================================================
+   Input Bar (centered, same max-width as messages)
+   ========================================================================== */
+
+/* THE COMPOSER'S INTERNAL LAYOUT IS ITS OWN, which is what makes a keystroke's
+ * cost independent of transcript size rather than dependent on keeping the
+ * transcript small.
+ *
+ * `#prompt-input` carries `field-sizing: content`, so its intrinsic height is a
+ * function of what is typed, and this bar is a flex sibling of the transcript's
+ * scroller — one flex column, one layout. A keystroke therefore landed in the
+ * same layout pass a streaming transcript was already forcing up to 60x/s.
+ * `contain: layout` cuts both directions of that: the bar's internals (the dock's
+ * height animation, the pill row, the attachment and steer stacks) cannot dirty
+ * a box outside it, and a transcript mutation cannot drag this subtree through
+ * its layout pass.
+ *
+ * WHAT IT DOES NOT COVER is this bar's OWN height, which is still content-derived
+ * — that is the same fact `size` containment is declined for below. So a keystroke
+ * that changes the wrapped line count resizes this box and the column relays out;
+ * every keystroke that does not is now independent of the transcript.
+ *
+ * TAKING THE BAR OUT OF THE COLUMN DOES NOT CLOSE THAT GAP, and that is why the
+ * out-of-flow shape is not here. `#messages-wrap` is `position: absolute; inset: 0`
+ * inside `#messages-wrap-outer` (13-messages.css), so with this bar out of flow
+ * nothing shortens the scroller and the newest turn sits behind it; giving that
+ * back needs the scroller's block-end inset to equal a height CSS cannot compute
+ * (a `field-sizing` textarea, plus the dock, plus the steer stack). This tree's
+ * own precedent for that number is `--chat-toolbar-w`, measured in
+ * chat-toolbar-metrics.ts and published as a custom property — so the alternative
+ * relocates the coupling into a measured JS write on the SCROLLER, fired by the
+ * same height changes. Grid rows and an `anchor()` inset land in the same place:
+ * the bar's height has to reach the transcript for its last turn to be reachable.
+ *
+ * NOT on the shared `.bottom-bar` (19-files.css): the editor, files and run bars
+ * are the same class and none of them sits beside a live transcript.
+ *
+ * `position: relative; z-index` is REQUIRED BY the containment, not decoration.
+ * Layout containment makes this element a stacking context, and a non-positioned
+ * stacking context paints with the in-flow content — below `.chat-toolbar`
+ * (z-index 10, 12-chat.css). The pill cards open UPWARD out of this box (up to
+ * `min(26rem, 55dvh)`), so on a short viewport they would then be painted under
+ * that bar. Matching its z-index restores the previous order, which was a
+ * DOM-order tie between two z-index-10 elements. */
+[id="prompt-form"],
+[id="run-composer"],
+[id="subagent-composer"] {
+  display: flex;
+  flex-direction: column;
+  contain: layout;
+  position: relative;
+  z-index: 10;
+
+  /* ONE INSET FOR THE WHOLE BOX'S CHROME. The distance from .prompt-box's inner
+     edge to a control is the same on the left, on the right and at the bottom,
+     and on a mouse the same as the gap BETWEEN controls (`--pill-gap`), so the
+     pill row reads as one block rather than as three unrelated measurements. It was
+     `var(--sp-1) var(--sp-2)` — sides 8px, bottom 4px, gaps 4px — which is
+     three values where the eye expects one. Consumed by .prompt-pills and
+     .attachment-row; the textarea keeps its own roomier
+     padding, because text has no border of its own to sit behind.
+
+     Declared on the FORM rather than on the box, because the bar itself needs it
+     too. A custom property inherits down, so .prompt-box and every rule inside it
+     read the same one declaration. */
+  --pill-inset: var(--sp-1);
+
+  /* THE ROW'S INLINE PADDING, read by `.pill` and `.send-btn` so a labelled control's
+     text sits the same distance from its border in both. The box's one control size is
+     the toolbar's `--btn-h` (01-tokens.css), on both axes for an icon-only control. */
+  --pill-pad-inline: var(--sp-2);
+
+  /* HOW MUCH OF THE HOME-INDICATOR INSET THIS BAR HONOURS, and it is a cap rather
+     than the whole figure. Apple reserves 34pt at the bottom and asks that no
+     control enter it; 50-mobile.css spends this below the CARD, so the number is
+     visible as empty page. An installed phone (50-mobile.css, `display-mode:
+     standalone`, `width <= 30rem`) spends the whole inset instead; a browser tab keeps
+     the cap, and an iPad's inset is under it. */
+  --composer-inset-cap: 1.5rem;
+
+  /* THE PILL ROW'S ONE GAP, between every pair of controls: the button row's. */
+  --pill-gap: var(--btn-gap);
+}
+
+.prompt-box {
+  display: flex;
+  flex-direction: column;
+  max-width: var(--content-max-w);
+  margin: 0 auto;
+  width: 100%;
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+
+  /* The bottom stack's card (01-tokens.css `--stack-r`), like every box above it. */
+  border-radius: var(--stack-r);
+
+  /* CONCENTRIC WITH THIS BOX, not a rung off the radius ladder: an inner corner
+     shares the outer corner's centre only at inner = outer − border − inset, which
+     needs an EQUAL inset on both edges of the corner. Cloud Four's form
+     (https://cloudfour.com/thinks/the-math-behind-nesting-rounded-corners/) omits
+     the border term. The inset term is the row's padding, --pill-inset: 12 − 1 − 4
+     = 7px on both pointer tiers, and `max()` holds 0 once an inset passes the
+     corner. A per-container derivation, so not a token. */
+  --pill-radius: max(0px, calc(var(--stack-r) - 1px - var(--pill-inset)));
+
+  transition:
+    border-color var(--dur-micro),
+    box-shadow var(--dur-micro) var(--ease-standard);
+
+  /* THE MESSAGE BOX'S focus, not the container's. `:focus-within` is what this
+   * was, and it made the accent border a function of whether ANY descendant held
+   * focus — which meant every press on a descendant that CANNOT hold focus
+   * flickered it off. The browser's mousedown walks up for a mouse-focusable
+   * ancestor, finds none, and clears focus to <body>; `:focus-within` goes false
+   * on the way down and true again on mouseup's click. Order is mousedown ->
+   * blur -> mouseup -> click.
+   *
+   * The reported case was the "Supervised mode" row in the chat-options menu, the one
+   * <label> in a card of <button>s (chat-options.ts). It was never one row's
+   * bug: #context-card is built entirely from spans, so a press-and-hold on
+   * "Tokens used" did the same thing, and so does a press on `.prompt-pills`
+   * own padding, where there is no card at all. Keying on the textarea closes
+   * all of them at once, including every card and label not yet written.
+   *
+   * The alternative was a mousedown preventDefault on the card, which keeps the
+   * caret in the textarea and lets the click still toggle. It was rejected on
+   * two costs: suppressing mousedown's default also suppresses selection-start,
+   * so #context-card's figures (credits, turn time) stop being selectable — and
+   * a card-scoped handler leaves the pill row's own padding still flickering, so
+   * it patches instances where this patches the class. What it buys instead —
+   * the border no longer lights while a pill menu is open — is the honest
+   * reading of a treatment that is a text-field focus ring plus an input tint. */
+  &:has(:is([id="prompt-input"], [id="run-composer-input"], .subagent-composer-input):focus) {
+    border-color: var(--c-accent);
+    box-shadow: 0 0 0 1px var(--c-accent);
+    background: color-mix(in srgb, var(--c-accent) 3%, var(--c-bg-secondary));
+  }
+}
+
+[id="prompt-input"],
+[id="run-composer-input"],
+[id="subagent-composer-input"] {
+  flex: 1;
+  background: transparent;
+  color: var(--c-text-primary);
+  border: none;
+  /* The box's INNER curve, not its outer one. This textarea is flush against
+     the border (inset 0), so the corner it has to follow is the padding-box arc
+     — one border-width shorter than the box's own. It carries no background
+     today, so the difference shows only through a focus ring or any future fill;
+     the honest value costs nothing. */
+  border-radius: calc(var(--stack-r) - 1px) calc(var(--stack-r) - 1px) 0 0;
+
+  /* THE BOX'S RESTING HEIGHT, and the source of its vertical padding. One line
+     of text is CENTRED in this height, and every line after it adds exactly one
+     line-height with the padding unchanged — so the air above the text and the
+     air below it down to the divider the pill row draws are equal at every line
+     count. `1lh` is this element's own line-height, so the derivation follows
+     the type scale instead of restating it.
+     The pill row's band (one control plus its two `--pill-inset` edges), so
+     the two rows match on every tier. The 1px divider between them is not in the
+     sum: counting it would put the box 0.5px out of symmetry about it. */
+  --composer-rest-h: calc(var(--btn-h) + 2 * var(--pill-inset));
+
+  padding: calc((var(--composer-rest-h) - 1lh) / 2) var(--sp-4);
+
+  /* The transcript's own rung on every tier: a composer reads at the size of the
+     conversation it produces (`.message` is --fs-md too). iOS's zoom on focusing
+     a field under 16px is stopped by focus-zoom.ts, not by this size. */
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  font-family: var(--font-sans);
+  resize: none;
+  /* A fixed CEILING, not a height: `field-sizing: content` keeps the box at its
+     content's size underneath, so a one-line message stays one line. `resize:
+     none` stays — a native grabber cannot be clamped against the transcript, and
+     the box needs no manual sizing when it already tracks what is typed. */
+  max-height: 12.5rem;
+  field-sizing: content;
+  min-height: var(--composer-rest-h);
+  appearance: none;
+  touch-action: manipulation;
+  outline: none;
+
+  /* The SHELL owns this control's focus ring: `.prompt-box` above keys on
+     `[id="prompt-input"]:focus`, a superset of `:focus-visible`, and draws a
+     border plus a spread shadow around the textarea AND the pill row. The
+     zero-specificity floor in 40-a11y.css would add a second accent rectangle
+     around the textarea alone, and the resting `outline: none` two lines up
+     cannot suppress it — both score (0,1,0) and that file sorts later. Nesting
+     this scores (0,2,0). Not `--focus-offset-field`: that token overlays a
+     field's own border, and this one has none. */
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+/* Whose words the draft holds when they are not the reader's own, above the text and on its edge. */
+.composer-source {
+  margin: 0;
+  padding: var(--pill-inset) var(--sp-4) 0;
+  color: var(--c-text-secondary);
+  font-size: var(--fs-sm);
+}
+
+/* --- Attachment pill row (between textarea and pill row) --- */
+
+.attachment-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+
+  /* The pill row's inset, so the chips share the inline edge of the controls under them. */
+  padding: var(--pill-inset);
+}
+
+.attachment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+
+  /* The × 's box, declared HERE rather than on the button, because the pill's trailing
+     well below is derived from it and a custom property inherits down. `.attachment-close`
+     reads it for its own `inline-size`/`block-size`, so the two cannot disagree. */
+  --close-box: 1.5rem;
+
+  /* THE BOX'S ONE CONTROL HEIGHT, so the chip row cannot disagree with the pill row
+     under it or the textarea over it; its two `<button>` children would otherwise
+     size it from their own boxes. A root token, so it also resolves in the chip's
+     second home, a sent turn's header (29-turns.css). */
+  block-size: var(--btn-h);
+
+  /* Block padding would be dead weight under a declared height, and the 0.15rem it
+     replaces is what made the chip 4.8px taller than its own content asked for. */
+  padding-block: 0;
+  padding-inline: var(--sp-2);
+  border: 1px solid var(--c-border);
+
+  /* The composer's control corner (`--pill-radius` on `.prompt-box`), so a chip and the pills under
+     it read as one family; a sent turn's header, where that does not resolve, takes `--r`. */
+  border-radius: var(--pill-radius, var(--r));
+  background: var(--c-bg-secondary);
+  font-size: var(--fs-xs);
+  list-style: none;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    border-color var(--dur-micro) var(--ease-standard);
+
+  /* The × paints a box on hover and press, so its inline well matches the block well
+     `align-items: center` gives it: `(content height - box) / 2`, the 2px being the
+     chip's borders (`.tab`'s asymmetric padding, 10-shell-app.css). Gated on the ×
+     existing: a read-only chip (a sent turn's header) ends in its label, which keeps
+     `--sp-2`, the rung for text. */
+  &:has(> .attachment-close) {
+    padding-inline-end: calc((var(--btn-h) - 2px - var(--close-box)) / 2);
+  }
+}
+
+.attachment-pill:hover {
+  background: var(--c-bg-tertiary);
+  border-color: var(--c-accent);
+}
+
+/* The pill BODY: a sibling of the `×`, never its parent, because a button
+   cannot contain a button. It carries no chrome of its own — the `<li>` already
+   draws the pill — so it only has to be a hit target and take a focus ring. The
+   0.85em clip glyph is text and sits on the name's baseline: centred beside it,
+   the two sizes' baselines part by up to 1px at a device scale of 2. */
+.attachment-open {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+
+  /* Drops the shared paint floor (61-mcp-tools.css) so the button is its text's height
+     inside the chip's `block-size`; `min-width: 0` lets the name ellipsise. */
+  min-height: 0;
+  position: relative;
+}
+
+.attachment-open:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* THE TARGET, for both of the chip's buttons: the shared expander on the BLOCK axis
+   only. The neighbour is the ×, whose action is DESTRUCTIVE: an inline reach would put
+   its target over the filename's last characters, so a tap meant to open the file
+   would remove it. The label is far wider than the floor and the × clears 24px on its
+   own (WCAG 2.5.8), so neither needs the inline reach. */
+.attachment-open::after,
+.attachment-close::after {
+  inset-block: var(--hit-inset);
+  inset-inline: 0;
+}
+
+.attachment-icon {
+  font-size: 0.85em;
+}
+
+.attachment-name {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The skin is `icon-btn` (10-shell-app.css): its `--btn-h` minimum is overridden by
+ * `min-*-size: var(--close-box)` below, which keeps the chip's x at 24px. The x stays
+ * quiet until the pointer is on its pill (`.attachment-pill:hover`); at rest against
+ * `--c-bg-secondary` it measures 4.818:1 dark and 3.233:1 light, clearing the 3:1 a
+ * graphical object needs. */
+.attachment-close {
+  padding: 0;
+
+  /* A DECLARED 24px SQUARE at both tiers: `padding: 0` around a 12px glyph leaves a
+     12px box, and 24px is the rung below's size and WCAG 2.5.8's minimum. */
+  inline-size: var(--close-box);
+  block-size: var(--close-box);
+  min-inline-size: var(--close-box);
+  min-block-size: var(--close-box);
+  position: relative;
+
+  /* The well this box sits in is the PILL's (`.attachment-pill:has()` above); nothing
+     about the inset is stated here, because the pill is what knows its own height. */
+
+  /* THE LADDER'S RUNG, character for character with every other close button
+     (`.tab-close`, `.list-row-btn`, `.turn-action-btn`, `.native-rule-remove`:
+     `--r-sm` on a 24px box; `radius-nesting.test.ts` holds the population). A
+     circle would be the app's only circular control. The concentric radius (the
+     chip's corner - 1px - gap) is not a rung at either tier, so this corner is
+     deliberately rounder than its chip's. */
+  border-radius: var(--r-sm);
+  opacity: 0.5;
+  transition:
+    opacity var(--dur-micro) var(--ease-standard),
+    background var(--dur-micro) var(--ease-standard);
+}
+
+.attachment-close:hover,
+.attachment-pill:hover .attachment-close {
+  opacity: 1;
+}
+
+/* THE FILL IS A WASH, not `icon-btn`'s `--c-bg-tertiary` rung: the pill's own
+   hover already sits on that rung, so pointing at the × would change nothing. A
+   wash lifts whatever the pill paints. It wins `icon-btn`'s declaration on SOURCE
+   ORDER (both (0,2,0); 10-shell-app.css sorts earlier), and `background` rather
+   than a `--layer-hover` image so it transitions. UNGATED: `any-hover` exists so a
+   tap cannot latch hover, and activating this control REMOVES the element. */
+.attachment-close:hover {
+  background: var(--c-hover);
+}
+
+/* --- Pill row (bottom of prompt box) --- */
+
+.prompt-pills {
+  display: flex;
+  align-items: center;
+  gap: var(--pill-gap);
+
+  /* Equal on all four edges, which the concentric corner requires. */
+  padding: var(--pill-inset);
+  border-block-start: 1px solid color-mix(in srgb, var(--c-border) 50%, transparent);
+  container-type: inline-size;
+  container-name: pill-row;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0 var(--pill-pad-inline);
+  /* The toolbar's button box, shared with .send-btn and with the textarea's resting
+   * band: an icon-only pill is its square, a labelled one grows from it. */
+  height: var(--btn-h);
+  min-inline-size: var(--btn-h);
+  border: 1px solid var(--c-border);
+
+  /* The CONCENTRIC radius, not height/2 and not the ladder's --r-md. A stadium
+     reads as a tag — something labelled — where this is something pressed, and
+     a control sitting in the corner of the .prompt-box nests only at the
+     radius that shares the box's corner centre. .send-btn takes the same value;
+     they are one row of controls. Derivation and measurements: --pill-radius on
+     .prompt-box. */
+  border-radius: var(--pill-radius);
+  background: var(--c-bg-primary);
+
+  /* The full ink, not --c-text-secondary, and not --c-text-control either.
+   * This is a HIERARCHY call rather than an accessibility fix: secondary
+   * measured 10.68:1 dark / 8.86:1 light on this fill, comfortably past AAA,
+   * so nothing was failing — it was 1.84x dimmer than the buttons beside it
+   * while being the smallest text in the row at 11px, and the row's own job is
+   * to read as one uniform line of controls.
+   *
+   * --c-text-control is the semantically right token for a control's label and
+   * is currently an ALIAS of --c-text-secondary, so adopting it here would have
+   * changed nothing on the pixel. Moving the token's own value instead would
+   * move `.list-row-btn` and `.subagent-head-chevron` with it — a system decision,
+   * not this row's. */
+  color: var(--c-text-primary);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  /* `background` must be named here for the same reason `transform` used to be:
+   * the press lives in another unlayered stylesheet at equal specificity, so
+   * the later file in MANIFEST takes the `transition` property and that file is
+   * this one. `.pill` has left the universal scale list (03-base.css) — its
+   * press is a colour step now — so `transform` is gone from both. */
+  transition:
+    background var(--dur-micro),
+    color var(--dur-micro),
+    border-color var(--dur-micro) var(--ease-standard);
+
+  /* Declares no `color` of its own any more: it used to lift the label from
+   * secondary to primary, and the resting state IS primary now, so the
+   * declaration was a no-op naming a change that no longer happens. The
+   * background step still carries hover. */
+  &:hover {
+    background: var(--c-bg-tertiary);
+  }
+
+  & svg {
+    flex-shrink: 0;
+  }
+
+  & > :where(.ic-ui) {
+    inline-size: var(--icon-btn);
+    block-size: var(--icon-btn);
+  }
+
+  & > :where(.ic-inline) {
+    inline-size: calc(var(--icon-inline) + var(--icon-grow));
+    block-size: calc(var(--icon-inline) + var(--icon-grow));
+  }
+}
+
+/* A TEXT LABEL CENTRED IN A FLEX ROW sits off the row's centre by ((ascent - descent) - band) / 2
+ * (0.8 to 1.8px at 11px across DejaVu, Noto and Segoe UI): `align-items: center` centres its box.
+ * A `line-height` cannot move it (leading splits evenly, CSS 2.2 §10.8.1) and `vertical-align` is
+ * inert on a flex item. `text-box: trim-both cap alphabetic` makes the box the cap band, so the
+ * centred box centres the letterforms in any font; descenders leave the box. `.sidebar-email` and
+ * `.tab-name` take the same fix in 10-shell-app.css. The labels are listed because CSS cannot
+ * select "my parent is a centred flex row" and a universal trim moves every paragraph's block
+ * edges; `text-alignment.test.ts` measures these, the rows and the label list below. */
+:where(
+  [id="context-label"],
+  [id="ctx-model-pill"],
+  .pill-role-label,
+  .pill-model-effort,
+  .pill-model-name,
+  .pill-model-meta,
+  .send-btn-label,
+  .send-btn-label > span
+) {
+  text-box: trim-both cap alphabetic;
+}
+
+/* Room for the descenders the trim put outside the box, on the labels that clip: symmetric,
+ * since the row centres the margin box, and 0.35em clears the deepest descender of either font
+ * stack (0.300em, Liberation Mono). A centred label left out of it clips nothing. */
+:where([id="ctx-model-pill"], .pill-role-label) {
+  padding-block: 0.35em;
+}
+
+/* In each of these rows every single-line text run is trimmed, since a trimmed run and an
+ * untrimmed one beside it do not share a baseline. A run is a span or label holding text and no
+ * icon or classed element, a time, a bdi or an output. Padded to 1lh, each centres its cap band;
+ * moving half the row's cap height less its own from its end padding to its start lowers a
+ * smaller run's baseline onto the row font's, so a row's font is its largest run's. The box stays
+ * 1lh in any layout (a margin grows a column and shrinks a stretched grid item), its floor
+ * making up the layout unit two rounded paddings can lose. text-alignment.test.ts holds each row
+ * to one trim state and one baseline. */
+:where(
+  .list-row,
+  .fb-row,
+  .turn-head-row,
+  .code-refs-item,
+  .run-head,
+  .history-row,
+  .section-title-status-row,
+  .tool-diff-stats,
+  .side-section-toggle
+) {
+  --row-cap: 1cap;
+
+  /* stylelint-disable-next-line selector-max-pseudo-class -- the :where() wrappers that hold this at zero specificity count too */
+  & :where(:where(span, label):not(:empty, :has(> svg, > [class])), time, bdi, output) {
+    text-box: trim-both cap alphabetic;
+    padding-block: calc((1lh + var(--row-cap)) / 2 - 1cap) calc((1lh - var(--row-cap)) / 2);
+    min-block-size: 1lh;
+  }
+}
+
+/* The labels a box or a leading control centres on, and a field row's labels beside its status
+ * row's, trimmed and padded evenly to 1lh, which replaces the lowering a listed row gives its runs.
+ * Only the chip in a tool name's wrap is lowered (14-tools.css): the rest sit beside runs of their
+ * own size or none. A diff row's marker and code go with its line number. */
+:where(
+  .section-field > .section-option-label,
+  .mcp-result-name,
+  .chat-opt-name,
+  .pr-merge-method-name,
+  .user-input-sub-option > .user-input-option-title,
+  .entry-title,
+  .ev-dock-more,
+  .tool-source-chip,
+  .bot-tag,
+  .mcp-result-status,
+  .user-input-recommended,
+  .diff-gutter,
+  .diff-content > *
+) {
+  text-box: trim-both cap alphabetic;
+  padding-block: calc((1lh - 1cap) / 2);
+  min-block-size: 1lh;
+}
+
+/* Context pill: its share as text, inked along the compaction ramp (`context-indicator.ts` `contextInk`). */
+.pill-context {
+  --ctx-ink-green: var(--c-green);
+  --ctx-ink-yellow: var(--c-yellow);
+  --ctx-ink-red: var(--c-red);
+
+  & [id="context-label"] {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    font-variant-numeric: tabular-nums;
+
+    /* Grow with digit count instead of reserving space for "100%".
+     * Compaction triggers well below 100 so the third digit is
+     * unreachable in practice; keeping the pill tight here saves
+     * real estate next to the model pill on narrow viewports. */
+    text-align: center;
+    color: var(--ctx-ink, currentcolor);
+  }
+}
+
+/* The open pill's fill is the selected one, where the status inks drop under 4.5:1. */
+.pill-context.pill-expanded {
+  --ctx-ink-green: var(--c-selected-green-fg);
+  --ctx-ink-yellow: var(--c-selected-yellow-fg);
+  --ctx-ink-red: var(--c-selected-red-fg);
+}
+
+/* A press darkens the fill past 4.5:1 for every ramp ink, so the share takes the pill's own ink for it. */
+.pill-context:active [id="context-label"] {
+  color: inherit;
+}
+
+/* Model pill */
+.pill-model {
+  anchor-name: --switch-model-btn;
+
+  & [id="ctx-model-pill"] {
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The reasoning tier never shrinks and never ellipsizes: it is one short word,
+   * and under width pressure the model name beside it is the half that can afford
+   * to lose characters. Dimmer than the name so the pill still reads name-first. */
+  & .pill-model-effort {
+    flex-shrink: 0;
+    /* Secondary, not tertiary: this readout also renders on the pill's accent
+       fill (expanded/selected), where tertiary measures under the 4.5:1 text
+       floor (axe color-contrast). */
+    color: var(--c-text-secondary);
+  }
+
+  &.switching {
+    pointer-events: none;
+  }
+
+  /* The busy ring takes the box of the glyph it replaces, the `.ic-inline` model mark (status.ts). */
+  & > .spinner {
+    --spinner-size: calc(var(--icon-inline) + var(--icon-grow));
+  }
+}
+
+/* A pick parked until the running turn ends: the model's (`status.ts`) and the profile's (`profile-pill.ts`). */
+:is(.pill-model, [id="profile-pill"]).pending {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+
+  /* Only the icon breathes: a dimmed name drops under its contrast floor at the pulse's trough. */
+  & svg {
+    animation: vk-breathe 1.8s ease-in-out infinite;
+  }
+}
+
+/* Each target reaches over its 1px border and half the row's gap, so neighbours' targets meet
+   edge to edge: an absolute box's inset starts at its host's padding edge, inside the border. */
+.prompt-pills :is(.pill, .send-btn)::after {
+  inset-inline: calc(var(--pill-gap) / -2 - 1px);
+}
+
+/* A pill's border is a hairline in the row's tone, so the eye spaces the pills fill to fill;
+   Send's border is its hue, so at the bare gap the mid-turn pill and Cancel read as touching.
+   The pair adds both borders to the gap, and each facing target reaches one border further so
+   the two still meet. The pill's last shown half faces Cancel: the second, or the first alone. */
+.prompt-pills > .send-split:not([hidden]) + .send-btn {
+  margin-inline-start: calc(2 * var(--hairline));
+
+  &::after {
+    inset-inline-start: calc(var(--pill-gap) / -2 - 2 * var(--hairline));
+  }
+}
+
+.prompt-pills > .send-split > :is(.send-btn:last-child, .send-btn:has(+ [hidden]))::after {
+  inset-inline-end: calc(var(--pill-gap) / -2 - 2 * var(--hairline));
+}
+
+/* THE MID-TURN PILL: the default action, then the other as a glyph, joined into one control in
+   the shape of @cplieger/ui's `.cp-group` on Send's own tokens: the outer corners rounded, a
+   square seam, and the first half's edge in the hue as the one line between. The halves'
+   targets meet at that seam. `.send-split-both` is prompt-input.ts's mark that both show. */
+.send-split {
+  display: inline-flex;
+  flex-shrink: 0;
+
+  &[hidden] {
+    display: none;
+  }
+
+  /* A focused half's ring would pass under the other half, which paints later. */
+  & > .send-btn:focus-visible {
+    z-index: 1;
+  }
+}
+
+.send-split-both {
+  & > .send-btn:first-child {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+
+    &::after {
+      inset-inline-end: calc(-1 * var(--hairline));
+    }
+  }
+
+  & > .send-btn:last-child {
+    border-inline-start-width: 0;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+    padding-inline: 0;
+
+    &::after {
+      inset-inline-start: 0;
+    }
+  }
+}
+
+/* Under a finger Return is a new line (composer-touch.ts), the rule `data-pointer="coarse"`
+   carries, so there both halves are glyphs, as on a phone. */
+:root[data-pointer="coarse"] .send-split-both .send-btn-label {
+  display: none;
+}
+
+.pill-spacer {
+  flex: 1;
+
+  /* The spacer is a flex item, so the row puts a gap on each side of it; a full row
+     (a phone) shrinks it to 0 and Send would sit two gaps from its neighbour. */
+  margin-inline-start: calc(-1 * var(--pill-gap));
+}
+
+/* No Supervised pill, no tool-card approval row, no awaiting_approval
+ * status. KAS gates a whole turn, so there is no per-write state for a
+ * pill to count or a card to offer a verdict on; the turn decision is the
+ * bottom-bar dock's. `.pill-button` went with them — the supervised
+ * popover was its only consumer. */
+
+/* Any expandable pill gets accent styling when its popup is open, so the
+ * context, model, role and task-list pills all read the same way open. */
+/* The OPEN state is the selected treatment: 70-selection.css.
+ *
+ * The rule this replaces carried border + fill and deliberately no ink, because
+ * `--c-accent` on the old accent-tinted fill made the context pill's "%" figure
+ * low-contrast purple. That was the missing on-selected ink token stated in
+ * prose; --c-selected-fg is 8.6:1 on the fill, so the third channel is back. */
+
+/* Task list pill */
+.pill-badge {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+
+  /* A COUNT BADGE IS A STADIUM, and saying so is the fix. It declared --r-md
+     (8px) inside a 7px `--pill-radius` pill, so the inner box was rounder than
+     its container -- and at 14px tall, 8px exceeds half the height, so the
+     browser clamped it to a stadium and the declared rung never rendered. The
+     ladder reserves --r-pill for non-interactive status chips, which is exactly
+     what this is. */
+  border-radius: var(--r-pill);
+  padding: 0 0.25rem;
+  min-width: 0.875rem;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.task-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+}
+
+.task-icon {
+  flex-shrink: 0;
+  width: 1rem;
+  text-align: center;
+}
+
+.task-text {
+  color: var(--c-text-secondary);
+}
+
+.task-completed .task-text {
+  text-decoration: line-through;
+  color: var(--c-text-tertiary);
+}
+
+/* --- Expandable pill system --- */
+
+/* The positioning parent, and the reason the press scale needs no exception:
+ * the card is a SIBLING of the trigger here, not a child of it, so pressing
+ * the pill (03-base.css) cannot scale the open menu. It also keeps the card's
+ * buttons out of the trigger button — a <button> inside a <button> is invalid
+ * HTML and flattens under assistive tech. Sized by the pill, so the card's
+ * `bottom: 100%` still measures the pill's own height. The sidebar status dot
+ * uses .popup-anchor (10-shell-app.css) for the same job. */
+.pill-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Only a label that can ellipsize (`#ctx-model-pill`, `.pill-role-label`) gives
+ * the row width back, and never below the pill's own square: an icon-only pill
+ * squeezed under its target drifts its glyph off centre and shrinks its hit
+ * area. A row that still runs out moves pills into Chat options instead
+ * (`pill-row-fit.ts`), which reads the overflow this leaves. */
+.pill-slot:has(> .pill-model),
+.pill-slot:has(> .pill-role) {
+  min-width: var(--btn-h);
+}
+
+/* `pill-row-fit.ts` owns `data-moved`, `data-wordless` and `data-countless`; the Chat options card shows each moved
+   pill as a select, each send button keeps its name in aria-label and the tooltip, and the task list its count. */
+.prompt-pills[data-moved~="mode"] > .pill-slot-mode,
+.prompt-pills[data-moved~="profile"] > .pill-slot-profile,
+.prompt-pills[data-wordless] .send-btn-label,
+.prompt-pills[data-countless] [id="task-list-badge"] {
+  display: none;
+}
+
+/* A hidden trigger takes its slot with it. Without this the empty slot still
+ * counts as a flex item and the pill row keeps its gap (the task-list pill is
+ * hidden until the agent files a plan), and an open card would outlive the
+ * button that owns it. Scoped to the trigger: the card carries `hidden` too,
+ * until pill-expand.ts swaps it for the attribute. The mode slot holds two triggers (the mode and Bot pills) and
+ * stays while either shows. */
+.pill-slot:has(> .pill.hidden):not(.pill-slot-mode),
+.pill-slot-mode:not(:has(> .pill:not(.hidden))) {
+  display: none;
+}
+
+.pill-expand-content {
+  --pill-viewport-margin: var(--sp-3);
+
+  position: absolute;
+  bottom: calc(100% + var(--sp-1));
+  left: var(--pill-inline-shift, 0);
+
+  /* One rung off the page, never --c-bg-elevated: the ramp steps away from the page, so in
+     light that is the deepest surface in the app and a menu on it reads darker than what it
+     floats over; in dark it costs ink (--c-text-secondary 4.561:1 there, 8.062:1 here). */
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+
+  /* THE CARD FAMILY'S NESTED RADIUS, derived once here for every card that holds
+     rounded rows (.chat-opt-*, .pill-model-item, .pill-role-item): inner = outer −
+     border − inset, so 12 − 1 − 8 = 3px. --card-inset is the padding on ALL FOUR
+     sides because equal centres need an equal inset on both edges of a corner. */
+  --card-inset: var(--sp-2);
+  --card-radius: calc(var(--r-lg) - 1px - var(--card-inset));
+
+  padding: var(--card-inset);
+
+  /* A FLOOR, not a width: a card whose content is wider still grows past it, so
+     one value cannot cramp any of the six. */
+  min-inline-size: 14rem;
+
+  /* The cap needs the scroll: a card is an overlay anchored to the composer, and
+     the context card's metering section renders one row per unit kiro-cli
+     reports, which is upstream data with no bound. Both axes are stated because
+     an `overflow-y` beside a `visible` inline axis computes that axis to `auto`
+     anyway, and then nothing says which was meant. */
+  /* TWO bounds. `--pill-max-block` is the ROOM between the viewport's top edge and
+     this card's bottom, measured by `pill-expand.ts` on open and on every viewport
+     change (26rem is only the pre-JS fallback): a card may never overflow the
+     viewport it is anchored in. `60dvh` is the SHAPE bound: a menu that fills the
+     screen reads as a modal, which an expandable pill exists to avoid; a card
+     whose rows are fixed sets `--pill-shape-block` to opt out of it. Derivation
+     at `clampToViewport`. */
+  max-block-size: min(var(--pill-max-block, 26rem), var(--pill-shape-block, 60dvh));
+  overflow: auto;
+  box-shadow:
+    var(--shadow-ambient),
+    0 -0.25rem 1rem oklch(0% 0 none / 12%);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+
+  /* A row's own text. A caption beside a row takes --fs-popup-meta, and nothing
+     inside a card names an --fs-* rung directly, so a caption added later stays
+     one rung under its row (popup-parity.test.ts). */
+  font-size: var(--fs-popup);
+  color: var(--c-text-secondary);
+  opacity: 0;
+  transform: scale(0.4);
+  transform-origin: var(--pill-origin-x, left) bottom;
+  transition:
+    opacity var(--dur-standard) var(--ease-standard),
+    transform var(--dur-standard) var(--ease-standard);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* is-open is the createPopup reveal state class (the popup primitive also
+ * drives [hidden] and swaps is-open → is-leaving for the exit transition
+ * back to the resting scale/opacity above). */
+.pill-expand-content.is-open {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+/* A closed card's rows stay out of the Tab order: the popup sets `hidden` only once the exit
+   transition ends, and this rule's `display: flex` beats the UA's `[hidden]` on origin. */
+.pill-expand-content[hidden] {
+  display: none;
+}
+
+.pill-sep {
+  width: 1px;
+  height: 0.75rem;
+  background: var(--c-border);
+  flex-shrink: 0;
+}
+
+.pill-detail {
+  color: var(--c-text-primary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Context popup: a taller card with labeled rows. Replaces the old
+ * horizontal strip that was hard to scan. Each row is a label on the
+ * left, value on the right, monospace-aligned. */
+.pill-context-content {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.pill-ctx-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 0.15rem 0;
+}
+
+/* A LABEL AND ITS VALUE ARE THE SAME SIZE, in this card and in the status card
+   below: both are the row's own text, so the hierarchy between them is colour
+   (secondary label, primary value) and never size. Splitting them by rung would
+   also mean answering the split again at every tier. */
+.pill-ctx-label {
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+:where(.pill-context-content) .pill-detail {
+  white-space: nowrap;
+}
+
+/* Per-unit metering breakdown inside the context pill's expanded view, shown
+ * only when kiro-cli reports more than one metering entry.
+ *
+ * Both declarations below are needed for a label to wrap and neither works
+ * alone: the card sets `white-space: nowrap`, and a unit is whatever kiro-cli
+ * reports (`MeteringItem.UnitPlural`), so an underscored identifier carries no
+ * break of its own. Measured at 390px: either alone overflows the card by 97px. */
+.pill-metering {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  width: 100%;
+  padding-top: var(--sp-2);
+  margin-top: var(--sp-2);
+  border-top: 1px dashed var(--c-border);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pill-metering-row {
+  display: contents;
+}
+
+.pill-metering-label {
+  color: var(--c-text-secondary);
+}
+
+.pill-metering-value {
+  color: var(--c-text-primary);
+  font-family: var(--font-mono);
+  text-align: right;
+}
+
+/* Model list expand: a scrolling list of models with the effort section
+ * pinned below it. The CARD does not scroll — `.pill-model-scroll` does — so
+ * the effort tiers stay in place however long the model list grows, and the
+ * card gives up its own padding so that section can bleed to both edges. */
+.pill-model-list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+
+  /* THE TWO DOCUMENTED DEPARTURES from the shared card geometry above, and both
+     are the same decision: the effort section must stay pinned below a list that
+     scrolls. The card gives up its own padding so that section can bleed to both
+     edges (`.pill-model-scroll` carries it), and the CARD does not scroll —
+     `.pill-model-scroll` does — so the tiers stay put however long the list
+     grows. */
+  padding: 0;
+  overflow: hidden;
+}
+
+/* The model card's two panels (card-drill.ts slides between them): the models, effort and Fallback, then the
+ * Fallback list. Each is the card's column, so its scroller still shrinks under the card's cap. */
+.model-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  min-block-size: 0;
+}
+
+.model-panel[hidden] {
+  display: none;
+}
+
+/* Out of flow while it slides away, so the card's height is the entering panel's. Pinned to the card's bottom, the
+   edge nearest the pill. */
+.model-panel-leaving {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+}
+
+/* The list's caption: which model it is the fallback for, one rung under the rows. */
+.fallback-note {
+  padding: var(--sp-2) var(--sp-3) 0;
+  font-size: var(--fs-popup-meta);
+  color: var(--c-text-tertiary);
+}
+
+/* The chevrons point the way the panels go: the row's trails it, Back's leads its label. */
+.fallback-back > .disclosure-chevron {
+  --chev-turn: 90deg;
+}
+
+.fallback-open > .disclosure-chevron:dir(rtl) {
+  --chev-turn: 90deg;
+}
+
+.fallback-back > .disclosure-chevron:dir(rtl) {
+  --chev-turn: -90deg;
+}
+
+/* The only scrolling part of the card. It carries the padding the card gave
+ * up, which is what keeps the model rows inset while the effort section below
+ * them runs the full width. */
+.pill-model-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+  min-height: 0;
+  padding: var(--sp-2);
+  overflow-y: auto;
+}
+
+.pill-model-item {
+  /* The row is the target, so it takes the menu row: a floor, so a taller row keeps
+     its own height. */
+  min-block-size: var(--menu-row-h);
+  display: flex;
+  align-items: center;
+
+  /* The name follows the row's glyph; `.pill-model-meta`'s auto margin sends the multiplier to the end. */
+  justify-content: flex-start;
+  gap: var(--sp-2);
+
+  /* The menu row's padding less the 1px edge 70-selection.css reserves. */
+  padding: calc(var(--sp-1) - 1px) calc(var(--sp-2) - 1px);
+  border: none;
+  background: transparent;
+  border-radius: var(--card-radius);
+  color: var(--c-text-primary);
+
+  /* Named rather than inherited: a <button> takes the UA's own font-size (Arial
+     13.3333px in Chromium) and the reset deliberately passes only the family,
+     so a row that dropped this declaration would render at the UA's size. */
+  font-size: var(--fs-popup);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 0.1s;
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+  }
+
+  /* Selected: 70-selection.css, with every other selected surface. */
+}
+
+.pill-model-meta {
+  margin-inline-start: auto;
+  color: var(--c-text-tertiary);
+  font-size: var(--fs-popup-meta);
+}
+
+/* The meta shares the name's baseline. Both are trimmed to their cap band and centred
+ * (the centred-label list above), which would leave the smaller cap (cap - its cap) / 2 high of the
+ * name's baseline; topped up to the name's cap height, the two boxes end on one baseline. */
+.pill-model-item {
+  --row-cap: 1cap;
+
+  & > .pill-model-meta {
+    padding-block-start: calc(var(--row-cap) - 1cap);
+  }
+}
+
+/* Role pill: shows the active chat's agent role; expands to a role list.
+ * Mirrors the model pill / model list styling. */
+.pill-role-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+
+  & svg {
+    width: calc(0.875rem + var(--icon-grow));
+    height: calc(0.875rem + var(--icon-grow));
+  }
+}
+
+.pill-role-label {
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pill-role-list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+}
+
+.pill-role-hint {
+  padding: 0 var(--sp-2) var(--sp-1);
+  font-size: var(--fs-popup-meta);
+  color: var(--c-text-tertiary);
+}
+
+.pill-role-item {
+  /* The row is the target; see `.pill-model-item`. */
+  min-block-size: var(--menu-row-h);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+
+  /* The menu row's padding less the 1px edge 70-selection.css reserves. */
+  padding: calc(var(--sp-1) - 1px) calc(var(--sp-2) - 1px);
+  border: none;
+  background: transparent;
+  border-radius: var(--card-radius);
+  color: var(--c-text-primary);
+
+  /* A <button> answers the UA font, not the card's: see `.pill-model-item`. */
+  font-size: var(--fs-popup);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 0.1s;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--c-bg-tertiary);
+  }
+
+  /* Selected: 70-selection.css, with every other selected surface. */
+}
+
+.pill-role-item-icon,
+.pill-model-item-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  line-height: 0;
+
+  & svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+/* The name and its chips on ONE baseline, centred in the row as one box: centred one
+ * by one, the 12px chips and the 13px name would not share a baseline. */
+.pill-role-text {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+
+/* The name takes the free space, which is what keeps the two trailing chips
+   together at the row's end. An auto margin on the scope chip lands it on the
+   same x, but spends that space BETWEEN the chips, stranding the badge against
+   the name. */
+.pill-role-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Which tree a custom agent came from. Quiet and last: it answers a question the
+   reader has only when two rows share a name, and holding the row's final slot
+   is what lets a reader compare it down the column. */
+.pill-role-scope {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-popup-meta);
+  color: var(--c-text-tertiary);
+}
+
+/* A workspace agent shadowing a same-named global or bundled one. Tinted, not
+   quiet: this is the row that tells the reader which of two definitions a run
+   will use, and it is the one thing about the collision that is not obvious.
+   Sits BEFORE the scope chip, so the scope chip keeps the row's final slot. */
+.pill-role-shadow {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-popup-meta);
+  padding: 0.0625rem var(--sp-1);
+
+  /* --r-pill, not --r-sm: this is a status chip on a row whose own corner is
+     `--card-radius` (3px), so 4px made the chip rounder than the box holding it.
+     A stadium is a deliberate SHAPE rather than a rung, so it does not read as a
+     nesting mistake the way an almost-matching radius does -- the same reading
+     `.pill-badge` above takes. */
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--c-yellow) 18%, transparent);
+  color: var(--c-yellow);
+}
+
+/* Effort section: the bottom section of the model card, outside the scroller,
+ * so the slider stays put while the models scroll. Full-bleed — the card's
+ * padding moved to the scroller — so the rule above it reads as a section edge
+ * rather than an inset line, and the block padding is symmetric.
+ *
+ * TWO LINES, caption then bar: the caption names the dimension and the live tier,
+ * so the knob carries no text and the bar can contain it. */
+.effort-row {
+  /* The bar's height, and the one number the geometry below is arithmetic over.
+     The track below, not the bar, carries the touch target. */
+  --effort-bar-h: var(--ctl-h-sm);
+
+  /* THE HANDLE IS THE BAR'S HEIGHT, on both axes, 24px on every tier, so it reads as
+     the thing filling the groove. The arithmetic below rests on it: the travel is the
+     bar's width minus the handle, and the handle covers the bar's border where it sits. */
+  --effort-knob-w: var(--effort-bar-h);
+
+  /* The bar's accent strength at the two ends of the knob's travel: the whole bar
+     takes one strength and it rises with the tier, so the box gains intensity.
+     70% is a CEILING — the handle sits on this fill, and WCAG 1.4.11 wants 3:1
+     against it, which `--c-text-primary` holds to 70% and `--c-accent` only to 26%
+     (`effort-slider.test.ts` measures both). Widening it hides the handle at max.
+     Only these two literals may live here: an unregistered custom property
+     substitutes its `var()`s where it is DECLARED, so a composed `--effort-fill`
+     would resolve `--effort-frac` against this element and flatten the ramp. */
+  --effort-fill-min: 6%;
+  --effort-fill-max: 70%;
+
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border-top: 1px solid var(--c-border);
+}
+
+/* The slider's section. Its line (`.effort-track`) is taller than the bar on the coarse tier, and
+   the surplus under the bar is air the eye adds to the bottom padding: the bottom padding gives it
+   back and, where the surplus exceeds the padding, the top padding takes the excess, so the air
+   above the caption's cap top equals the air under the bar and the line stays inside the section
+   (`.pill-model-list` clips at its edge). */
+.effort-row:has(> .effort-track) {
+  --effort-line-h: max(var(--hit-floor), var(--effort-bar-h));
+  --effort-surplus: calc((var(--effort-line-h) - var(--effort-bar-h)) / 2);
+
+  padding-block: max(var(--sp-2), var(--effort-surplus))
+    max(0px, calc(var(--sp-2) - var(--effort-surplus)));
+}
+
+/* The control's VISIBLE label, one rung under the card's rows (01-tokens.css). It
+   is the whole reason the old left-hand `Effort` label could go: a value alone
+   names no dimension, and an input with no visible label is a WCAG 3.3.2 (Level A)
+   exposure.
+
+   IT WRAPS, and that is where the foreign-text budget went. `.pill-expand-content`
+   declares `white-space: nowrap` for its rows, and inheriting it here would put a
+   tier name nothing in this app chose on ONE line: on desktop the card has no
+   inline cap, so it would grow to the name's width, and on a phone the cap plus
+   `.pill-model-list`'s `overflow: hidden` would clip it with no ellipsis and no
+   scroll. `anywhere` rather than `break-word`, because a single unbroken token is
+   exactly the shape a wrap opportunity would otherwise not exist in. So an
+   over-long name costs card HEIGHT, which the card can absorb and then scroll,
+   rather than card width or hidden characters. */
+.effort-label {
+  /* At its cap top, so the section's top padding is the air above the ink. */
+  text-box: trim-start cap alphabetic;
+  font-size: var(--fs-popup-meta);
+  color: var(--c-text-tertiary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The Fallback row's hint is a sentence in the nowrap card: it wraps, and `inline-size: 0` keeps its
+   max-content out of the card's width wherever the card is anchored. Trimmed to its last baseline and
+   padded by the opener's air above its cap, the row leaves as much air under its last line as above
+   its title. */
+.model-panel-main > .effort-row {
+  --row-cap: 1cap;
+
+  & > .section-hint {
+    text-box: trim-end cap alphabetic;
+    padding-block-end: calc((var(--menu-row-h) - var(--row-cap)) / 2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    inline-size: 0;
+    min-inline-size: 100%;
+  }
+}
+
+/* The live tier is the caption's payload, so it reads one ink rung above the word
+   naming it: 8.062:1 dark / 7.290:1 light on the card, against the hint ink's
+   4.771:1 / 4.719:1. */
+.effort-value {
+  color: var(--c-text-secondary);
+}
+
+/* The bar's LINE, and the whole tap target. `container-type: inline-size` makes
+   `100cqi` the width every position below is arithmetic over, so a card that grows
+   after this row was appended needs no ResizeObserver. FLOORED at the hit target,
+   because this element carries the one pointerdown handler and the bar it holds is not
+   sized for a finger: `--ctl-h-sm` equals `--hit-floor` on the fine tier and is 20px
+   short of it on the coarse one, where the 24px knob a finger drags rides a 44px line.
+   `max()` so retuning either token cannot leave it short. No border and no
+   padding, or `100cqi` and the border box `fracAt` reads diverge. */
+.effort-track {
+  position: relative;
+  container-type: inline-size;
+  block-size: var(--effort-line-h);
+
+  /* The knob has to fit: below this the travel `100cqi - 100%` is negative and
+     inverts. */
+  min-inline-size: var(--effort-knob-w);
+
+  /* The gesture is a drag, so neither a scroll nor a selection may claim it — which
+     is also why `effort-slider.ts` cancels no pointerdown default. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* THE BAR: the box the knob travels inside, centred in the line by the
+   `inset-block-start: 50%` / `translateY(-50%)` pair, edged with a `--c-border`
+   border because no surface in the interface uses a shadow. The fill is a gradient
+   whose boundary is the knob's centre, so the bar states how far along the range
+   the reader is. Every ramp colour is `--c-accent` over `--c-bg-tertiary` between
+   `--effort-fill-min` and `--effort-fill-max`, and the handle clears 3:1 against the
+   max end (`effort-slider.test.ts`), so raising the max needs that re-measured. */
+.effort-track::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  block-size: var(--effort-bar-h);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--c-border);
+
+  /* The gradient's own coordinate space, so `100%` below is the BORDER box and not the
+     2px-narrower padding box inside it. The knob's travel is the track's content box,
+     which `inset-inline: 0` makes this element's border box, so without this the fill's
+     boundary and the handle's centre disagree by the border's width. */
+  background-origin: border-box;
+
+  /* Spelled here, not as tokens on the row: this is the first place every term is in
+     scope, and the row states why a composed token reading `--effort-frac` cannot
+     work. `--effort-pos` is the knob's CENTRE, which is not `frac * 100%`: the handle
+     travels between its own half-widths, so its centre runs from `knob-w / 2` to
+     `100% - knob-w / 2`. That distinction is the whole of the fix — the old term put
+     the hot spot at a fraction of the BAR, which is past the handle at every tier but
+     the extremes. */
+  --effort-pos: calc(
+    var(--effort-frac, 0) * (100% - var(--effort-knob-w)) + var(--effort-knob-w) / 2
+  );
+  --effort-fill-idle: color-mix(
+    in oklch,
+    var(--c-accent) var(--effort-fill-min),
+    var(--c-bg-tertiary)
+  );
+  --effort-fill-warm: color-mix(in oklch, var(--c-accent) 22%, var(--c-bg-tertiary));
+  --effort-fill-hot: color-mix(
+    in oklch,
+    var(--c-accent) var(--effort-fill-max),
+    var(--c-bg-tertiary)
+  );
+
+  /* The colour an engine that drops the gradient falls back to, and the colour behind
+     the unfilled end. */
+  background-color: var(--effort-fill-idle);
+
+  /* Warm at the left edge, hottest at the handle's centre, then idle for the rest of
+     the bar. The two stops at `--effort-pos` are a HARD boundary rather than a
+     shoulder: the fill ends where the handle's centre is, and the handle's own body
+     covers that edge, so the seam is never on screen. The 8% shoulder this replaced ran
+     past the handle at every tier — visible as fill leaking out from under it — and at
+     the top tier it ran past 100%. At the bottom tier the first two stops nearly
+     coincide and the hot spot sits under the handle where it started. */
+  background-image: linear-gradient(
+    to right,
+    var(--effort-fill-warm) 0%,
+    var(--effort-fill-hot) var(--effort-pos),
+    var(--effort-fill-idle) var(--effort-pos),
+    var(--effort-fill-idle) 100%
+  );
+  transform: translateY(-50%);
+
+  /* The knob's own curve, so the snap moves handle and fill together. */
+  transition: background var(--dur-standard) var(--ease-standard);
+}
+
+/* THE TIER MARKS. One layer spanning the bar, so each dot inside it inherits the
+   knob's containing block and can reuse its travel arithmetic unchanged — a mark can
+   therefore only sit where the handle lands. `pointer-events: none` so the track keeps
+   being the one pointerdown target; the layer is `aria-hidden` because the caption
+   already names the tier and the knob already carries the range. */
+.effort-stops {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.effort-stop {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  inline-size: var(--effort-knob-w);
+  block-size: var(--effort-knob-w);
+
+  /* A disc drawn in the box's centre rather than a smaller sized box, so the dot's
+     centre is the box's centre and the box can stay the knob's size — which is what
+     makes `100%` in the travel term below mean the same thing for both. */
+  --effort-stop-r: calc(var(--effort-knob-w) / 10);
+
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--c-text-primary) 34%, transparent) 0 var(--effort-stop-r),
+    transparent var(--effort-stop-r)
+  );
+  transform: translate(calc(var(--effort-stop-frac, 0) * (100cqi - 100%)), -50%);
+}
+
+/* THE KNOB, a round handle the height of the bar it slides in. `inset-inline-start`
+   is declared, not `auto`: an absolute box with both inline offsets auto sits at its
+   static position, and `effort-slider.ts` reads it back as `offsetLeft` to keep
+   `fracAt`'s travel term in step. `100%` in `translate()` is the knob's border box
+   against `100cqi`'s content box, so it stays inside the bar. The handle is the TEXT ink, the
+   one ink the bar's ramp does not sweep past (`--effort-fill-max`). */
+.effort-knob {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  inline-size: var(--effort-knob-w);
+  block-size: var(--effort-knob-w);
+  border-radius: var(--r-pill);
+  background: var(--c-text-primary);
+  cursor: grab;
+
+  /* Its own edge and its ONLY separation from the fill, the border every other surface
+     uses rather than a drop shadow. The PAGE colour, because this 1px carries the
+     separation alone and it is the one value that works in both themes: darker than the
+     handle in dark mode and lighter in light mode. */
+  border: 1px solid var(--c-bg-primary);
+
+  /* THE POSITION, factored out so every state below restates it verbatim. */
+  --effort-knob-x: calc(var(--effort-frac, 0) * (100cqi - 100%));
+
+  transform: translate(var(--effort-knob-x), -50%);
+  transition: transform var(--dur-standard) var(--ease-standard);
+}
+
+/* SIZE, NOT COLOUR: an accent-tinted knob reads 2.94:1 against the hottest fill.
+   `any-hover`, not `hover`, which reports the primary input only. THE SCALE IS A
+   FUNCTION IN THE `transform` LIST, NOT THE `scale` PROPERTY: per CSS Transforms 2
+   the individual `scale` applies before the list and multiplies this element's own
+   translate, so a hover scale moved the knob out from under the pointer and it
+   oscillated. Inside the list `translate()` is unscaled and the knob grows in place. */
+@media (any-hover: hover) {
+  .effort-knob:hover {
+    transform: translate(var(--effort-knob-x), -50%) scale(1.12);
+  }
+}
+
+.effort-knob:active {
+  transform: translate(var(--effort-knob-x), -50%) scale(0.94);
+}
+
+/* ONE TIER IS NOT A CHOICE: the bar shrinks to the knob, so the travel is 0 by
+   construction and nothing draws a range the vocabulary lacks. */
+.effort-track[data-tiers="1"] {
+  align-self: start;
+  inline-size: var(--effort-knob-w);
+}
+
+/* A transition makes the knob lag the finger. Nothing is said about
+   `prefers-reduced-motion`: 40-a11y.css's global sweep zeroes every
+   transition-duration, and a zeroed transition still runs. */
+.effort-track[data-dragging] .effort-knob {
+  transition: none;
+  cursor: grabbing;
+}
+
+/* And the fill, for the same reason: eased, each move would restart a 0.2s colour
+   interpolation and the bar would lag the handle it reports. */
+.effort-track[data-dragging]::before {
+  transition: none;
+}
+
+/* Status dot expand: the dot lives in the sidebar footer at the very
+ * bottom of the viewport, so growing downward pushes off-screen. Pop
+ * upward instead. The card carries the status colour as an 8% wash only —
+ * it had a 2px status-coloured left border too, which said the same thing
+ * the dot two pixels away already says, in the one channel the card uses
+ * for its own edge. */
+.pill-status-content {
+  bottom: calc(100% + var(--sp-1));
+  top: auto;
+  left: 0;
+  transform-origin: bottom left;
+  background: color-mix(
+    in srgb,
+    var(--status-color, var(--c-bg-secondary)) 8%,
+    var(--c-bg-secondary)
+  );
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: nowrap;
+}
+
+/* Status popup separators render horizontally, not vertically, when
+ * the content is stacked as a column. */
+.pill-status-content .pill-sep {
+  width: 100%;
+  height: 1px;
+  background: color-mix(in srgb, var(--c-border) 50%, transparent);
+}
+
+/* The account row is the card's one LINK. Its fill sits `--account-gap` inside the
+ * card's border on the inline and block-end edges while its text keeps the card's
+ * inset; the radius is concentric for that gap (outer − border − gap). `align-self:
+ * stretch` plus the negative margins, because `width: 100%` would cross-align the
+ * margin and leave the end short. `color: inherit` is load-bearing: the reset
+ * layer's `a { color: var(--c-link) }` would otherwise paint the row in link ink. */
+.pill-account {
+  --account-gap: var(--sp-1);
+  --account-reach: calc(var(--card-inset) - var(--account-gap));
+
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  align-self: stretch;
+  inline-size: auto;
+  color: inherit;
+  text-decoration: none;
+  border-radius: calc(var(--r-lg) - 1px - var(--account-gap));
+  padding-inline: var(--account-reach);
+  margin-inline: calc(-1 * var(--account-reach));
+  padding-block: var(--sp-1);
+
+  &:last-child {
+    margin-block-end: calc(-1 * var(--account-reach));
+  }
+
+  /* A row, so its box is the target: `--hit-floor` at class specificity, as
+     `.code-refs-link` restates it, so it survives a later move inside an `<li>`,
+     whose prose exemption (61-mcp-tools.css) zeroes the zero-specificity floor. */
+  min-height: var(--hit-floor);
+  justify-content: space-between;
+
+  /* `color` is named because the ladder below moves it; `.pill`'s own list
+     (background, color, border-color) is the precedent. */
+  transition:
+    background var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+
+  /* REQUIRED, not defensive: this rule's own `display: flex` is an AUTHOR
+     declaration and the UA sheet's `[hidden] { display: none }` loses on ORIGIN, so
+     the attribute did nothing here. That is a live pre-existing defect this change
+     fixes — the empty row was generated before usage loaded and spent one `--sp-2`
+     card gap on nothing. Same shape as `.ev-inputs[hidden]` (31-exec-view.css). */
+  &[hidden] {
+    display: none;
+  }
+
+  /* THE APP'S ROW RECIPE (`--c-hover` / `--c-press`, gated on `any-hover` so a
+     finger cannot latch it) PLUS AN INK LIFT, and the lift is required: this row
+     rests on a TRANSLUCENT status tint (`--status-color` at 8%), so the wash inherits
+     its luminance and the secondary plan ink drops under WCAG 1.4.3's 4.5:1 hovered
+     in dark and pressed in both themes. `--c-text-primary` clears every tint in both
+     states. The opaque `.pill` ladder clears the ink but its step over this tinted
+     card is invisible. `background:` because the row rests transparent. */
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+      color: var(--c-text-primary);
+    }
+  }
+
+  /* A bare `a[href]` is deliberately OUT of 03-base.css's universal press ("a wash
+     across a word is not a press"), so a link styled as a row declares its own.
+     `--c-press` is one step past `--c-hover` on the same ramp, and the ink stays
+     lifted: on touch there is no hover rule at all, so this is the ONLY feedback a
+     finger gets and it has to carry both channels by itself. */
+  &:active {
+    background: var(--c-press);
+    color: var(--c-text-primary);
+  }
+
+  /* NO `&:focus-visible` BLOCK HERE. `.pill-expand-content` is `overflow: auto`, so
+     it clips descendant painting at its padding box, and this row sits closer to
+     that box than the floor's OUTSIDE ring reaches. `.pill-account:focus-visible`
+     is in 40-a11y.css's inset-offset list instead, so the band lands INSIDE the
+     border box where this row's own padding clears it. */
+}
+
+/* The plan and the meter stack; the external mark sits beside the stack rather than
+ * under it, so the row is a flex ROW holding a flex COLUMN. This class is what the
+ * old `.pill-account` was: `flex-direction: column; gap: 0.1rem`.
+ *
+ * The literal `gap` is a verbatim carry-over and stays one: no spacing token sits at
+ * 1.6px, and `--sp-1` — the bottom rung — is 4px, 2.5x too large for the space
+ * between two lines of one label. */
+.pill-account-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+/* `.pill-account-plan`'s rule is DELETED. It was one declaration,
+ * `color: var(--c-text-secondary)`, restating exactly what the row already inherits
+ * from `.pill-expand-content` — so deleting it changes nothing at rest and is what
+ * lets the ink lift above reach the plan line at all. Left in place it would win
+ * against an inherited value and pin the failing ink. The CLASS stays in the markup
+ * as the fixture and docs hook it already is; `account-usage.ts` writes through
+ * `#acct-plan`, never the class.
+ *
+ * There is deliberately NO `.pill-account-out` rule and no such class for the
+ * external mark: it must declare NO `color` (measured, `--c-text-tertiary` reads
+ * 2.71:1 on the press wash over the tinted card in dark, under 1.4.11's 3:1),
+ * 03-base.css's `:where(.ic-inline, .ic-ui, .ic-lg, .ic-hero)` already declares the
+ * only other thing it needs (`flex-shrink: 0`), and an empty rule fails stylelint's
+ * `block-no-empty`. Inheriting the row gives it 6.5-7.0 at rest, 7.5+ hovered and
+ * 5.5+ pressed.
+ *
+ * `.pill-account-meter` below is UNTOUCHED: the lift is a no-op on
+ * `--c-text-primary`, and the mono/tabular FONT is what keeps the plan/meter
+ * hierarchy legible in the one state where the two inks agree. */
+.pill-account-meter {
+  color: var(--c-text-primary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A toggle pill's ON state is keyed on the a11y attribute rather than a
+ * per-feature class, so a new toggle inherits it: 70-selection.css. */
+
+/* The press's SECOND channel, shared by every pill.
+ *
+ * The universal scale is 0.96, and the narrowest control in this row is an
+ * icon-only pill about 30px wide: ~1.2px of travel, which does not read as a
+ * press even once it animates (the transition fix above). Colour is the honest
+ * lever here, and it is the one `.pill` already animates for hover — so a press
+ * reads as one step PAST hover rather than as a new vocabulary. A bigger scale
+ * factor on the narrow pill was the alternative and was rejected: it makes one
+ * pill press differently from its five neighbours to compensate for its width.
+ *
+ * Declares no `transition` of its own on purpose. `.pill`'s list above already
+ * covers background, border-color and transform, and a second list here would
+ * re-create exactly the shadowing that broke the scale.
+ *
+ * Placed AFTER the aria-pressed rule so a toggled-on pill presses too: both
+ * score (0,2,0), so source order is the whole tiebreak. */
+.pill:active {
+  background: var(--c-bg-elevated);
+  border-color: var(--c-text-tertiary);
+}
+
+/* The chat options card: the strip, the action rows, then the two switches.
+ *
+ * `white-space: normal` overrides .pill-expand-content's nowrap, which is right
+ * for a one-line detail card and wrong here: every row carries a hint sentence,
+ * and nowrap made the card as wide as its longest one. */
+.chat-options-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+
+  /* THE ONE DOCUMENTED WIDTH DEPARTURE: this card's rows wrap, so its floor is a
+     MEASURE for prose rather than a minimum for a one-line strip, and the cap is
+     what stops that prose running as wide as the longest hint. */
+  min-inline-size: 18rem;
+  max-inline-size: 22rem;
+
+  /* A fixed list of rows, so the shape bound would only ever cut its last row off
+     on a short screen (an iPad in landscape); the measured room still caps it. */
+  --pill-shape-block: 100dvh;
+
+  text-align: start;
+  white-space: normal;
+  align-items: stretch;
+}
+
+/* The top strip: four equal tracks of captioned buttons, each at least the hit
+ * floor tall, and its radius is the card's derived rung, so the corners nearest
+ * the card's own share its centre. */
+.chat-opt-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+
+.chat-opt-strip-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-block-size: var(--hit-floor);
+  padding: var(--sp-1);
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: inherit;
+  background: var(--c-bg-tertiary);
+  border: 1px solid transparent;
+  border-radius: var(--card-radius);
+  cursor: pointer;
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  &:active {
+    background: var(--c-press);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+@media (any-hover: hover) {
+  .chat-opt-strip-btn:not(:disabled):hover {
+    background: var(--c-hover);
+  }
+}
+
+.chat-opt-strip-caption {
+  white-space: nowrap;
+}
+
+/* An ACTION row wraps its button so the goal row's inline form can be a sibling
+ * of that button rather than a child of it — the same reason the expand card is
+ * the pill's sibling: a form holding an input and a submit button inside a
+ * <button> is invalid HTML and flattens under assistive tech. */
+.chat-opt-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* Shared geometry for a row that acts (button) and a row that switches (label).
+ * Split into a @mixin-less common block because the two elements cannot share a
+ * selector: one is a <button>, the other a <label> wrapping a checkbox. */
+.chat-opt-btn,
+.chat-opt-row {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  cursor: pointer;
+  text-align: start;
+  /* The card's derived rung, not --r-md: the first and last rows sit in the
+     card's own corners. See --card-radius on .pill-expand-content. */
+  border-radius: var(--card-radius);
+
+  /* The menu row's padding, less the shared 1px border, so the content sits at its inset. */
+  padding: calc(var(--sp-1) - 1px) calc(var(--sp-2) - 1px);
+
+  /* The border, the hover and the press are SHARED because the six rows must read
+     as one list, and the border is also what puts their labels on one x: declared
+     on the button alone, it left the switch row's content box 1px to the left and
+     its fill 2px shorter than its five neighbours'. */
+  border: 1px solid transparent;
+  transition:
+    background var(--dur-micro),
+    border-color var(--dur-micro) var(--ease-standard);
+
+  &:hover {
+    background: var(--c-bg-tertiary);
+  }
+
+  /* Not a member of the universal press list (03-base.css): scaling a
+   * full-width menu row reads as the card wobbling rather than the row
+   * depressing, so the press is the fill alone. */
+  &:active {
+    background: var(--c-press);
+  }
+}
+
+.chat-opt-btn {
+  background: none;
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  min-block-size: var(--menu-row-h);
+
+  /* Unavailable rather than offering an error: the tangent row is disabled until
+   * its chat holds a conversation to branch. Kept visible (not hidden) so the
+   * card does not reflow the moment the first message lands, and the row's own
+   * hint says what to do next. */
+  &:disabled:hover,
+  &:disabled:active {
+    background: none;
+  }
+}
+
+/* The row's LEADING COLUMN, one width for the menu glyph and for the switch row's
+   checkbox, so every row's label starts on the same x. 1rem is the checkbox's
+   painted size (02-reset.css owns it) and `--icon-ui`'s. */
+.chat-opt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  inline-size: 1rem;
+  color: var(--c-text-tertiary);
+
+  & > svg {
+    inline-size: var(--icon-ui);
+    block-size: var(--icon-ui);
+  }
+}
+
+.chat-opt-row {
+  & input {
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+}
+
+/* THE ROW IS THE TARGET HERE, so a switch drops the hit-target expander every
+   other native box control gets (61-mcp-tools.css). The label is the card's full
+   width and takes the floor itself below, while the checkbox sits against the
+   row's TOP edge, so an expander centred on it overhangs upward: measured 4px
+   into the row above on a coarse pointer. */
+.chat-opt-row > input[type="checkbox"]::after {
+  content: none;
+}
+
+/* The switch rows take the button rows' menu row, which `.chat-opt-btn` declares; a
+   <label> row is content-driven without it. */
+.chat-opt-row {
+  min-block-size: var(--menu-row-h);
+}
+
+/* The goal row's inline input collection: an expanding row section, not a
+ * modal — the Workflows tab's idiom, so an input form looks the same in both
+ * places it exists. */
+.chat-opt-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border-radius: var(--card-radius);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+}
+
+.chat-opt-input-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  font-size: var(--fs-popup-meta);
+  color: var(--c-text-tertiary);
+}
+
+.chat-opt-input {
+  width: 100%;
+  min-block-size: var(--field-h-dense);
+  padding: 0.25rem var(--sp-2);
+  border: 1px solid var(--c-border);
+
+  /* Derived from the form that holds it, not the standalone-control rung: the
+     form's own corner is `--card-radius` (3px) and this input sits against it, so
+     `--r` (6px) made the inner box twice as round as its container. */
+  border-radius: var(--card-radius);
+  background: var(--c-bg-secondary);
+  color: var(--c-text-primary);
+
+  /* `font: inherit` is the whole declaration: it takes the card's own row size,
+     where a named --fs-* rung would be a third answer to the card's type. */
+  font: inherit;
+}
+
+/* A pill the composer row has no room for, as a native select under the pill's name (`pill-row-fit.ts`). */
+.chat-opt-select-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.125rem var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+
+  & > .chat-opt-hint {
+    grid-column: 1 / -1;
+  }
+}
+
+.chat-opt-select {
+  min-block-size: var(--menu-row-h);
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--card-radius);
+  background: var(--c-bg-secondary);
+  color: var(--c-text-primary);
+  font: inherit;
+  cursor: pointer;
+
+  &.pending {
+    border-color: var(--c-accent);
+  }
+}
+
+.chat-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.chat-opt-name {
+  color: var(--c-text-primary);
+}
+
+.chat-opt-hint {
+  font-size: var(--fs-popup-meta);
+  color: var(--c-text-tertiary);
+}
+
+/* THE activity button: one control, two states. Send when nothing runs,
+ * Cancel while a turn streams — the 4-state split button (send half + cancel
+ * half + divider + wrapper) is gone.
+ *
+ * ONE CONSTRUCTION, THREE FACES. Each face is the same recipe with a different
+ * hue: a wash of that hue over the page, ringed in the hue at full strength,
+ * with the primary ink on top. Before this the three faces were three unrelated
+ * recipes — a solid accent fill with inverted ink, a 16%-red tint on the top ramp
+ * rung with red ink, a solid yellow with inverted ink — and each carried its own
+ * hover. Only the first was really designed; the other two were compensating for
+ * it, which is why the `.failed` comment had to reason about --c-on-accent
+ * inverting per theme while `.streaming` used no ink token at all.
+ *
+ * THE COLOURS ARE THE REQUESTED ONES, AND THE EDGE IS WHAT MAKES THEM VISIBLE.
+ * The ask was dark mode in the LIGHT theme's accent with a white glyph, light
+ * mode in a light background colour with a black glyph. The glyph half is exact:
+ * --c-text-primary IS white in dark and #161616 in light. The fill half is the
+ * requested direction — a dark purple in dark, a pale one in light — reached by
+ * washing the hue over --c-bg-primary, which is the darkest rung in dark and the
+ * lightest in light, so one declaration inverts correctly.
+ *
+ * What the fill CANNOT also do is carry 3:1 against the bar, and that is
+ * arithmetic rather than a tuning failure. Pinning the ink to --c-text-primary
+ * puts the ink and the bar on the SAME side of the fill in both themes (dark:
+ * white ink wants a dark fill, the dark bar wants a light one), so the two floors
+ * leave a window under 3 percentage points wide — and the windows for the three
+ * hues do not overlap in either theme, measured: dark accent [66.6, 70.5],
+ * red [67.4, 71.1], yellow [52.1, 55.3]; light accent [73.8, 76.3], red
+ * [82.4, 85.5], yellow [75.0, 77.5]. No shared fraction exists, per-theme or
+ * not. So the EDGE carries the separation, which is what WCAG 1.4.11 asks for
+ * anyway — a 3:1 boundary, not a 3:1 fill. Measured at the resting face: edge vs
+ * bar 6.541:1 dark / 5.456:1 light on Send, worst across all six faces 4.145:1
+ * (light streaming); ink on fill 10.165:1 dark / 9.509:1 light on Send, worst
+ * 4.648:1 (dark failed, pressed). The fill itself sits at 1.462:1 dark / 1.501:1
+ * light against the bar, which is the honest cost of the requested colours and
+ * the number to re-check if anyone widens the ramp.
+ *
+ * Hover and press are two depths of ONE step on the fill's own axis, which is
+ * the design system's interaction ladder applied where it fits. They are NOT
+ * --layer-hover / --layer-press: those wash the INK in, and this control's ink IS
+ * --c-text-primary, so layering them would walk the fill toward the glyph and
+ * take the 4.5:1 with it. More of the hue is the correct "one step further" for
+ * a control whose identity is that hue. */
+.send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+
+  /* The streaming face's beat overlay sits BEHIND the glyph (`z-index: -1`), and
+     a negative layer escapes to the nearest ancestor stacking context — which
+     here is the prompt box, whose own background would hide it. This is that
+     context, so the overlay stays inside the control it belongs to. */
+  isolation: isolate;
+
+  --send-hue: var(--c-accent);
+  --send-depth: 38%;
+
+  /* The edge, at the hue's full strength. border-box is global, so adding it kept
+     the declared height that matches `.pill` beside it. */
+  border: 1px solid var(--send-hue);
+
+  /* Same value as .pill: the send button is the last control in that row, and
+     its bottom-right corner sits in the box's bottom-right corner. */
+  border-radius: var(--pill-radius);
+  background: color-mix(in oklch, var(--send-hue) var(--send-depth), var(--c-bg-primary));
+  color: var(--c-text-primary);
+  cursor: pointer;
+
+  /* The label's size and spacing are `.pill`'s, so the row reads as one line. */
+  gap: 0.25rem;
+  font-size: var(--fs-xs);
+
+  /* THE TOOLBAR'S BUTTON BOX, as `.pill` beside it: where the word is hidden (a
+     phone-shaped viewport) Send is `#chat-options-btn`'s square and differs by COLOUR
+     alone; with the word it grows from that square by the row's own padding. */
+  block-size: var(--btn-h);
+  min-inline-size: var(--btn-h);
+  padding-inline: var(--pill-pad-inline);
+  flex-shrink: 0;
+
+  /* `background` and `border-color` are both named: the face is a fill AND an
+     edge now, and every state changes both. */
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    border-color var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard);
+
+  /* The TOKEN, not a literal: a hard `1rem` at (0,1,0) beats `.ic-ui`'s
+     zero-specificity rule (03-base.css), so a retuned `--icon-btn` would leave Send behind.
+     Every face takes it — a per-path size cannot live on a control that swaps paths. */
+  & svg {
+    width: var(--icon-btn);
+    height: var(--icon-btn);
+    flex-shrink: 0;
+    transition: transform var(--dur-micro) var(--ease-standard);
+  }
+
+  /* The `display` above beats the UA's `[hidden]`; the mid-turn pill's halves sit hidden. */
+  &[hidden] {
+    display: none;
+  }
+
+  /* A mouse hint only (design language "Touch and mouse"): iOS keeps `:hover`
+     on a tapped button, which would hold the resting face a step deep. */
+  @media (any-hover: hover) {
+    :where(html:not([data-pointer="coarse"])) &:hover {
+      --send-depth: 46%;
+    }
+  }
+
+  /* A colour step, not a scale: it survives prefers-reduced-motion, which a
+     transform does not. */
+  &:active {
+    --send-depth: 54%;
+  }
+
+  /* LISTENING is on, so it takes the accent solid with its own ink (design
+     language: what is on shows the accent), a jump no hover or press depth
+     reaches; hover and press then mix toward the text colour, as a hover on a
+     coloured fill does. */
+  &.dictating {
+    --listen-mix: 0%;
+
+    background: color-mix(in oklch, var(--send-hue), var(--c-text-primary) var(--listen-mix));
+    color: var(--c-on-accent);
+
+    /* Gated as Send's hover above. */
+    @media (any-hover: hover) {
+      :where(html:not([data-pointer="coarse"])) &:hover {
+        --listen-mix: 12%;
+      }
+    }
+
+    &:active {
+      --listen-mix: 24%;
+    }
+  }
+
+  /* Streaming = Cancel. Stopping is destructive-ish, so the face differs from
+     Send by hue in both the fill and the ring, not by the glyph alone. */
+  &:where(.streaming) {
+    --send-hue: var(--c-red);
+  }
+
+  /* THE BREATH — a slow swell while a turn runs or dictation listens, so the
+     state reads off the composer without the glyph. Opacity on a pre-painted
+     overlay carrying the shared `vk-dot-beat` (03-base.css) at its own peak, so it
+     beats in step with the tab dot of the chat it belongs to — the delay comes off
+     one global origin. Reduced motion runs it once and it rests at the `opacity: 0`
+     declared here, leaving this face identical to a still one. The streaming face
+     swells its hue at 8%, ~5 points of depth wherever the ladder sits, half the
+     rest-to-hover step. Radius `--pill-radius` - 1px, concentric with the ring above. */
+  &:where(.streaming, .dictating)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: calc(var(--pill-radius) - 1px);
+    background: var(--send-hue);
+    opacity: 0;
+
+    --beat-peak: 0.08;
+
+    animation: vk-dot-beat var(--dot-beat-dur) var(--ease-standard) var(--beat-phase, 0ms) infinite;
+  }
+
+  /* On the accent solid a swell of the accent is invisible: the listening
+     breath swells toward the ink instead, at a peak past the press step so it
+     reads as a beat, not a hover. */
+  &.dictating::before {
+    background: var(--c-text-primary);
+
+    --beat-peak: 0.22;
+  }
+
+  /* Something failed and the control stays clickable, so this must not read as
+     dead: the tooltip names the failure. */
+  &:where(.failed) {
+    --send-hue: var(--c-yellow);
+
+    & svg {
+      transform: none;
+      animation: vk-breathe 1.6s ease-in-out infinite;
+    }
+  }
+}
+
+/* ONE FOOTPRINT ACROSS TWO WORDS: Dictate and Stop share a grid cell with the
+   other word laid out unseen, so the slot keeps the longer one's width. Zero
+   specificity past the class, so the phone rule below still hides the label;
+   a grid item is a block container, so the trim moves onto the words. */
+.send-btn-label:where([data-reserve]) {
+  display: inline-grid;
+
+  & > *,
+  &::after {
+    grid-area: 1 / 1;
+    justify-self: center;
+  }
+
+  &::after {
+    content: attr(data-reserve);
+    text-box: trim-both cap alphabetic;
+    visibility: hidden;
+  }
+}
+
+/* The prompt row's phone LAYOUT, HERE rather than in 50-mobile.css: a surface's
+   mobile overrides live beside the surface (the house pattern; 50-mobile.css
+   carries only the cross-surface shell rules). Its touch SIZES are on the tier,
+   in the block after this one. */
+@media (width <= 48rem) {
+  /* THE HOME-INDICATOR INSET IS NOT THIS ROW'S: spent inside the card it left 21px
+     of card under the buttons on a phone. `50-mobile.css`'s
+     `[id="prompt-form"].bottom-bar` spends it below the card, capped (the whole
+     inset on an installed phone), and `safe-area-inset.test.ts` pins that. */
+
+  /* A popup card must fit the screen it is on. The width cap keeps an anchored
+     card from running off the right edge; the height cap trades the shared
+     16rem for the visible viewport (dvh, so the iOS toolbars are already
+     subtracted), which is what kept the effort row reachable under the
+     keyboardless viewport but clipped it off-screen with the composer low.
+
+     The cap is the CARD's, not one card's: every card carries one, so a cap that
+     flipped for a single card would put the six out of step at exactly the width
+     where the screen is smallest.
+
+     NO FONT SIZE HERE: a popup's type is `--fs-popup` / `--fs-popup-meta`
+     (01-tokens.css), one size on every width and tier. */
+  .pill-expand-content {
+    max-inline-size: calc(100dvw - 2 * var(--sp-3));
+
+    /* Only the phone FALLBACK differs from the rule above: 55dvh rather than
+       60dvh for the frame before `clampToViewport` runs, because a phone's
+       composer sits under a raised keyboard often enough that the pre-JS guess
+       should be the conservative one. The measured room then supersedes it and is
+       strictly better here, since `visualViewport` sees a keyboard that no `dvh`
+       value can. */
+    max-block-size: min(var(--pill-max-block, 26rem), var(--pill-shape-block, 55dvh));
+  }
+
+  /* NO tier rule beside this one, and no block-size: the rail line reads
+     `--hit-floor`, and the KNOB's height does not move on either tier. A tier's
+     label is KAS's text (`effortLabel`, effort.ts), so it is never abbreviated
+     here; the slider puts ONE label on its own LINE, so the widest tier name never
+     contests the rail's width and the card's 14rem floor binds. The gap is the
+     caption-to-rail one on this tier. */
+  .effort-row {
+    gap: var(--sp-2);
+  }
+}
+
+/* PHONE-SHAPED means narrow OR short (a media-query list is CSS's OR): a phone on
+   its long edge is mostly wider than 48rem, so the narrow arm alone leaves the tier
+   on screen in landscape. No reasoning tier on a phone at any level: the row is
+   already full at 390px and the tier is `flex-shrink: 0`, so the model NAME would
+   pay for it. Send keeps its glyph only, for the same row budget. VISUAL ONLY: each
+   button's aria-label still names it. */
+@media (width <= 48rem), (height <= 30rem) {
+  .pill-model-effort,
+  .send-btn-label,
+  [id="profile-pill-label"] {
+    display: none;
+  }
+}
+
+/* Labels drop where the fullest row (mid-turn, both send halves, task list and its count, profile
+   shield) stops fitting the catalog's widest pills, a 17-character model with "medium" and "Semantic
+   Reviewer": 706px mouse, 716px touch, 580px and 624px without the tier and the profile's
+   name. The profile's name ("Approve for me") goes first, at 788px on both tiers. Each
+   threshold adds up to 7px (`button-size.test.ts` sweeps it); a container query cannot read
+   `--pill-gap`, so the tier is a selector. The names stay in aria-label and the tooltip
+   (`status.ts`, `role-picker.ts`, `profile-pill.ts`). */
+@media (width > 48rem) and (height > 30rem) {
+  @container pill-row (width < 44.125rem) {
+    .pill-model > :is([id="ctx-model-pill"], .pill-model-effort),
+    .pill-role-label {
+      display: none;
+    }
+  }
+
+  @container pill-row (width < 44.75rem) {
+    :root[data-pointer="coarse"]
+      :is(.pill-model > [id="ctx-model-pill"], .pill-model-effort, .pill-role-label) {
+      display: none;
+    }
+  }
+
+  @container pill-row (width < 49.25rem) {
+    [id="profile-pill-label"] {
+      display: none;
+    }
+  }
+}
+
+@media (width <= 48rem), (height <= 30rem) {
+  @container pill-row (width < 36.25rem) {
+    .pill-model > [id="ctx-model-pill"],
+    .pill-role-label {
+      display: none;
+    }
+  }
+
+  @container pill-row (width < 39rem) {
+    :root[data-pointer="coarse"] :is(.pill-model > [id="ctx-model-pill"], .pill-role-label) {
+      display: none;
+    }
+
+    @media (width <= 48rem) {
+      :root:not([data-pointer]) :is(.pill-model > [id="ctx-model-pill"], .pill-role-label) {
+        display: none;
+      }
+    }
+  }
+}
+
+[id="context-indicator"] {
+  anchor-name: --context-indicator;
+}
+
+/* THE loading ring, 00-header.css "A RING THAT SPINS WHILE WORK RUNS". A site tunes it only through
+   `--spinner-size`, `--vk-ring-band`, `--spinner-arc` and `--spinner-track`, never with a ring of its own.
+   `flex-shrink: 0`: in a flex row a long label squeezes the disc into an ellipse, which wobbles as it turns. */
+.spinner {
+  display: inline-block;
+  vertical-align: middle;
+  inline-size: var(--spinner-size, var(--icon-ui));
+  block-size: var(--spinner-size, var(--icon-ui));
+  flex-shrink: 0;
+  clip-path: circle();
+  mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - var(--vk-ring-band, 0.125rem)),
+    #000 calc(100% - var(--vk-ring-band, 0.125rem))
+  );
+}
+
+.spinner::before {
+  content: "";
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  background: conic-gradient(
+    from -45deg,
+    var(--spinner-arc, var(--c-text-primary)) 0deg 90deg,
+    var(--spinner-track, var(--c-border)) 90deg 360deg
+  );
+  scale: 1.5;
+  animation: vk-spin-rotate var(--spin-dur) linear infinite;
+}
+
+.spinner-sm {
+  --spinner-size: 0.875rem;
+}
+
+/* The mark of running work (a subagent, a run step, an exec node): an accent ring with a gap. */
+.spinner-work {
+  --spinner-arc: transparent;
+  --spinner-track: var(--c-accent);
+}
+
+/* `bindLoadingSpinner`'s dormant ring (spinner.ts): shown only while its control is busy, in the glyph's place. */
+:not([aria-busy="true"]) > .spinner-on-busy {
+  display: none;
+}
+
+[aria-busy="true"].spins-on-busy > svg {
+  display: none;
+}
+
+/* The `/` and `#` menu: in flow above .prompt-box on .steer-stack's measure, so the bar
+   grows upward to show it and nothing is covered. */
+.slash-menu {
+  display: flex;
+  flex-direction: column;
+  max-width: var(--content-max-w);
+  max-height: min(18rem, 40dvh);
+  width: 100%;
+  margin: 0 auto var(--stack-gap);
+  padding: var(--stack-in);
+  overflow-y: auto;
+  list-style: none;
+  background: var(--c-bg-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-r);
+
+  &[hidden] {
+    display: none;
+  }
+
+  /* Under a soft keyboard the band (`--dock-viewport-h`, `dock-ask.ts`) ends at the text box, so the
+     menu takes what the band leaves above the box down to the draft's end (`--prompt-text-h`,
+     `holding-area.ts`; one line until it is measured) and the menu's gap. */
+  :where(:root[data-keyboard]) & {
+    max-height: min(
+      18rem,
+      40dvh,
+      calc(
+        var(--dock-viewport-h, 100dvh) -
+          var(--prompt-text-h, calc(var(--btn-h) + 2 * var(--pill-inset) + 1px)) - var(--stack-gap)
+      )
+    );
+  }
+}
+
+/* A one-row grid, not a flex row: the runs share a baseline, and `place-content` centres that
+   row in `--menu-row-h`, which a single-line flex container ignores (all the slack falls under
+   the text). `nowrap` keeps the name and hint whole while the ref and description ellipsise. */
+.slash-opt {
+  display: grid;
+  grid-auto-flow: column;
+  place-content: center start;
+  align-items: baseline;
+  column-gap: var(--sp-2);
+  min-height: var(--menu-row-h);
+  white-space: nowrap;
+  padding: var(--menu-row-pad);
+  border-radius: var(--stack-in-r);
+  cursor: pointer;
+
+  &[aria-selected="true"] {
+    background: var(--c-hover);
+  }
+
+  &[aria-disabled="true"] {
+    cursor: default;
+
+    & .slash-opt-name {
+      color: var(--c-text-tertiary);
+    }
+  }
+}
+
+.slash-opt-name {
+  font-family: var(--font-mono);
+  color: var(--c-text-primary);
+}
+
+/* A `#` item names a path or URI, so it yields width instead of overflowing. */
+.slash-opt-ref {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slash-opt-hint {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+}
+
+.slash-opt-desc {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+  text-overflow: ellipsis;
+}
+
+/* Manage models: the caption wraps to the card's width, and each row's two move buttons sit side by side. */
+[id="model-picker-panel"] {
+  & > .fallback-note {
+    white-space: normal;
+  }
+
+  & .pill-model-meta {
+    display: inline-flex;
+    gap: var(--sp-1);
+  }
+
+  /* A pinned model has no place to move to; `.icon-btn`'s display would otherwise keep its hidden buttons drawn. */
+  & .icon-btn[hidden] {
+    display: none;
+  }
+}

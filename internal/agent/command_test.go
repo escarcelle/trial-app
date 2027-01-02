@@ -1,0 +1,587 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/marotte/internal/command"
+	"github.com/cplieger/marotte/internal/marotte"
+)
+
+func opensOf(t *testing.T, entries []marotte.Entry) []marotte.EntryTurnOpen {
+	t.Helper()
+	var out []marotte.EntryTurnOpen
+	for i := range entries {
+		if entries[i].Kind != marotte.EntryKindTurnOpen {
+			continue
+		}
+		var o marotte.EntryTurnOpen
+		if err := json.Unmarshal(entries[i].Payload, &o); err != nil {
+			t.Fatalf("decode turn_open %q: %v", entries[i].ID, err)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+func TestPrompt_AutoCreatesChatAndPersistsUserMessage(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type:    "prompt",
+		ChatID:  "c-test-1",
+		Payload: json.RawMessage(`{"text":"hello","message_id":"m-1"}`),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	// The turn_open, name and draft clear persist before the ack.
+	c, ok, _ := cs.Lookup(t.Context(), "c-test-1")
+	if !ok {
+		t.Fatal("chat not created")
+	}
+	opens := opensOf(t, logOf(t, cs, "c-test-1"))
+	if len(opens) < 1 {
+		t.Fatal("the prompt's turn_open was not persisted")
+	}
+	if opens[0].Source != marotte.TurnOpenNamePrompt || opens[0].Prompt == nil {
+		t.Fatalf("first turn_open = %+v, want a prompt turn carrying its prompt", opens[0])
+	}
+	if opens[0].Prompt.ID != "m-1" || opens[0].Prompt.Text != "hello" {
+		t.Errorf("prompt = %+v, want {ID m-1, Text hello}", *opens[0].Prompt)
+	}
+	if c.Name != "hello" {
+		t.Errorf("auto-rename failed: name = %q, want 'hello'", c.Name)
+	}
+	// Session metadata is persisted by the turn after the ack, so poll.
+	waitForSessionID(t, cs, "c-test-1")
+}
+
+// waitForSessionID polls until the chat carries an ACP session id: the prompt acks before the session opens.
+func waitForSessionID(t *testing.T, cs *testChatStore, chatID marotte.ChatID) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if c, ok, _ := cs.Lookup(t.Context(), chatID); ok && c.ACPSessionID != "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("acp_session_id not persisted: the prompt turn never opened its session")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestPrompt_RejectsEmptyText(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "prompt", ChatID: "c-2",
+		Payload: json.RawMessage(`{"text":"","message_id":"m-2"}`),
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("code = %d, want 400", rec.Code)
+	}
+}
+
+func TestPrompt_RejectsMissingMessageID(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "prompt", ChatID: "c-3",
+		Payload: json.RawMessage(`{"text":"hi"}`),
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("code = %d, want 400", rec.Code)
+	}
+}
+
+func TestCreateChat_Idempotent(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+
+	post := func() int {
+		return postCmd(t, h, marotte.ClientCommand{
+			Type: "create_chat", ChatID: "c-dup",
+			Payload: json.RawMessage(`{"name":"X"}`),
+		}).Code
+	}
+	if code := post(); code != http.StatusOK {
+		t.Errorf("first create code = %d", code)
+	}
+	if code := post(); code != http.StatusOK {
+		t.Errorf("second create code = %d", code)
+	}
+	c, _, _ := cs.Lookup(t.Context(), "c-dup")
+	if c.Name != "X" {
+		t.Errorf("name = %q", c.Name)
+	}
+}
+
+func TestDeleteChat_IsUserOnly(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c-del", func(c *marotte.Chat, _ bool) bool { c.Name = "to-delete"; return true })
+
+	rec := postCmd(t, h, deleteCmd(t, h, "c-del"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code = %d", rec.Code)
+	}
+	if _, ok, _ := cs.Lookup(t.Context(), "c-del"); ok {
+		t.Error("chat still exists after delete")
+	}
+}
+
+func TestUnknownCommandReturns400(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "nonsense",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("code = %d", rec.Code)
+	}
+}
+
+func TestCancel_NoBridgeIsOK(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+	rec := postCmd(t, h, marotte.ClientCommand{Type: "cancel", ChatID: "no-bridge"})
+	if rec.Code != http.StatusOK {
+		t.Errorf("code = %d, want 200 (cancel is a no-op without a bridge)", rec.Code)
+	}
+}
+
+func TestCancel_NotifiesBridge(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+
+	sb, err := h.coord.openReleased(t.Context(), "c1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb := unguarded(sb.session()).(*fakeBridge)
+	fb.sessionID = "sess"
+
+	rec := postCmd(t, h, marotte.ClientCommand{Type: "cancel", ChatID: "c1"})
+	if rec.Code != http.StatusOK {
+		t.Errorf("code = %d", rec.Code)
+	}
+}
+
+// An answer whose ask is no longer pending, its bridge's end included (which retires the ask), is
+// the same refusal as a second answer, so the client reads it as superseded.
+func TestPermission_AnAnswerWithNoPendingAskIs409(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHub(t)
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "permission_response", ChatID: "no-bridge",
+		Payload: json.RawMessage(`{"request_id":1,"option_id":"allow"}`),
+	})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "already_answered") {
+		t.Errorf("answer with no pending ask = %d %s, want 409 already_answered", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPermission_InvalidPayloadIs400(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+	_, err := h.coord.openReleased(t.Context(), "c1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "permission_response", ChatID: "c1",
+		Payload: json.RawMessage(`{bad`),
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("code = %d, want 400", rec.Code)
+	}
+}
+
+func TestPermission_ForwardsToBridge(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+	_, err := h.coord.openReleased(t.Context(), "c1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The request must be pending: the handler claims it before answering.
+	askID := requestIDOf(t, h.bus.pendingPerms.add(42, "", marotte.NewEvent(marotte.EventPermissionNeeded, "c1",
+		marotte.PermissionNeededPayload{
+			Options: []marotte.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: "allow_once"}},
+		}), nil))
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "permission_response", ChatID: "c1",
+		Payload: json.RawMessage(`{"request_id":` + strconv.FormatInt(askID, 10) + `,"option_id":"allow"}`),
+	})
+	if rec.Code != http.StatusOK {
+		t.Errorf("code = %d", rec.Code)
+	}
+}
+
+// TestPermission_SecondAnswerIs409 is the cross-tab double answer: the second answer is refused, not silently dropped by kiro-cli.
+func TestPermission_SecondAnswerIs409(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+	if _, err := h.coord.openReleased(t.Context(), "c1", ""); err != nil {
+		t.Fatal(err)
+	}
+	askID := requestIDOf(t, h.bus.pendingPerms.add(42, "", marotte.NewEvent(marotte.EventPermissionNeeded, "c1",
+		marotte.PermissionNeededPayload{
+			Options: []marotte.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: "allow_once"}},
+		}), nil))
+
+	answer := func() int {
+		return postCmd(t, h, marotte.ClientCommand{
+			Type: "permission_response", ChatID: "c1",
+			Payload: json.RawMessage(`{"request_id":` + strconv.FormatInt(askID, 10) + `,"option_id":"allow"}`),
+		}).Code
+	}
+	if code := answer(); code != http.StatusOK {
+		t.Fatalf("first answer: code = %d, want 200", code)
+	}
+	if code := answer(); code != http.StatusConflict {
+		t.Errorf("second answer: code = %d, want 409", code)
+	}
+}
+
+func TestCommand_RejectsInvalidChatID(t *testing.T) {
+	t.Parallel()
+	// Unsafe chat ids are rejected at the dispatcher before any handler (mirrors chat.chatIDPattern).
+	h, _, _ := newTestHub(t)
+
+	bad := []string{
+		"../etc/passwd",
+		"c/../escape",
+		"a\x00b",
+		"has space",
+		"has\nnewline",
+		"has/slash",
+		"has..dots",
+	}
+	for _, id := range bad {
+		body, _ := json.Marshal(marotte.ClientCommand{
+			Type: "prompt", ChatID: marotte.ChatID(id),
+			Payload: json.RawMessage(`{"text":"hi","message_id":"m1"}`),
+		})
+		req := newCmdReq(t, body)
+		rec := newCmdRec()
+		h.handleCommand(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("chat_id %q: code = %d, want 400", id, rec.Code)
+		}
+	}
+}
+
+func TestPrompt_RejectsOversizedText(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+
+	// 513 KiB exceeds MaxPromptBytes, below the 1 MiB body limit, so the 413 is this check's.
+	big := make([]byte, 513*1024)
+	for i := range big {
+		big[i] = 'a'
+	}
+	payload, _ := json.Marshal(map[string]string{
+		"text": string(big), "message_id": "m-big",
+	})
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "prompt", ChatID: "c1",
+		Payload: payload,
+	})
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("code = %d, want 413", rec.Code)
+	}
+}
+
+func TestPrompt_RejectsBadMessageID(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+
+	// Control characters, newlines and overlong ids could smuggle through SSE framing.
+	bad := []string{
+		"has\nnewline",
+		"has space",
+		"has\x00nul",
+		"slash/injected",
+		"",
+	}
+	for _, id := range bad {
+		payload, _ := json.Marshal(map[string]string{
+			"text": "hi", "message_id": id,
+		})
+		rec := postCmd(t, h, marotte.ClientCommand{
+			Type: "prompt", ChatID: "c1",
+			Payload: payload,
+		})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("message_id %q: code = %d, want 400", id, rec.Code)
+		}
+	}
+}
+
+func newCmdReq(t *testing.T, body []byte) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/command", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func newCmdRec() *httptest.ResponseRecorder {
+	return httptest.NewRecorder()
+}
+
+func TestPrompt_BangPrefixedTextReachesTheAgent(t *testing.T) {
+	t.Parallel()
+	h, cs, br := newTestHubIn(t, t.TempDir())
+	br.chunksOnCall = map[string][]string{marotte.MethodPrompt: {"done"}}
+	seedChat(t, cs, "c-bang")
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: marotte.CmdPrompt, ChatID: "c-bang",
+		Payload: json.RawMessage(`{"text":"!ls","message_id":"m-1"}`),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	waitFor(t, func() bool { return len(closesOf(t, logOf(t, cs, "c-bang"))) == 1 && !h.coord.turns.live("c-bang") })
+
+	blocks, _ := br.paramsFor(marotte.MethodPrompt)[marotte.KeyPrompt].([]map[string]any)
+	if !slices.ContainsFunc(blocks, func(b map[string]any) bool {
+		return b[marotte.ContentKeyType] == marotte.ContentTypeText && b["text"] == "!ls"
+	}) {
+		t.Errorf("session/prompt blocks = %v, want the text block %q", blocks, "!ls")
+	}
+	opens := opensOf(t, logOf(t, cs, "c-bang"))
+	if len(opens) != 1 || opens[0].Source != marotte.TurnOpenNamePrompt || opens[0].Prompt == nil || opens[0].Prompt.Text != "!ls" {
+		t.Errorf("turn_opens = %+v, want one prompt turn carrying %q", opens, "!ls")
+	}
+}
+
+func TestBuildPromptBlocks(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		setupFile       func(dir string)
+		name            string
+		text            string
+		wantType        string
+		wantContains    string
+		wantNotContains string
+		wantMIME        string
+		attachments     []marotte.Attachment
+		wantLen         int
+	}{
+		{
+			name:         "TextOnly",
+			text:         "hello",
+			wantLen:      1,
+			wantType:     "text",
+			wantContains: "hello",
+		},
+		{
+			// v3 inlines a supported document as an embedded `resource` block.
+			name:        "SupportedDocumentInlinedAsResource",
+			text:        "hi",
+			attachments: []marotte.Attachment{{Name: "doc.pdf", Path: "doc.pdf"}},
+			setupFile: func(dir string) {
+				os.WriteFile(filepath.Join(dir, "doc.pdf"), []byte("%PDF-1.7 fake"), 0o644)
+			},
+			wantLen:  2,
+			wantType: "resource",
+			wantMIME: "application/pdf",
+		},
+		{
+			// A format KAS cannot inline must become a path reference with a note, never a dropped block.
+			name:        "UnsupportedDocEmitsAnnotatedPathRef",
+			text:        "hi",
+			attachments: []marotte.Attachment{{Name: "deck.pptx", Path: "deck.pptx"}},
+			setupFile: func(dir string) {
+				os.WriteFile(filepath.Join(dir, "deck.pptx"), []byte("PK fake pptx"), 0o644)
+			},
+			wantLen:      2,
+			wantType:     "text",
+			wantContains: "may not be readable",
+		},
+		{
+			name:        "OversizeDocumentFallsBackToText",
+			text:        "hi",
+			attachments: []marotte.Attachment{{Name: "big.pdf", Path: "big.pdf"}},
+			setupFile: func(dir string) {
+				os.WriteFile(filepath.Join(dir, "big.pdf"), make([]byte, command.MaxDocumentBytes+1), 0o644)
+			},
+			wantLen:      2,
+			wantType:     "text",
+			wantContains: "too large",
+		},
+		{
+			name:         "UnreadableDocumentFallsBackToText",
+			text:         "hi",
+			attachments:  []marotte.Attachment{{Name: "ghost.pdf", Path: "ghost.pdf"}},
+			wantLen:      2,
+			wantType:     "text",
+			wantContains: "unreadable",
+		},
+		{
+			name:        "CodeFileEmitsPathReference",
+			text:        "hi",
+			attachments: []marotte.Attachment{{Name: "main.go", Path: "main.go"}},
+			setupFile: func(dir string) {
+				os.WriteFile(filepath.Join(dir, "main.go"), []byte("package x"), 0o644)
+			},
+			wantLen:      2,
+			wantType:     "text",
+			wantContains: "main.go",
+		},
+		{
+			name:            "RejectsTraversalDocument",
+			text:            "hi",
+			attachments:     []marotte.Attachment{{Name: "passwd.pdf", Path: "../../../../etc/passwd"}},
+			wantLen:         2,
+			wantType:        "text",
+			wantNotContains: "..",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, _ := newTestHubIn(t, t.TempDir())
+			if tc.setupFile != nil {
+				tc.setupFile(h.lifecycle.workDir)
+			}
+
+			got := command.BuildPromptBlocks(t.Context(), tc.text, tc.attachments, 0, command.Workspace{Dir: h.lifecycle.workDir}, nil)
+			if len(got) != tc.wantLen {
+				t.Fatalf("blocks = %d, want %d", len(got), tc.wantLen)
+			}
+
+			last := got[tc.wantLen-1]
+			if last["type"] != tc.wantType {
+				t.Errorf("block[%d].type = %v, want %s", tc.wantLen-1, last["type"], tc.wantType)
+			}
+			if tc.wantMIME != "" {
+				// mimeType is nested under resource.
+				mime := last["mimeType"]
+				if res, ok := last["resource"].(map[string]any); ok {
+					mime = res["mimeType"]
+				}
+				if mime != tc.wantMIME {
+					t.Errorf("mimeType = %v, want %s", mime, tc.wantMIME)
+				}
+			}
+			if tc.wantContains != "" {
+				text, _ := last["text"].(string)
+				if !strings.Contains(text, tc.wantContains) {
+					t.Errorf("block text = %q, want substring %q", text, tc.wantContains)
+				}
+			}
+			if tc.wantNotContains != "" {
+				text, _ := last["text"].(string)
+				if strings.Contains(text, tc.wantNotContains) {
+					t.Errorf("block text = %q, must not contain %q", text, tc.wantNotContains)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkHandleCommand measures dispatch: JSON decode, validation and table lookup.
+func BenchmarkHandleCommand(b *testing.B) {
+	quietLogs(b)
+	payloads := map[string]marotte.ClientCommand{
+		"prompt": {
+			Type: marotte.CmdPrompt, ChatID: "c-bench",
+			Payload: json.RawMessage(`{"text":"hello world","message_id":"m-bench"}`),
+		},
+		"create_chat": {
+			Type: marotte.CmdCreateChat, ChatID: "c-bench-new",
+			Payload: json.RawMessage(`{"name":"bench","model":"model-e-4"}`),
+		},
+		"cancel": {
+			Type: marotte.CmdCancel, ChatID: "c-bench",
+		},
+	}
+
+	for name, cmd := range payloads {
+		b.Run(name, func(b *testing.B) {
+			h, _, _ := newTestHub(b)
+			body, _ := json.Marshal(cmd)
+			b.ResetTimer()
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				// A unique request_id per iteration.
+				unique := fmt.Appendf(body[:0:0], `{"type":%q,"request_id":"r-%d","chat_id":%q,"payload":%s}`,
+					cmd.Type, i, cmd.ChatID, cmd.Payload)
+				req := httptest.NewRequest(http.MethodPost, "/api/command", strings.NewReader(string(unique)))
+				rec := httptest.NewRecorder()
+				h.handleCommand(rec, req)
+				i++
+			}
+		})
+	}
+
+	b.Run("cache_hit", func(b *testing.B) {
+		h, _, _ := newTestHub(b)
+		cmd := marotte.ClientCommand{
+			Type: marotte.CmdCreateChat, ChatID: "c-cached",
+			Payload: json.RawMessage(`{"name":"cached","model":"model-e-4"}`),
+		}
+		body, _ := json.Marshal(cmd)
+		req := httptest.NewRequest(http.MethodPost, "/api/command", strings.NewReader(string(body)))
+		rec := httptest.NewRecorder()
+		h.handleCommand(rec, req)
+
+		b.ResetTimer()
+		b.ReportAllocs()
+		for b.Loop() {
+			req := httptest.NewRequest(http.MethodPost, "/api/command", strings.NewReader(string(body)))
+			rec := httptest.NewRecorder()
+			h.handleCommand(rec, req)
+		}
+	})
+}
+
+func TestPermission_RejectsOptionNotOfferedByRequest(t *testing.T) {
+	t.Parallel()
+	h, cs, _ := newTestHub(t)
+	_, _ = cs.Mutate(t.Context(), "c1", func(c *marotte.Chat, _ bool) bool { c.Name = "A"; return true })
+	if _, err := h.coord.openReleased(t.Context(), "c1", ""); err != nil {
+		t.Fatal(err)
+	}
+	askID := requestIDOf(t, h.bus.pendingPerms.add(42, "", marotte.NewEvent(marotte.EventPermissionNeeded, "c1",
+		marotte.PermissionNeededPayload{
+			Options: []marotte.PermissionOption{{OptionID: "allow-once", Name: "Allow", Kind: "allow_once"}},
+		}), nil))
+
+	rec := postCmd(t, h, marotte.ClientCommand{
+		Type: "permission_response", ChatID: "c1",
+		Payload: json.RawMessage(`{"request_id":` + strconv.FormatInt(askID, 10) + `,"option_id":"allow-always"}`),
+	})
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("off-list permission response code = %d, want 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "option_not_offered") {
+		t.Errorf("off-list permission response body = %q, want a nonsensitive option_not_offered error", rec.Body.String())
+	}
+	if _, ok := h.bus.pendingPerms.takeIfPresent("c1", askID, marotte.DecisionKindPermission); !ok {
+		t.Error("off-list permission response consumed the pending request")
+	}
+}

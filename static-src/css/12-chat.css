@@ -1,0 +1,378 @@
+/* ==========================================================================
+   Chat Area
+   ========================================================================== */
+
+/* `isolation: isolate` is what stops this element's own layering competing with app
+   CHROME, and it is load-bearing rather than tidy. `container-type: inline-size` does
+   NOT make this a stacking context in Chromium, so every z-index inside here lands in
+   the ROOT context beside `[id="sidebar"]`'s own `z-index: 2` (10-shell-app.css) — and
+   `[id="prompt-form"].bottom-bar` is `z-index: 10`, so the composer outranked the
+   sidebar. Reported on an iPad: the sidebar footer's status card is 253px wide inside a
+   260px panel, so it overflows by 9px, and the composer painted over that sliver, which
+   reads as the card being cut off at the panel's edge (`elementFromPoint` inside the
+   overflow answered `[id="prompt-form"]`; it answers the card now). Isolating fixes the
+   CLASS rather than the instance — nothing inside the chat area can outrank chrome —
+   and it costs nothing on either axis it might: `isolation` changes no positioning at
+   all (it creates no containing block, so nothing a fixed descendant resolves against
+   moves), and the phone drawer is `z-index: 100` (50-mobile.css), which still wins over
+   this whole layer.
+
+   NOT a positive `z-index` here: measured, `z-index: 200` on this element leaves the
+   composer above the card just the same, because it makes the chat area a stacking
+   context ABOVE the sidebar's 2 and takes the whole layer with it. `isolate` keeps this
+   layer at `auto`, which is what puts it under chrome. `chat-area-stacking.test.ts`
+   hit-tests both, and a hit test is the only reader of paint order a test page has. */
+[id="chat-area"] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  container: chat-area / inline-size;
+}
+
+.mobile-only {
+  display: none;
+}
+
+/* THE TITLE BAR, at every width. It used to be a floating pill anchored to the
+   top-right corner at `position: absolute` and z-index 10, and full-width in flow
+   only below 48rem — so one element had two layouts and the desktop one was an
+   OBSTACLE: opaque, over the same corner as three other surfaces, reserving no
+   height while occupying y 12..54.
+
+   Promoting the mobile shape to the only shape removes that whole class of
+   defect rather than working around it. `.settings-title-row` existed solely to
+   push a full-width tab bar clear of the band (its own comment records the
+   measurement: the Sources segment lost its last 33px at 1440x900), the banner
+   stack needed a ResizeObserver publishing the bar's live WIDTH so it could stop
+   short of it, and the turn map's first rows rendered underneath it, invisible
+   and unclickable.
+
+   The three tokens below are kept, redefined against the new geometry, because
+   their consumers still ask a real question — an absolutely positioned overlay
+   inside `#chat-area` is positioned against the padding box, which starts ABOVE
+   the in-flow bar, so it still needs the clearance. */
+:root {
+  /* The bar's own height, without the notch inset. `.banner` (13-messages.css)
+     takes it as a `min-block-size` so a banner row reads as the same size as the
+     bar above it. */
+  --chat-toolbar-h: var(--titlebar-h);
+
+  /* Clearance for an overlay whose containing block is `#chat-area`, which starts
+     ABOVE the in-flow bar: `.page-find` (24-find.css) and `.banner-stack`
+     (13-messages.css). `.page-find` is `position: fixed`, so it resolves against the
+     VIEWPORT, and this clearance is still right for it because the chat area's own top
+     edge IS the viewport's — the sidebar is a fixed column beside it, never above it.
+     This used to claim the `container` declaration gave the element layout containment
+     and so a containing block for a fixed descendant; measured in Chromium 152 with a
+     `position: fixed; inset: 0` probe, it gives NEITHER (the probe filled the whole
+     1024x768 viewport from a 764px-wide chat area), which is also why the isolation
+     above is needed.
+
+     A box inside `#messages-wrap-outer` must NOT read this — that element is
+     already below the bar, so the clearance is dead offset. `.chat-find` and
+     `.turn-map` both live there and both take `var(--sp-3)`. */
+  --below-chat-toolbar: calc(var(--titlebar-h) + var(--sp-2) + env(safe-area-inset-top, 0));
+
+  /* A full-width bar has no right edge to dodge, so this is a constant. Declared
+     rather than dropped because `.banner-stack` reads it with a fallback, and a
+     fallback on an undefined token is how a palette forks silently. */
+  --chat-toolbar-w: 0px;
+}
+
+/* It takes the bar's anchor name while it shows, the later of two elements with one name, so the notice band
+   (`.banner-stack`, 13-messages.css) starts below it. */
+.page-line {
+  anchor-name: --chat-toolbar;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-block: var(--sp-1);
+  padding-inline: max(var(--sp-3), env(safe-area-inset-left, 0))
+    max(var(--sp-3), env(safe-area-inset-right, 0));
+  border-block-end: 1px solid var(--c-border);
+  background: color-mix(in srgb, var(--c-yellow) 8%, var(--c-bg-primary));
+  color: var(--c-yellow);
+  font-size: var(--fs-sm);
+
+  &[hidden] {
+    display: none;
+  }
+
+  & > span {
+    flex: 1;
+  }
+
+  & > button {
+    flex-shrink: 0;
+  }
+}
+
+.chat-toolbar {
+  /* Each button is its own target on both tiers, so the reference's 2px gap holds on both. */
+  --toolbar-gap: 0.125rem;
+
+  /* The bar's rendered bottom edge, for the notice band (`.banner-stack`,
+     13-messages.css), which no token can place: on a narrow phone the
+     actions no longer fit a row and wrap, so the bar's height stops being
+     `--titlebar-h` and becomes content-driven. The band reads this and then
+     publishes its OWN bottom edge as `--notice-band` for the toast stack, so the
+     correction is made once and inherited rather than restated per surface. Every
+     other overlay that needs the clearance sits INSIDE `#chat-area` and takes
+     `--below-chat-toolbar`, which is exact for the one-row bar. */
+  anchor-name: --chat-toolbar;
+  display: flex;
+  align-items: center;
+
+  /* The actions sit hard right at every width. The heading is what normally puts
+     them there (it grows into the slack, below), so this only decides the case
+     where the heading is NOT on the line: page-title.ts clips it with `.sr-only`,
+     which is `position: absolute`, so it leaves the flex line entirely. */
+  justify-content: flex-end;
+
+  /* Under the More rule below the bar holds at most four 44px buttons and three
+     2px gaps, 182px, so the row fits from 206px; below that the wrap is
+     deliberate, since without it the row overflows past `flex-end` off the start
+     edge, out of reach. `page-title.ts` measures the actions' rows too and clips
+     the heading before the bar breaks for it. Invariant: the heading's
+     `flex-basis: 0` gives it no basis in line breaking, so the buttons alone
+     decide when a row breaks. */
+  flex-wrap: wrap;
+  gap: var(--toolbar-gap);
+  flex-shrink: 0;
+  inline-size: 100%;
+
+  /* The notch inset is PADDING, not part of the height, so the bar's content band
+     stays `--titlebar-h` on a device with a notch and its hairline still lands on
+     the sidebar header's. Both bars derive from that one token, which is what
+     makes the two rules meet by construction rather than by agreement. */
+  min-block-size: calc(var(--titlebar-h) + env(safe-area-inset-top, 0));
+
+  /* The INLINE insets are folded into the same shorthand as `max(house, inset)` —
+     the shape `.bottom-bar` already uses on the block axis (19-files.css) — because
+     this bar reaches both screen edges and holds the row of icon buttons a notch
+     would otherwise sit on. Inline is the axis that MATTERS in landscape, where the
+     notch inset lands on a side rather than on top. Inert wherever the device
+     reports no inset. The sidebar handle's reach stops above this bar
+     (10-shell-app.css), so the heading keeps the house inset on every tier. */
+  padding: env(safe-area-inset-top, 0) max(var(--sp-3), env(safe-area-inset-right, 0)) 0
+    max(var(--sp-3), env(safe-area-inset-left, 0));
+  background: var(--c-bg-primary);
+  border-block-end: 1px solid var(--c-border);
+
+  & .icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* A flat rung: the bar is square and full-bleed, so there is no parent corner to nest inside. */
+    border-radius: var(--r-sm);
+  }
+
+  & .mobile-only {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Under 38.75rem of chat area, on any device, the app-wide tools move into More.
+   The widest bar (eight 44px buttons, eight 2px gaps, 12px gutters) is 392px,
+   plus 228px for the median real chat name. The hidden buttons stay in the
+   page: shortcuts click them and More's menu is built from them.
+   ========================================================================== */
+
+.chat-toolbar > .toolbar-more {
+  display: none;
+}
+
+@container chat-area (inline-size < 38.75rem) {
+  .chat-toolbar > .toolbar-global {
+    display: none;
+  }
+
+  .chat-toolbar > .toolbar-more {
+    display: flex;
+  }
+}
+
+/* ==========================================================================
+   A toolbar button with no destination collapses, and the bar shrinks with it.
+
+   `#find-btn` is the one member: find-dispatch.ts's DESTINATION table says which
+   tab kinds have nothing to search — `/settings`, `/run/{id}`, the git view's
+   Sources tab, and an editor tab showing a diff, an image or rendered markdown —
+   and app.ts writes this class from that answer.
+
+   NOT the `.hidden` utility, which is `display: none !important` (40-a11y.css):
+   `display` is discrete, so the button would vanish in one frame and the row would
+   jump. The dock makes the same choice for the same reason (26-dock.css) and
+   collapses a live element instead. Here the axis is inline and the bar is
+   full-bleed, so collapsing the item slides its right-packed neighbours across and
+   hands the width back to the heading; nothing has to animate the bar itself.
+
+   THREE THINGS MUST GO TO ZERO, not one. The box (`inline-size`, and
+   `min-inline-size` because the rule above sets a floor of `--btn-h` that would
+   otherwise hold the width open), the ink (`opacity`), and the GAP the item is
+   still entitled to as a flex child — `gap` is drawn between items whatever their
+   width, so a zero-width button still costs a gap. `--toolbar-gap` is named once
+   and consumed twice, by the `gap` above and by the negative margin here, so the
+   two cannot drift.
+
+   `visibility: hidden` is what takes the button out of the tab order and the
+   accessibility tree, and it is transitioned deliberately rather than applied at
+   once: when either endpoint is `visible`, the property holds `visible` for the
+   whole duration and flips only at the end, so the fade plays out and THEN the
+   control stops existing for a keyboard or a screen reader. A zero-width
+   transparent button that still took focus would be the worst of both.
+
+   The transition list names `transform`, `background` and `color` as well, and
+   that is the trap 03-base.css documents: `:where(…):active` scores (0,1,0) and
+   is unlayered, so a more specific unlayered rule TAKES the whole `transition`
+   property from it. Dropping those three would leave the press scale and the
+   hover wash snapping on every toolbar button, not just this one.
+   ========================================================================== */
+
+.chat-toolbar > .icon-btn {
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    inline-size var(--dur-exit) var(--ease-exit),
+    min-inline-size var(--dur-exit) var(--ease-exit),
+    margin-inline-start var(--dur-exit) var(--ease-exit),
+    visibility var(--dur-exit) var(--ease-exit),
+    transform var(--dur-micro) var(--ease-standard),
+    background var(--dur-micro),
+    color var(--dur-micro) var(--ease-standard);
+}
+
+.chat-toolbar > .icon-btn.is-collapsed {
+  /* Only while collapsed: a clip on the open button would cut its expander. */
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  inline-size: 0;
+  min-inline-size: 0;
+  padding-inline: 0;
+  margin-inline-start: calc(-1 * var(--toolbar-gap));
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   The bar's heading: every page's title, left-aligned, with an optional subtitle.
+   One element, written only by page-title.ts, for every view.
+
+   The separator is a rule rather than a middle dot: a dot inside a title reads
+   as part of the title (`Git · Changes` is one string), and a rule lets the
+   whole subtitle segment drop at a narrow width without orphan punctuation.
+   ========================================================================== */
+
+.titlebar-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+
+  /* GROWS into the row's slack, which is what puts the actions hard right — and it
+     is `flex: 1 1 0` rather than the `margin-inline-end: auto` it replaces, for two
+     reasons that are not style. An auto margin consumes free space BEFORE any item
+     grows, so paired with a growing heading it would take everything and leave the
+     title a 0px box to measure, clipping the title at every width. And a base size
+     of 0 keeps the heading out of the wrap decision above, so a row breaks only
+     when the ACTIONS genuinely do not fit; at its content width it would push
+     buttons onto a second row from 390px down. */
+  flex: 1 1 0;
+
+  /* An extra flex layer means a child's automatic minimum size no longer reaches
+     the bar, so the title cannot ellipsize without this. */
+  min-inline-size: 0;
+}
+
+.titlebar-title {
+  /* --fs-md, not the --fs-xl the old `.page-title` used: an 18px title beside
+     the bar's buttons in a 52px bar is top-heavy, and that 18px lived in scrolling
+     content rather than in chrome. */
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-primary);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  /* The SECOND flex layer's automatic minimum size, and it is what makes the clip
+     decision reachable at all: this element is a flex item of `.titlebar-heading`,
+     so without it the box is pinned at its own min-content width (measured 41px),
+     `fitHeading`'s `scrollWidth > clientWidth` test (page-title.ts) can never
+     become true, and the pressure is absorbed by the bar's `flex-wrap` instead —
+     the actions break to a second row while the title claims to fit. Same
+     declaration and same reason as `.titlebar-heading`'s one rung up. */
+  min-inline-size: 0;
+}
+
+.titlebar-sep {
+  flex-shrink: 0;
+  inline-size: 1px;
+  block-size: 1rem;
+  background: var(--c-border);
+}
+
+.titlebar-subtitle {
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* An empty heading takes no space and draws no rule. `:empty` is what keeps a
+   view with no subtitle (chat, history) from rendering a bare separator, and it
+   costs no JS: page-title.ts writes "" rather than toggling a class. */
+.titlebar-title:empty,
+.titlebar-subtitle:empty {
+  display: none;
+}
+
+.titlebar-subtitle:empty + .titlebar-sep,
+.titlebar-heading:has(> .titlebar-subtitle:empty) > .titlebar-sep {
+  display: none;
+}
+
+/* THE SUBTITLE SPEAKS ONLY WHEN NOTHING ELSE DOES.
+ *
+ * Settings, Docs and Git put their active section in a segmented bar, so a
+ * subtitle naming that same section is the word twice, twenty pixels apart. But
+ * that bar drops its labels when they stop fitting (`tab-bar-fit.ts` measures per
+ * bar and writes `.seg-bar-icons`), and then the subtitle is the only text naming
+ * the section — which is exactly the job `.settings-title-row` was doing.
+ *
+ * So the rule is: suppress the subtitle while a labelled segmented bar is on
+ * screen, and show it otherwise. `tab-bar-fit.ts` publishes `.seg-bar-named` for
+ * exactly that condition — visible AND labelled — because the derivation needs
+ * the bar's visibility as well as its label mode, and it already measures both.
+ * Deriving it here instead took a `:has()` chain of four pseudo-classes past
+ * stylelint's ceiling, which was a fair complaint about the wrong owner. */
+[id="chat-area"]:has(.seg-bar-named) :is(.titlebar-subtitle, .titlebar-sep) {
+  display: none;
+}
+
+/* ==========================================================================
+   The heading shares the actions' row or it is not shown at all.
+
+   Never give it its own row under the bar's `flex-wrap`: measured at 430px, that
+   made the bar 70px tall instead of 52 and left the actions 40px short of the
+   right edge.
+
+   Whether the title FITS is measured in page-title.ts, never keyed to a width, for
+   `tab-bar-fit.ts`'s reason: the answer depends on the TEXT (a chat's name against
+   "Git") and on how many actions the bar is showing, and no container width knows
+   either. A title is ellipsized, and clipped to screen-reader-only rather than
+   deleted only when it would show under `TITLE_FLOOR_EM` or the actions wrap, so
+   the document keeps its `<h1>` on exactly the devices where this bar is the only
+   thing naming the view.
+   ========================================================================== */
+
+@container chat-area (inline-size < 34rem) {
+  .titlebar-heading :is(.titlebar-subtitle, .titlebar-sep) {
+    display: none;
+  }
+}

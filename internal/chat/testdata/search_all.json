@@ -1,0 +1,47 @@
+{
+  "_comment": [
+    "A GET /api/chats/search reply, produced by a real SearchAll over a seeded store.",
+    "",
+    "chat.SearchAllResult and chat.Match are wiregen-registered; TestSearchAllWireContract",
+    "(Go) asserts the store's reply marshals to exactly these bytes, and",
+    "actions/chat-search.node.test.ts (TypeScript) decodes it through the generated",
+    "decodeSearchAllResult. A title-only match carries no `best`.",
+    "",
+    "Regenerate with: UPDATE_GOLDEN=1 go test ./internal/chat/ -run TestSearchAllWireContract",
+    "then re-run the TS half: npx vitest --run actions/chat-search.node.test.ts (from static-src/)."
+  ],
+  "query": "redis",
+  "result": {
+    "matches": [
+      {
+        "best": {
+          "turn_id": "chat-001-t1",
+          "entry_id": "chat-001-t1",
+          "kind": "header",
+          "excerpt": "we moved the cache to redis today",
+          "segments": [
+            "prompt"
+          ],
+          "turn": 1
+        },
+        "name": "Redis migration",
+        "id": "chat-001",
+        "hits": 2,
+        "spread": false,
+        "score": 11.923561887290521,
+        "updated_at": 1000
+      },
+      {
+        "name": "Why redis over memcached",
+        "id": "chat-003",
+        "hits": 0,
+        "spread": false,
+        "score": 10,
+        "updated_at": 3000
+      }
+    ],
+    "scanned": 3,
+    "matched": 2,
+    "truncated": false
+  }
+}

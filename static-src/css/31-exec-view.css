@@ -1,0 +1,1830 @@
+/* The EXEC VIEW, a full tab for one delegated execution (the `/run/{id}` and
+   subagent pages' skin): the scrolling page (`.ev-page`, the selected node's detail
+   and results) and the run dock in the bottom bar (`.ev-dock`). The `ev-` vocabulary
+   keeps it apart from the transcript run card's `.run-*`. Radius ladder, child =
+   parent radius − parent padding: a card is `--r-lg` with `--sp-3` inside, a row or
+   bar inside it `--r`, a chip `--r-sm`. */
+
+.ev-page {
+  display: flex;
+  flex-direction: column;
+
+  /* SIZES TO CONTENT, so the page's own scroller (`.page-content`, 18-pages.css)
+     has something taller than itself to scroll. `flex: 1 1 0; min-height: 0` made
+     this column exactly the free space of that box, so `scrollHeight ===
+     clientHeight` and no scrollbar could ever appear — every region below was
+     crushed into a cage that scrolled on its own instead. It never GROWS either:
+     under the scroll owner's clamp floor on the body, a grown page measures the
+     floor instead of its content, so a shrink is never seen and never lowered. */
+  flex: none;
+  gap: var(--sp-3);
+
+  /* A CONTAINER spaces its children and a child never spaces itself: the gap above
+     is the only vertical rhythm on this page, so no region below carries a margin of
+     its own. */
+  container: exec-view / inline-size;
+}
+
+/* --------------------------------------------------------------------------
+   Timeline — where the time went, and what overlapped
+   -------------------------------------------------------------------------- */
+
+/* A readout inside the dock panel, which is its chrome and its scroller. No axis or
+   scale: the dock head's clock is the run's whole span. */
+.ev-tl-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.ev-tl-lane {
+  display: grid;
+  /* 12rem holds an included step's whole id (`review/code-adversary-seat-a`, 28
+     mono characters at `--fs-xs`); the 40% keeps a phone's track readable. */
+  grid-template-columns: minmax(4rem, min(12rem, 40%)) minmax(0, 1fr) 3.5rem;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0.125rem var(--sp-1);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background var(--dur-micro) var(--ease-standard);
+
+  /* The app's one hover recipe (01-tokens.css interaction ladder), and selection
+     outranks it so a pointer crossing the strip cannot mask which lane is chosen.
+     Gated for the reason 14-tools.css `.tool-group-header` states, and because
+     70-selection.css already gates this same element's SELECTED hover — one
+     element cannot answer a tap two ways depending on its state. */
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset-inset);
+  }
+}
+
+.ev-tl-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The track is the run's whole window; the bar is this node's slice of it. The
+   track carries a faint fill so an empty stretch still reads as time rather than
+   as nothing. */
+.ev-tl-track {
+  position: relative;
+  block-size: 0.5rem;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--c-text-primary) 8%, transparent);
+}
+
+/* One fill per step state, read by a timeline bar and the summary's mini segment
+   alike. A running one fades toward its growing end rather than carrying a
+   spinner, because the bar's own length is already the readout. */
+:is(.ev-tl-lane, .ev-mini-seg)[data-state="ok"] {
+  --ev-state-fill: var(--c-green);
+}
+
+:is(.ev-tl-lane, .ev-mini-seg)[data-state="fail"] {
+  --ev-state-fill: var(--c-red);
+}
+
+:is(.ev-tl-lane, .ev-mini-seg):is([data-state="warn"], [data-state="input"]) {
+  --ev-state-fill: var(--c-yellow);
+}
+
+:is(.ev-tl-lane, .ev-mini-seg)[data-state="waiting"] {
+  --ev-state-fill: var(--c-blue);
+}
+
+:is(.ev-tl-lane, .ev-mini-seg):is([data-state="skipped"], [data-state="unknown"]) {
+  --ev-state-fill: var(--c-text-tertiary);
+}
+
+:is(.ev-tl-lane, .ev-mini-seg)[data-state="running"] {
+  --ev-state-fill: linear-gradient(
+    90deg,
+    var(--c-accent),
+    color-mix(in srgb, var(--c-accent) 45%, transparent)
+  );
+}
+
+.ev-tl-bar {
+  position: absolute;
+  inset-block: 0;
+  border-radius: var(--r-sm);
+  background: var(--ev-state-fill, var(--c-accent));
+  min-inline-size: 0.125rem;
+}
+
+/* A loop pass's header over its lanes: a label, not a target. */
+.ev-tl-pass {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1) 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+
+  &:not(:first-child) {
+    margin-block-start: var(--sp-1);
+    border-block-start: 1px solid var(--c-border);
+  }
+}
+
+/* A step not started yet: its lane is there from the plan, its track empty. */
+.ev-tl-bar[hidden] {
+  display: none;
+}
+
+.ev-tl-dur {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The detail pane's card. NO `overflow` on either axis: the page is the one
+   scroller. */
+.ev-pane {
+  min-width: 0;
+  padding: var(--sp-3);
+  background: var(--c-bg-secondary);
+  border-radius: var(--r-lg);
+}
+
+/* --------------------------------------------------------------------------
+   Tree — the structure, containers included
+   -------------------------------------------------------------------------- */
+
+/* Real separation between top-level entries, because a top-level container is a
+   BORDERED BOX now and two boxes a hairline apart read as one. Rows INSIDE a box
+   are FLUSH — see `.ev-kids`. */
+.ev-tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* FLUSH, because a gap here paints the BOX's own fill rather than a separation, and
+   that fill is the darkest rung: invisible while every row is transparent, and a
+   black hairline cut across the list the moment one takes the hover wash or the
+   selected fill (measured 1px, selected 2.282:1 against the box in dark). The fill
+   carries the separation on its own, as 70-selection.css states and as
+   `.pill-model-list` and `.fb-list` already do. */
+.ev-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.ev-kids[hidden] {
+  display: none;
+}
+
+/* The tree's and the timeline's stand-in for the rows their window skips
+   (`exec-view/row-window.ts`): it holds their height so the scroll range is the
+   whole list's. */
+.ev-spacer {
+  flex: none;
+}
+
+/* THE GROUP BOX: a top-level container (a `sequence` / `repeat` / `parallel` /
+   `watch` with children) is a bordered box whose own row is its filled header, and
+   its children sit inside it with NO indent — the box IS the hierarchy, which is
+   the whole point of the grouping. Same skin as `.run-step` in the transcript card,
+   so a reader learns one shape.
+
+   A top-level LEAF gets no box, which is the common case: `runToExec` unwraps a
+   sequential root, so a flat workflow is all depth-0 leaves and renders exactly as
+   before. Confirm this item against a run whose recipe has a `repeat` or a
+   `parallel`.
+
+   `overflow: hidden` is what rounds the corners of whatever row is FIRST and LAST
+   inside it, so nothing under here may add block padding: `.ev-kids` must reach
+   both inner edges or the box's own fill shows past the last selectable row. That
+   also means no row restates a corner radius, which is the only shape that holds at
+   any depth, since the visually-last row can be the last descendant of a nested
+   container. */
+.ev-row.ev-group {
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-bg-primary);
+  overflow: hidden;
+}
+
+/* The filled header. */
+.ev-row.ev-group > .ev-row-main {
+  background: var(--c-bg-tertiary);
+}
+
+/* EVERY ROW INSIDE THE BOX IS SQUARE, the header included: a row spans the box's
+   whole inner width, so a rounded fill on a mid-list row reads as a floating pill.
+   The BOX owns the corners and its `overflow: hidden` clips them (a child flush
+   inside a clipping parent takes no radius of its own). A DESCENDANT selector on
+   purpose: mid-list-ness holds for every row at any depth, unlike the state rules
+   that answer only for the owning row. `.ev-row-main` keeps `--r` for the un-boxed
+   top-level case. */
+.ev-row.ev-group .ev-row-main {
+  border-radius: 0;
+}
+
+/* A group head is the one row on this page with a fill of its own, so it takes the
+   wash as a LAYER — the `.turn-header` case, and the only spelling that keeps the
+   tertiary tint instead of replacing it with a film over the box. The plain rule
+   above would be a no-op here anyway, since the head is already that rung. */
+@media (any-hover: hover) {
+  .ev-row.ev-group > .ev-row-main:hover {
+    background-image: var(--layer-hover);
+  }
+}
+
+.ev-row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+
+  /* The tree row is a CONTROL — it hovers, it takes the app's selection fill and
+     it is this pane's whole click target — so it reads a control-height tier
+     instead of its own line box. Measured before: 24px (an 18px line box plus
+     this padding) against the 36px `.tab` rows in the sidebar beside it and the
+     36px `.tool-group-header` everywhere else, which is the "these do not have
+     the standard box header height" report.
+
+     `--btn-h` rather than `--ctl-h-dense`: the dense tier is for a control
+     sharing a row with taller content, and this row stands alone on its line.
+     The padding stays as the floor's complement for a label that wraps. */
+  min-block-size: var(--row-tap);
+
+  /* The indent is the row's, from its own depth, so a nested container needs no
+     wrapper with padding — which is what keeps the reconcile an ordering pass over
+     flat elements rather than a tree of boxes to rebuild.
+
+     ONE STEP PER LEVEL, and the step is a top-level group's twist plus the row gap:
+     that group's dot sits one step in, so a direct child's dot lands in the same
+     column, and each deeper level moves one more step. */
+  --ev-step: calc(1rem + var(--sp-1));
+
+  position: relative;
+  padding-block: 0.1875rem;
+  padding-inline: calc(var(--sp-1) + var(--ev-depth, 0) * var(--ev-step)) var(--sp-1);
+  border-radius: var(--r);
+  cursor: pointer;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    box-shadow var(--dur-micro) var(--ease-standard);
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+    }
+  }
+
+  /* The app-wide press, spelled here because 03-base.css cannot reach it: that rule
+     is `:where(button, summary, [role="button"])` and this row is a `treeitem`. The
+     `box-shadow` already in the transition above was reserved for it. A SELECTED row
+     presses in the selected vocabulary instead (70-selection.css). */
+  &:active {
+    box-shadow: inset 0 0 0 100vmax var(--c-press);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset-inset);
+  }
+}
+
+/* THE INDENT GUIDES, one thin line at each ancestor's dot column (a file tree's
+   guides). Depths 0 and 1 share a column, so a depth-k row draws max(1, k - 1)
+   lines, the first at one step plus half a dot. A pseudo-element rather than the
+   row's background, which the hover and the selected fill own. Rows inside a box
+   are flush, so the segments join. */
+.ev-row[data-guides] > .ev-row-main::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--sp-1) + var(--ev-step));
+  inline-size: calc(max(1, var(--ev-depth, 1) - 1) * var(--ev-step));
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0 calc(0.5rem - 0.5px),
+    var(--c-border) calc(0.5rem - 0.5px) calc(0.5rem + 0.5px),
+    transparent calc(0.5rem + 0.5px) var(--ev-step)
+  );
+}
+
+/* A direct child's line runs through its own dot, so it breaks around the 1rem dot
+   the row centres, or a hollow ring reads as struck through. */
+.ev-row[data-guides="through-dot"] > .ev-row-main::before {
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(50% - 0.625rem),
+    transparent calc(50% - 0.625rem) calc(50% + 0.625rem),
+    #000 calc(50% + 0.625rem)
+  );
+}
+
+/* SELECTION lives in 70-selection.css, with every other selected surface in the
+   app. Not duplicated here, and not invented: that file is the app's one selected
+   treatment (fill + edge + ink, the three channels travelling together), it is LAST
+   in the MANIFEST so it can beat this file's `:hover` at equal specificity, and
+   `css-tokens.node.test.ts` fails a selected fill that arrives without its border
+   and ink. A local rule here would have been the tenth recipe that file exists to
+   collapse. What stays this file's job is reserving the edge, which it does on
+   `.ev-row-main` and `.ev-tl-lane` there so the border channel is a colour change
+   rather than a layout shift. */
+
+.ev-twist {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 1rem;
+  color: var(--c-text-control);
+}
+
+/* REMOVED from layout, not kept as an empty box. A row with no disclosure carried
+   20px of phantom indent — the 1rem box plus the row's 4px flex `gap`, which a
+   `visibility: hidden` cannot collapse — and it read as oversized padding before
+   the activity mark. A flat workflow (the common case: `runToExec` unwraps a
+   sequential root, so every row is a depth-0 leaf) has no container siblings for
+   the empty box to align with in the first place. */
+.ev-twist[hidden] {
+  display: none;
+}
+
+/* Open points DOWN, closed points RIGHT, matching every other disclosure in the
+   app. The wrapper carries NO transform: it used to rotate -90deg on a collapsed
+   row while the chevron already owns its own closed -90deg, so the two composed
+   to -180deg — UP when closed, and a bare RIGHT when open.
+
+   Child combinators for the reason `.ev-state` records below — `.ev-kids` nests
+   INSIDE `.ev-row`, so a descendant selector reaches every chevron in the subtree
+   from one expanded ancestor. That is no longer a REACHABLE defect: only a
+   top-level container folds (`tree.ts`, ONE FOLD PER BOX), so a nested row carries
+   neither a chevron in layout nor an `aria-expanded` to bleed from. The
+   combinators stay because they are the correct shape and they cost nothing; the
+   guard that used to pin a nested chevron's own turn went with the shape.
+
+   A leading `.ev-row` would be a fifth compound part, breaching
+   `selector-max-specificity` (0,4,3), and buys nothing: only a row has an
+   `.ev-row-main`.
+
+   `.ev-collapsed`, which `tree.ts` applyCollapse still toggles beside the
+   attribute, is styled by NOTHING in this tree — no rule here reads it. Do not
+   go looking for one. */
+[aria-expanded="true"] > .ev-row-main > .ev-twist > .disclosure-chevron {
+  --chev-turn: 0deg;
+}
+
+/* The state mark. Same eight-state vocabulary as the run card's, because it is the
+   same vocabulary module: a solid road-sign SVG from the shared outcome set for the
+   three settled outcomes, a character for the two states that keep one (`?` for an
+   unanswered ask, an en dash for skipped), and a ring for the three in-flight ones.
+   The slot is already grid-centred and sized, so it renders both kinds; `font-size`
+   stays for the two characters.
+
+   EVERY state rule below uses the child combinator, and that is load-bearing rather
+   than tidy. `.ev-kids` nests INSIDE `.ev-row`, so `.ev-row[data-state=x] .ev-state`
+   is a descendant selector that reaches every glyph in the subtree: measured on a
+   running `repeat`, both of its finished children rendered a spinning ring beside
+   their own check character, so a completed step read as still working. A container's
+   state is a roll-up of its children and must never repaint them. */
+.ev-state {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--c-text-tertiary);
+}
+
+.ev-row[data-state="ok"] > .ev-row-main > .ev-state,
+.ev-dock-row[data-state="ok"] > .ev-state {
+  color: var(--c-green);
+}
+
+.ev-row[data-state="fail"] > .ev-row-main > .ev-state,
+.ev-dock-row[data-state="fail"] > .ev-state {
+  color: var(--c-red);
+}
+
+.ev-row[data-state="warn"] > .ev-row-main > .ev-state,
+.ev-row[data-state="input"] > .ev-row-main > .ev-state,
+.ev-dock-row[data-state="warn"] > .ev-state,
+.ev-dock-row[data-state="input"] > .ev-state {
+  color: var(--c-yellow);
+}
+
+/* Running and waiting carry no character, so a RING is the glyph and the two differ
+   by MOTION, the axis the tab dot, the tool card and the run card all use: the
+   running node's `.spinner` (`paintStateMark`) is work, a still ring is a node that
+   is open with nothing moving. */
+.ev-row[data-state="waiting"] > .ev-row-main > .ev-state::before,
+.ev-row[data-state="unknown"] > .ev-row-main > .ev-state::before,
+.ev-dock-row[data-state="waiting"] > .ev-state::before,
+.ev-dock-row[data-state="unknown"] > .ev-state::before {
+  content: "";
+  display: block;
+
+  /* `--dot-size` with `border-box` (a pseudo-element misses the reset's `*`, so it
+     would default to content-box and put the border outside), so every mark in this
+     column measures 8px (`state-column-size.test.ts`). The 2px band against the
+     pending ring's hairline is what separates a still ring from a hollow one. */
+  box-sizing: border-box;
+  inline-size: var(--dot-size);
+  block-size: var(--dot-size);
+  border: 0.125rem solid;
+  border-radius: 50%;
+}
+
+.ev-state > .spinner {
+  --spinner-size: var(--dot-size);
+}
+
+.ev-row[data-state="waiting"] > .ev-row-main > .ev-state::before,
+.ev-dock-row[data-state="waiting"] > .ev-state::before {
+  border-color: var(--c-blue);
+}
+
+/* An UNKNOWN status is a wire value this build does not recognise, folded in-flight
+   because not knowing is not the same as finished. It takes the in-flight ring SIZE
+   and neutral ink: it may not spin (nothing says work is moving) and may not be blue
+   (that means blocked on a person). Without an arm here it rendered no mark at all,
+   which is the colour-alone failure the pending ring below exists to have fixed. */
+.ev-row[data-state="unknown"] > .ev-row-main > .ev-state::before,
+.ev-dock-row[data-state="unknown"] > .ev-state::before {
+  border-color: var(--c-text-tertiary);
+}
+
+/* A PENDING node gets a hollow ring, and that replaced an `opacity: 0.55` dim on the
+   whole row. Two things were wrong with the dim and axe found the second: it made
+   fade the ONLY channel for "not started" (colour-alone by another name), and it
+   dropped `--c-text-tertiary` to 3.5:1 against the pane, a serious contrast failure
+   on two nodes. A ring is a shape, it is the same primitive the two in-flight states
+   use, and it costs the text nothing.
+   Three rings, three meanings, one axis: hollow is not started, still is open with
+   nothing moving, spinning is work. */
+.ev-row[data-state="pending"] > .ev-row-main > .ev-state::before,
+.ev-dock-row[data-state="pending"] > .ev-state::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  inline-size: var(--dot-size);
+  block-size: var(--dot-size);
+  border: 0.0938rem solid var(--c-text-tertiary);
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+/* A CONTAINER is structure, not work: its roll-up draws no ring, so a spinner on this
+   page is always a step or watch that is running. Its settled outcome and its `?` are painted
+   into the slot itself and stay. After the ring rules above, which it ties. */
+.ev-row:not([data-kind="step"], [data-kind="watch"]) > .ev-row-main > .ev-state::before {
+  content: none;
+}
+
+.ev-row:not([data-kind="step"], [data-kind="watch"]) > .ev-row-main > .ev-state > :where(.spinner) {
+  display: none;
+}
+
+/* The KIND glyph, which is what tells a loop from a branch without reading. */
+.ev-kind {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-text-tertiary);
+}
+
+.ev-text {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.ev-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* A container's own fact — a repeat's bound, a watch's condition, the recipe an
+   include came from — read straight off `nodePlan`. One line that ellipsizes rather than
+   wrapping, because a row growing to two lines makes a twenty-node tree
+   unscannable. */
+.ev-sub {
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-sub[hidden] {
+  display: none;
+}
+
+.ev-dur {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The scope qualifier of a verbatim id (`label.ts`), in the file-search parent's
+   ink, so the part that tells two included steps apart stands out. */
+.ev-q {
+  color: var(--c-text-tertiary);
+}
+
+/* In a bounded column the qualifier yields first and from its START (rtl over the
+   `bdi`), so its trailing `/` and the leaf survive; the leaf ellipsizes only once
+   the qualifier is down to its floor. A column that never shrinks its label (the
+   tree's `.ev-label`) gets the ink split alone. */
+.ev-qualified {
+  display: flex;
+  min-inline-size: 0;
+
+  & > .ev-q {
+    flex: 0 1000 auto;
+    min-inline-size: 2ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+  }
+
+  & > .ev-leaf {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* A GROUP HEAD IS A HOVERED BAND — the tertiary rung under the hover wash — which
+   the ink ramp declares a two-level surface (01-tokens.css): hint ink clears the
+   band at rest now, and still reads 3.44:1 dark / 3.78:1 light under the wash. The
+   chat's own tinted band already carries the rule: `.turn-head-row` (29-turns.css)
+   steps its 11px timestamp up to secondary for exactly this reason.
+
+   `:where()` so this scores (0,2,0) and LOSES to 70-selection.css's (0,3,0) muted-ink
+   rule: a selected head keeps `--c-selected-muted-fg`, and this may not outrank the
+   selected vocabulary. Descendant rather than child for that file's own reason — a
+   row holds no nested row, its children live in `.ev-kids`, a sibling. */
+.ev-group > .ev-row-main :where(.ev-dur) {
+  color: var(--c-text-secondary);
+}
+
+/* --------------------------------------------------------------------------
+   Detail — one node, at full width
+   -------------------------------------------------------------------------- */
+
+.ev-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.ev-d-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+
+  /* PADDING rather than `min-block-size`, because `align-items: baseline` is
+     deliberate here — the mono title and the smaller meta share one baseline — and
+     a floor top-aligns the line instead of centring it: measured in Chromium 151,
+     a baseline-aligned single flex line sits at offset 0 in a taller box and
+     `align-content: center` does not move it. Padding is inside the box, so the
+     line lands after it and the baseline survives. */
+  padding-block: var(--sp-2);
+  min-width: 0;
+}
+
+.ev-d-title {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  color: var(--c-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  /* EXPLICIT, because `normal` is a per-font metric and this box clips.
+     `text-overflow: ellipsis` requires `overflow: hidden`, which makes the flex item's
+     height its line box — and the mono stack's `normal` resolved to 16px at a 14px
+     font, exactly the em box, so anything reaching below the baseline was cut. Measured
+     in the sidecar: a node labelled `review_b` rendered as `review b`, its
+     underscore invisible. The sans-font sibling `.ev-name` escapes it only by accident
+     (its `normal` is 22px at 16px), so this is not a rule that could be shared.
+     Underscores are common in a delegate's stage names (`review_b`, `perf_hotfix`)
+     and rare in a workflow's node ids, which is why the second consumer found it. */
+  line-height: 1.4;
+}
+
+.ev-d-meta {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+  font-size: var(--fs-sm);
+
+  /* A recorded end's sentence outgrows a narrow head. A zero basis gives it only the room the
+     title and verbs leave, so it wraps first; the title ellipsises once the sentence is at its
+     floor (`.ev-d-state[data-pending-end]`). */
+  &:has(> .ev-d-state[data-pending-end]) {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+}
+
+/* Centred, and into the head's padding, so a step's buttons do not move its baseline or grow
+   the head against a step that has none. */
+.ev-d-head-action {
+  align-self: center;
+  flex-shrink: 0;
+  margin-block: calc(-1 * var(--sp-2));
+}
+
+.ev-d-state {
+  text-transform: capitalize;
+  color: var(--c-text-secondary);
+
+  /* A recorded end's words are a sentence, already cased. */
+  &[data-pending-end] {
+    min-inline-size: 8em;
+    text-transform: none;
+    text-align: end;
+  }
+}
+
+.ev-detail[data-state="fail"] .ev-d-state {
+  color: var(--c-red);
+}
+
+.ev-detail[data-state="ok"] .ev-d-state {
+  color: var(--c-green);
+}
+
+.ev-detail[data-state="input"] .ev-d-state,
+.ev-detail[data-state="warn"] .ev-d-state {
+  color: var(--c-yellow);
+}
+
+.ev-d-dur {
+  flex-shrink: 0;
+  color: var(--c-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The identity facts. A two-column definition list so the values line up and a
+   long one wraps under itself rather than pushing the labels. */
+.ev-d-facts {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+
+  /* One baseline per row, same reason as `.ev-inputs`. It bites in both of this
+     list's shapes: a plain value is a size step above its label, and an
+     `.ev-mono` value is the same size in another family. */
+  align-items: baseline;
+  gap: 0.15rem var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.ev-d-facts[hidden] {
+  display: none;
+}
+
+.ev-d-k {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  white-space: nowrap;
+}
+
+.ev-d-v {
+  margin: 0;
+  min-width: 0;
+  color: var(--c-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ev-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* Above the transcript deliberately: the failure is WHY the rest of the pane looks
+   the way it does, so a reader meets it first. */
+.ev-d-fail {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-red) 10%, transparent);
+  font-size: var(--fs-sm);
+  color: var(--c-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ev-d-fail[hidden] {
+  display: none;
+}
+
+/* Neutral: an engine end interrupted the step, or a person or its parent ended it; neither is the step's failure. */
+.ev-d-interrupted,
+.ev-d-silent,
+.ev-d-by-hand {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-text-primary) 8%, transparent);
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ev-d-interrupted[hidden],
+.ev-d-silent[hidden],
+.ev-d-by-hand[hidden] {
+  display: none;
+}
+
+.ev-d-bodies {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ev-d-bodies[hidden] {
+  display: none;
+}
+
+.ev-d-body {
+  display: flex;
+  flex-direction: column;
+
+  /* The same gap the transcript uses between blocks inside a message, so a step's
+     tool cards and prose are spaced the way they are in a chat — the container
+     spaces its children and no block spaces itself. */
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.ev-d-body[hidden] {
+  display: none;
+}
+
+/* A step turn's mount point generates no box, so its blocks are flex items of
+   `.ev-d-body` and its gap spaces them. */
+.ev-d-turn {
+  display: contents;
+}
+
+.ev-d-empty {
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+}
+
+.ev-d-empty[hidden] {
+  display: none;
+}
+
+/* The note's ACTION slot: a door beside the sentence, for the one empty state that
+   has somewhere to send a reader (the conversation that launched the run). The companion [hidden] rule is required for the reason
+   every display-declaring .ev-* rule here carries one: there is no author [hidden]
+   rule in this tree, so the UA rule loses the specificity tie. */
+.ev-d-empty-action {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-2);
+}
+
+.ev-d-empty-action[hidden] {
+  display: none;
+}
+
+/* The link, copied from `.run-open` / `.run-open:hover` / `.run-open-icon`
+   (css/27-run-card.css) into the `ev-` vocabulary. Copied rather than shared
+   because that file is scoped under `.run-card` on purpose. The hit target is the
+   APP-WIDE FLOOR's (61-mcp-tools.css) — 24px on a fine pointer and 44px on a
+   coarse one, following the tier rather than a literal — so this rule declares no
+   `min-height` of its own; the one it carried was a (0,1,0) `1.5rem` that beat
+   that zero-specificity floor and held the link at 24px under a finger. The
+   `padding-inline` is the hover wash's inset, not the target. */
+.ev-d-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  color: var(--c-text-secondary);
+  text-decoration: none;
+  font-size: var(--fs-sm);
+  padding-inline: var(--sp-1);
+  border-radius: var(--r-sm);
+  transition:
+    color var(--dur-micro),
+    background var(--dur-micro) var(--ease-standard);
+}
+
+/* The shared wash, not a hand-rolled ink mix. The ink move to `--c-text-primary` is
+   the button idiom: accent ink on hover would read as a link, which
+   the two `-more` controls above are and this door is not. */
+@media (any-hover: hover) {
+  .ev-d-link:hover {
+    color: var(--c-text-primary);
+    background: var(--c-hover);
+  }
+}
+
+.ev-d-link-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+/* --------------------------------------------------------------------------
+   Results — what the SELECTED step produced
+   -------------------------------------------------------------------------- */
+
+/* Below the detail, present only while the selected step has settled and produced
+   something: last in the column, its `hidden` flip moves nothing anybody is aiming
+   at. No `overflow`, for `.ev-pane`'s reason. */
+.ev-results {
+  flex: 0 0 auto;
+  background: var(--c-bg-secondary);
+  border-radius: var(--r-lg);
+}
+
+.ev-results[hidden] {
+  display: none;
+}
+
+.ev-r-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.ev-r-title {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.0313rem;
+  color: var(--c-text-tertiary);
+}
+
+/* FULL NATURAL HEIGHT: the page is the scroller, so a report renders whole. */
+.ev-r-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-3);
+}
+
+/* ONE BOX PER CAPTURE, `.run-step`'s skin in the `ev-` vocabulary — the same
+   bordered-box shape the transcript card uses, so a reader learns one idiom. A step
+   with a capture plus two artifacts is several entries and these boxes are what
+   separate them. */
+.ev-r-item {
+  border: 1px solid var(--c-border);
+
+  /* Concentric with `.ev-results` across `.ev-r-body`'s inset: 12 - 12 = 0. */
+  border-radius: max(0px, calc(var(--r-lg) - var(--sp-3)));
+  background: var(--c-bg-primary);
+  overflow: hidden;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* A plain LABEL ROW. It carries the padding the retired `.ev-r-item-head` wrapper
+   used to, and `display: block` with it: `overflow`/`text-overflow` apply to a block
+   box only, and until the wrapper went this span was blockified for free by being
+   its flex item. */
+.ev-r-item-key {
+  display: block;
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* NO `overflow` declaration here, and that is load-bearing rather than an omission:
+   an `auto` on either axis makes this a scroll container with a per-row ceiling to
+   fight, which is exactly the defect the retired `.ev-r-val` recorded (a 331px
+   report rendered in a 16px box, clipped through the middle of its glyphs). The
+   clamp below owns the clip, on its own box, so the opener beside it stays visible. */
+.ev-r-item-body {
+  padding: var(--sp-2) var(--sp-3);
+  min-width: 0;
+}
+
+/* THE CLAMP, and it carries the REPORT's own type metrics so `lh` below measures a
+   line of the report rather than a line of the page's base type: the bubble inside
+   is `.message`, which is `--fs-md` at line-height 1.6 (13-messages.css). */
+.ev-r-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+
+/* `max-block-size` + `overflow: hidden` rather than `-webkit-line-clamp`: that
+   property needs `display: -webkit-box`, whose children become legacy box items, so
+   it does not reliably clamp the block children a markdown bubble is made of
+   (paragraphs, fences, lists, tables). Measured over 21 real report shapes in
+   Chromium, Firefox and WebKit: 14 of 21 are not clamped AT ALL under
+   `-webkit-line-clamp` (`display` computes to `flow-root`), so the collapsed box
+   would render the whole report. `attachClamp` is mechanism-agnostic — it compares
+   `scrollHeight` against `clientHeight` — so the attribute, the labels and the
+   measured-overflow rule are unchanged.
+
+   THE CAP IS A FALLBACK, and no fixed cap can satisfy "the collapsed state ends on
+   a whole line": the bubble inside is `.message.assistant`, whose block children
+   carry their own line metrics AND their own margins (measured in ONE report: 13,
+   16 and 17px ink boxes, plus 8px between adjacent paragraphs), so `N × lh` lands
+   on a line boundary only for a single-block, single-metric report and every
+   structured one is off by the accumulated margin. `clamp-text.ts`'s `snapToLine`
+   measures the rendered line positions and writes `--clamp-h`; this value is the
+   budget that snap reads, and what it clips to before the snap lands.
+
+   The count is also `RESULT_CLAMP.lines` in `exec-view/page.ts`, and
+   `clamp-line-count.test.ts` fails when the two disagree. */
+.ev-r-text[data-clamped] {
+  max-block-size: var(--clamp-h, 12lh);
+  overflow: hidden;
+}
+
+/* An empty capture is a FACT — a source writes a key only for a node that
+   captured — so it gets a box like any other and says why it is empty. */
+.ev-r-item-empty {
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+}
+
+/* --------------------------------------------------------------------------
+   Run dock — the execution as a whole, above the bottom bar's composer
+   -------------------------------------------------------------------------- */
+
+/* The prompt box's measure, so the dock, the decision dock and the composer share
+   an edge. */
+.ev-dock-host {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  max-width: var(--content-max-w);
+  width: 100%;
+  margin: 0 auto;
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* A container, so the dock and the chat's run-bar rows answer the width they get
+   rather than the viewport's (the sidebar takes its share). A column whose open
+   panel is the one member that gives, when the bottom bar's ceiling (18-pages.css)
+   is reached: the head, the question, notes and rows keep their height. With an ask
+   card up the bar keeps a closed dock whole, and on a short band hides it (18-pages.css).
+
+   One of the bottom stack's cards (01-tokens.css `--stack-r`): every surface inside
+   sits `--stack-in` from its edge at `--stack-in-r`, and consecutive regions are
+   `--stack-in` apart, so a hover never meets a neighbour. Margins rather than `gap`:
+   an empty live region and the closed panel stay rendered at 0px, and a gap would
+   still be charged for them. */
+.ev-dock {
+  container: run-dock / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  padding: var(--stack-in);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-r);
+  background: var(--c-bg-secondary);
+  overflow: hidden;
+  font-size: var(--fs-sm);
+
+  & > * {
+    flex: none;
+  }
+
+  & > :not(:first-child) {
+    margin-block-start: var(--stack-in);
+  }
+
+  & > :is(.ev-dock-ask-live, .ev-dock-notes):empty,
+  &:not([data-open]) > .ev-dock-panel {
+    margin-block-start: 0;
+  }
+}
+
+/* The head is the run's identity row in every state and the panel's hit
+   target (`disclosure-row.ts` `wireRowToggle`), forwarding to the toggle that keeps
+   `aria-expanded`; its controls are their own. The verbs end on its corner, so its end
+   inset is theirs (`--head-act-in`, half of what a 44px expander adds to a dense verb, so
+   it stays inside the dock's clip). One value on both tiers: the clock and the alert line
+   before the verbs keep their x. The start padding is the chevron's column. */
+.ev-dock-head {
+  --head-act-in: calc((var(--hit-floor-touch) - var(--ctl-h-dense)) / 2);
+  --head-chev-w: 1.5rem;
+
+  position: relative;
+  isolation: isolate;
+  anchor-scope: --ev-sum-end;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: var(--row-tap);
+  padding-inline: calc(var(--head-chev-w) + var(--sp-2)) var(--head-act-in);
+  border-radius: var(--stack-in-r);
+  cursor: pointer;
+
+  /* The toggle's anchor: the summary, or the filler that ends its line when it lays out as its
+     parts (a phone's pause). It grows to the verbs, or to the head's end when they wrap under
+     it. A verb's height, and with its block margins a verb's target's, so the toggle's target
+     stays on its own line; beside the verbs, the end margin tops the head's gap (8px, or 4px
+     in the phone container) up to a verb's expander's reach. */
+  & > .ev-sum,
+  & > .ev-sum::after {
+    anchor-name: --ev-sum-end;
+    min-block-size: var(--ctl-h-dense);
+    margin-block: max(0px, var(--tap-gap-dense) / 2);
+    margin-inline-end: max(0px, var(--head-act-in) - var(--sp-2));
+  }
+
+  & > .ev-sum {
+    padding-inline-end: var(--sp-1);
+  }
+
+  /* The corner follows the verb's block inset on the tier in force; `--head-act-in` is touch-sized
+     on both tiers, so it would square a mouse's corner. */
+  & .run-icon-btn {
+    border-radius: max(0px, calc(var(--stack-in-r) - (var(--row-tap) - var(--ctl-h-dense)) / 2));
+  }
+}
+
+/* The summary line's one target and wash, painted under the line's ink so its tooltips and
+   selection stay: from the head's start over the summary's box (`--ev-sum-end`). */
+.ev-box-toggle {
+  position: absolute;
+  z-index: -1;
+  inset-inline: 0 anchor(--ev-sum-end end, 0);
+  inset-block: anchor(--ev-sum-end start, 0) anchor(--ev-sum-end end, 0);
+  display: grid;
+  grid-template-columns: var(--head-chev-w);
+  place-items: center;
+  justify-content: start;
+  padding: 0;
+  border: 0;
+  border-radius: var(--stack-in-r);
+  background: none;
+  color: var(--c-text-control);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-standard),
+    box-shadow var(--dur-micro) var(--ease-standard);
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset-inset);
+  }
+
+  &[aria-expanded="true"] .disclosure-chevron {
+    --chev-turn: 0deg;
+  }
+}
+
+/* The head forwards its clicks to the toggle (`wireRowToggle`), so a hover or press anywhere on
+   it but the verbs shows on the toggle. */
+@media (any-hover: hover) {
+  .ev-dock-head:hover > .ev-box-toggle {
+    background-color: var(--c-hover);
+  }
+
+  .ev-dock-head:has(> .ev-dock-act:hover) > .ev-box-toggle {
+    background-color: transparent;
+  }
+}
+
+.ev-dock-head:active > .ev-box-toggle {
+  box-shadow: inset 0 0 0 100vmax var(--c-press);
+}
+
+.ev-dock-head:has(> .ev-dock-act:active) > .ev-box-toggle {
+  box-shadow: none;
+}
+
+.ev-dock-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--c-accent);
+}
+
+/* Tint and shape both carry the outcome (WCAG 1.4.1): the state word beside it says it
+   in words. */
+.ev-dock[data-state="ok"] .ev-dock-icon {
+  color: var(--c-green);
+}
+
+.ev-dock[data-state="fail"] .ev-dock-icon {
+  color: var(--c-red);
+}
+
+.ev-dock:is([data-state="warn"], [data-state="input"]) .ev-dock-icon,
+.ev-dock[data-state="waiting"] .ev-dock-icon {
+  color: var(--c-yellow);
+}
+
+/* --- The summary (`exec-view/summary.ts`): the dock head and a run-bar row --- */
+
+.ev-sum {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ev-sum-label {
+  flex: 0 1 auto;
+  min-inline-size: 4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+  color: var(--c-text-primary);
+}
+
+.ev-sum-state {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--c-text-secondary);
+}
+
+.ev-sum-progress,
+.ev-sum-clock,
+.ev-sum-credits {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-tertiary);
+}
+
+.ev-sum-state:empty,
+.ev-sum-progress[hidden],
+.ev-sum-clock:empty {
+  display: none;
+}
+
+/* The one compact form at every width: the repeat glyph stands for "pass", `›` an
+   inner loop past its first pass, then the step fraction. Its words are the
+   `.sr-only` sibling and the tooltip. */
+.ev-sum-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+
+  & > [hidden] {
+    display: none;
+  }
+}
+
+.ev-sum-pass {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+
+  /* The glyph goes down with the fraction its row lowers (15-input.css); the margins cancel,
+     so the pass keeps its height. Outside a row `--row-cap` is 0 and so are the margins. */
+  & > svg {
+    --ev-pass-drop: max(0px, calc((var(--row-cap) - 1cap) / 2));
+
+    inline-size: 1em;
+    block-size: 1em;
+    margin-block: var(--ev-pass-drop) calc(-1 * var(--ev-pass-drop));
+  }
+}
+
+/* The mini bar: one segment per step of the plan as it stands (`model.ts` `miniBar`).
+   A sibling parallel branch starts after twice the gap, so a grey stretch reads as one
+   track's remaining steps. `--ev-state-fill` is the timeline's. All the gaps, a branch's second
+   one included, stay under 40% of the bar's width: `summary.ts` writes `--mini-n` as the segments
+   plus the branch starts. A segment has no floor, so a long plan never paints into the clock. */
+.ev-mini {
+  --mini-gap: min(0.125rem, calc(40% / var(--mini-n, 1)));
+
+  flex: 1 1 0;
+  min-inline-size: 3rem;
+  display: flex;
+  gap: var(--mini-gap);
+  block-size: 0.5rem;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.ev-mini-seg {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  border-radius: var(--r-sm);
+  background: var(--ev-state-fill, color-mix(in srgb, var(--c-text-primary) 12%, transparent));
+
+  &[data-branch] {
+    margin-inline-start: var(--mini-gap);
+  }
+}
+
+/* What wants the reader on a run summary, in the progress's place (see 26-dock.css). A failure's
+   mark leads the sentence. */
+.ev-alert-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  color: var(--c-text-primary);
+}
+
+.ev-alert-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  block-size: 1lh;
+  color: var(--c-red);
+}
+
+.ev-alert-text,
+.ev-dock-note-text {
+  min-inline-size: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ev-dock[data-open] .ev-dock-note-text {
+  -webkit-line-clamp: unset;
+}
+
+/* A pause in the dock head has the progress phrase's and the bar's place, up to the clock, on one
+   line cut by an ellipsis: a line-clamp wraps at word breaks first and would cut it short. */
+.ev-dock-head[data-alert] {
+  & :is(.ev-sum-progress, .ev-mini) {
+    display: none;
+  }
+
+  & .ev-alert-line {
+    flex: 1 1 0;
+    color: var(--c-text-secondary);
+  }
+
+  & .ev-alert-text {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+/* --- The question a step asks ------------------------------------------------ */
+
+/* The whole question, readable: prose at the transcript's size, four lines then the
+   clamp opener, on the dock's own surface. It leaves with the ask. The live wrapper
+   stays rendered, empty, between asks. */
+.ev-dock-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(1.5rem + var(--sp-2));
+  border-radius: var(--stack-in-r);
+  color: var(--c-text-primary);
+}
+
+.ev-dock-ask-count {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* The clamp's line count is also `ASK_CLAMP.lines` in `exec-view/dock.ts`
+   (`clamp-line-count.test.ts`). */
+.ev-dock-ask-q {
+  align-self: stretch;
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ev-dock-ask-q[data-clamped] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+/* --- The verbs (`run-controls-view.ts`) ---------------------------------------- */
+
+/* As tall as its verbs' targets, so on a line of its own under the summary it holds them in
+   layout and the step rows under the head never cover them. */
+.ev-dock-act {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-block-size: var(--row-tap-dense);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.run-controls,
+.run-extend {
+  display: flex;
+  align-items: center;
+  gap: max(var(--sp-1), var(--tap-gap-dense));
+}
+
+/* The house icon button at every width: a dense row-action square, the name in
+   `aria-label`, the hover text the tooltip. Cancel is neutral at rest and red with
+   the red wash under the pointer or focus, the steer stack's destructive idiom
+   (26-dock.css `.steer-act-danger`). */
+.run-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--ctl-h-dense);
+  block-size: var(--ctl-h-dense);
+  min-block-size: var(--ctl-h-dense);
+
+  --btn-glyph: var(--icon-ui);
+
+  padding: 0;
+  color: var(--c-text-control);
+  font-size: var(--fs-sm);
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+      color: var(--c-text-primary);
+    }
+
+    &.is-danger:hover {
+      background: color-mix(in srgb, var(--c-red) 15%, transparent);
+      color: var(--c-red);
+    }
+  }
+
+  &.is-danger:focus-visible {
+    background: color-mix(in srgb, var(--c-red) 15%, transparent);
+    color: var(--c-red);
+  }
+}
+
+/* Outranks `.tool-form-input`'s padding (61-mcp-tools.css), which left no room for a digit. */
+.run-controls .run-extend-count {
+  inline-size: 4rem;
+  min-block-size: var(--field-h-dense);
+  padding-inline: var(--sp-2);
+}
+
+/* --- Notes: statements about the run, quiet, one line each ---------------- */
+
+.ev-dock-notes {
+  margin: 0;
+  padding: 0 var(--sp-2) 0 calc(1.5rem + var(--sp-2));
+  list-style: none;
+  color: var(--c-text-secondary);
+}
+
+.ev-dock-note {
+  padding-block: var(--sp-1);
+
+  &[data-failed] {
+    margin-inline-start: calc(-1 * var(--sp-2));
+    padding-inline: var(--sp-2);
+    border-radius: var(--stack-in-r);
+    background: color-mix(in srgb, var(--c-red) 10%, transparent);
+    color: var(--c-text-primary);
+  }
+}
+
+/* --- The steps in flight, each a door to its transcript ------------------- */
+
+/* Past five rows the list scrolls inside itself, half of the sixth showing so an
+   overlay scrollbar's silence still says there is more. */
+.ev-dock-live {
+  /* The hit floor, since a row and the `+N` are each a target: 44px under a finger. */
+  --dock-row-h: max(1.75rem, var(--hit-floor));
+
+  display: flex;
+  align-items: flex-start;
+  /* Room for the `+N`'s expander beside the row it follows, which is its own target. */
+  gap: max(var(--stack-in), calc(var(--tap-gap-sm) / 2));
+}
+
+.ev-dock[data-open] .ev-dock-live {
+  display: none;
+}
+
+/* One grid for the rows and a subgrid per row, so the state, name, tail and
+   duration columns line up across every row. */
+.ev-dock-rows {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns:
+    [mark] auto [name] fit-content(60%) [tail] minmax(0, 1fr)
+    [dur] auto [end];
+  gap: var(--sp-05) var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-block-size: calc(5.5 * var(--dock-row-h) + 5 * var(--sp-05));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.ev-dock-li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.ev-dock-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  block-size: var(--dock-row-h);
+  padding: 0 var(--sp-2) 0 calc(1.5rem + var(--sp-2));
+  border: 0;
+  border-radius: var(--stack-in-r);
+  background: none;
+  color: inherit;
+  font-size: var(--fs-sm);
+  text-align: start;
+  cursor: pointer;
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset-inset);
+  }
+}
+
+.ev-dock-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+
+  & > .ev-kind[hidden] {
+    display: none;
+  }
+}
+
+.ev-dock-label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.ev-dock-tail {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* Placed, not auto-placed: where the phone hides the activity, the clock would take its
+   empty track and end a gap short of the row's gutter. */
+.ev-dock-dur {
+  grid-column: dur;
+  justify-self: end;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Touch: a row is 44px under a finger, so the step's activity takes a second line under
+   its name rather than a column beside it, as a run bar row's facts do; the clock stays
+   on the first. An empty activity is a zero-height track, so that row's name stays
+   centred. The phone block below drops the activity and restates the columns. */
+:where(:root[data-pointer="coarse"]) {
+  & .ev-dock-rows {
+    grid-template-columns: [mark] auto [name] minmax(0, 1fr) [dur] auto [end];
+  }
+
+  & .ev-dock-row {
+    align-content: center;
+
+    & > .ev-state {
+      grid-area: 1 / mark / span 2;
+    }
+
+    & > .ev-dock-name {
+      grid-area: 1 / name;
+    }
+
+    & > .ev-dock-tail {
+      grid-area: 2 / name;
+    }
+  }
+}
+
+/* `+N`: the steps a one-row dock cannot show; it opens the panel on Steps. Shown
+   only where the list is cut to one row. */
+.ev-dock-more {
+  display: none;
+  flex-shrink: 0;
+
+  /* Its target fits between the live dots' gap and the panel's clip, --stack-in away. */
+  min-inline-size: max(var(--paint-floor), calc(var(--hit-floor) - 2 * var(--stack-in)));
+  block-size: var(--dock-row-h);
+  padding-inline: var(--sp-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-in-r);
+  background: none;
+  color: var(--c-text-secondary);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+
+  @media (any-hover: hover) {
+    &:hover {
+      background: var(--c-hover);
+    }
+  }
+}
+
+/* After the `display` the phone rules give it, which this outranks. */
+.ev-dock-more[hidden] {
+  display: none;
+}
+
+/* --- The panel: the run's inputs, the switcher, then its own box ------------ */
+
+.ev-dock-panel {
+  flex: 0 1 auto;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-in);
+  overflow: hidden;
+}
+
+/* What this execution was asked to do, one line each: the full value in the
+   tooltip, a workspace path a link to its file (`dock.ts` `inputValue`). */
+.ev-dock-inputs {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-05) var(--sp-3);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(1.5rem + var(--sp-2));
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.ev-dock-input {
+  display: contents;
+
+  & > dt {
+    color: var(--c-text-tertiary);
+    white-space: nowrap;
+  }
+
+  & > dd {
+    min-inline-size: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--c-text-secondary);
+  }
+}
+
+.ev-dock-input-path {
+  font-family: var(--font-mono);
+}
+
+.ev-dock-seg {
+  flex: none;
+
+  /* The panel clips, so the bar leaves its segments' targets room above it: they reach
+     past the bar by half the floor less its height. */
+  margin: max(0px, calc((var(--hit-floor) - var(--seg-bar-h)) / 2)) 0 0;
+}
+
+/* The scroller is a box of its own below the switcher, so a row scrolled past its
+   top is clipped by the box's rounded edge, never by a seam under the switcher. It
+   is a scroll container, not a line clamp, so its padding is scroll area rather
+   than a band the next line's cap-tops paint into. Inside, the corner ladder restarts from its
+   own: `--panel-in-r`, 0 at today's tokens, which the tree's top-level rows, its
+   group boxes and the timeline's lanes take. The ceiling is the decision dock's
+   visual-viewport one (26-dock.css), so an open panel never pushes the composer off
+   a phone with its keyboard up. */
+.ev-dock-body {
+  --panel-in-r: max(0px, calc(var(--stack-in-r) - 1px - var(--stack-in)));
+
+  flex: 0 1 auto;
+  min-block-size: 0;
+  max-block-size: min(calc(0.45 * var(--dock-viewport-h, 100dvh)), 24rem);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: var(--stack-in);
+  border: 1px solid var(--c-border);
+  border-radius: var(--stack-in-r);
+  background: var(--c-bg-primary);
+
+  & :is(.ev-row-main, .ev-row.ev-group, .ev-tl-lane) {
+    border-radius: var(--panel-in-r);
+  }
+}
+
+.ev-dock-pane[hidden] {
+  display: none;
+}
+
+/* `.steer-note-more`'s skin: a text control. One owner for both of the exec view's
+   clamp openers, the dock question's and a result's. */
+.ev-dock-ask-more,
+.ev-r-more {
+  /* `.dock-ask-more` (26-dock.css) owns why the box is the target. */
+  min-block-size: var(--row-tap-sm);
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  @media (any-hover: hover) {
+    &:hover {
+      color: var(--c-accent);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+}
+
+/* --- Phone: the container under 30rem, or a short viewport ---------------- */
+
+@container run-dock (width < 30rem) {
+  /* The tab names the run; the state word stays, so state is never colour alone. */
+  .ev-dock .ev-sum-label {
+    display: none;
+  }
+
+  /* So does the head's run mark, its state being the word beside it: with the tighter
+     gaps, its width lets the progress and the clock clear the verbs. */
+  .ev-dock-head > .ev-dock-icon {
+    display: none;
+  }
+
+  .ev-dock-head,
+  .ev-sum {
+    column-gap: var(--sp-1);
+  }
+
+  /* The verbs take a line of their own under the summary when they do not fit beside it. */
+  .ev-dock-head {
+    flex-wrap: wrap;
+    padding-inline-start: calc(var(--head-chev-w) + var(--sp-1));
+
+    & > .ev-sum {
+      min-inline-size: auto;
+    }
+
+    & > .ev-sum,
+    & > .ev-sum::after {
+      margin-inline-end: max(0px, var(--head-act-in) - var(--sp-1));
+    }
+
+    & > .ev-dock-act {
+      margin-inline-start: auto;
+    }
+  }
+
+  /* The mini timeline becomes a band along the head's bottom edge, or under the summary's line
+     when the verbs wrap under it, so it never crosses them. */
+  .ev-dock-head .ev-mini {
+    position: absolute;
+    inset-inline: var(--sp-3);
+    inset-block-start: min(100% - 5px, anchor(--ev-sum-end end, 100%) + 1px);
+    block-size: 3px;
+    gap: 1px;
+  }
+
+  .ev-dock-head .ev-mini-seg {
+    border-radius: 1px;
+  }
+
+  /* A pause takes a line of its own under the summary, and under the verbs when they wrap.
+     The clock and credits stay on line one, inside the toggle. The head's `::after` is the
+     line break; the pause starts under the state word. */
+  .ev-dock-head[data-alert] {
+    row-gap: 0;
+    padding-block-end: var(--sp-1);
+
+    & > .ev-sum {
+      display: contents;
+    }
+
+    & > .ev-sum::after {
+      content: "";
+      flex: 1 0 0;
+    }
+
+    &::after {
+      content: "";
+      order: 1;
+      flex-basis: 100%;
+    }
+
+    & .ev-alert-line {
+      order: 2;
+    }
+  }
+
+  /* The one row left is the lead (`dock.ts`); the rest leave the tab order with the
+     screen, and `+N` is the way to them. */
+  .ev-dock-li:not([data-lead]) {
+    display: none;
+  }
+
+  .ev-dock-more {
+    display: inline-block;
+  }
+
+  .ev-dock-tail {
+    display: none;
+  }
+
+  .ev-dock-rows {
+    grid-template-columns: [mark] auto [name] minmax(0, 1fr) [tail] 0 [dur] auto [end];
+  }
+
+  .ev-tl-lane {
+    grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) 3.5rem;
+  }
+}
+
+/* A landscape phone: one row, so the bar stays short. */
+@media (height <= 30rem) {
+  .ev-dock-li:not([data-lead]) {
+    display: none;
+  }
+
+  .ev-dock-more {
+    display: inline-block;
+  }
+}

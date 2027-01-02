@@ -1,0 +1,1 @@
+{"route":"GET /api/version","url":"/api/version","decoder":null,"body":{"config_dir":"/perf/config","marotte":"dev"}}

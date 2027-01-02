@@ -1,0 +1,1115 @@
+/* ==========================================================================
+   Git multi-repo dashboard
+   ========================================================================== */
+
+/* Note: the page shell and its header (`.page-shell`, `.page-header`) and the
+ * tab bar (`.seg-bar` / `.seg`) are the shared page-list system's
+ * (11-page-lists.css). We don't redeclare those here. */
+
+/* The toolbar sits as far above its list as the switcher sits above the toolbar: the shell's
+ * own gap, which Docs gets from `.page-shell`. */
+.git-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* Why the refresh or Pull all beside it did not finish; empty, it takes no gap. */
+.page-toolbar-error {
+  font-size: var(--fs-xs);
+  color: color-mix(in srgb, var(--c-danger) 90%, var(--c-text-primary));
+
+  &:empty {
+    display: none;
+  }
+}
+
+.git-multirepo-mount {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-block-end: var(--sp-3);
+  flex: 1;
+  min-height: 0;
+}
+
+/* Centered empty state: fills the available vertical space below the
+ * tab toolbar so the icon + message sit at the visual center of the
+ * tab body, not stuck at the top. */
+/* Inherits the canonical empty-state shell (18-pages.css); these are the
+   composed-state extras only: it fills its pane and stacks icon/title/hint. */
+.git-multirepo-empty {
+  flex: 1;
+  min-height: 30vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.git-multirepo-empty-icon {
+  display: inline-flex;
+  color: var(--c-text-tertiary);
+  opacity: 0.7;
+}
+
+.git-multirepo-empty-icon svg {
+  inline-size: var(--icon-hero);
+  block-size: var(--icon-hero);
+}
+
+.git-multirepo-empty-title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-secondary);
+}
+
+.git-multirepo-empty-hint {
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+}
+
+.git-multirepo-empty-hint strong {
+  color: var(--c-text-secondary);
+}
+
+.git-multirepo-error {
+  padding: var(--sp-4);
+  text-align: center;
+  border: 1px dashed color-mix(in srgb, var(--c-danger) 50%, var(--c-border));
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+  color: color-mix(in srgb, var(--c-danger) 90%, var(--c-text-primary));
+}
+
+/* Per-repo collapsible section */
+.git-repo-section {
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-bg-primary);
+  overflow: hidden;
+  /* The mount (.git-multirepo-mount) is a flex column with a bounded
+   * height (flex: 1; min-height: 0). Combined with this section's
+   * `overflow: hidden` — which zeroes a flex item's automatic minimum
+   * size — the default flex-shrink:1 lets the browser compress every
+   * row to fit the viewport, clipping their content and starving
+   * #git-view of any overflow to scroll. Pinning flex-shrink:0 keeps
+   * each row at its natural height so the list overflows and #git-view
+   * scrolls. */
+  flex-shrink: 0;
+}
+
+.git-repo-section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-block-size: var(--row-tap);
+  padding: var(--sp-3) var(--sp-4);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+  transition: background var(--dur-micro) var(--ease-standard);
+}
+
+/* Variant used in the PRs tab: the header is a flex row containing
+ * a click-to-toggle button on the left and a right-aligned action
+ * button (e.g. + New PR) that doesn't toggle. The header element
+ * itself is a div in that case (not a button), since we can't nest
+ * buttons. */
+.git-repo-section-header-row {
+  cursor: default;
+  padding: 0;
+}
+
+.git-repo-section-header-row:hover {
+  background: transparent;
+}
+
+.git-repo-section-header-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+  transition: background var(--dur-micro) var(--ease-standard);
+}
+
+.git-repo-section-header-toggle:hover {
+  background: var(--c-bg-secondary);
+}
+
+.git-repo-section-header-row > .btn-small {
+  margin-inline-end: var(--sp-3);
+  flex-shrink: 0;
+}
+
+/* Forge icon (GH octocat / GL tanuki / etc.) inside the section
+ * header. Replaces the host text ("github.com · ...") so the row
+ * reads visually instead of textually. */
+.git-repo-section-forge-icon {
+  display: inline-flex;
+  align-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.git-repo-section-forge-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.git-repo-section-forge-github svg {
+  fill: var(--c-text-primary);
+}
+
+.git-repo-section-forge-gitlab svg {
+  fill: var(--c-forge-gitlab);
+}
+
+.git-repo-section-forge-codeberg svg {
+  fill: var(--c-forge-codeberg);
+}
+
+.git-repo-section-forge-gitea svg {
+  fill: var(--c-forge-gitea);
+}
+
+/* createDisclosure sets aria-expanded on the trigger — the header button in the
+ * Changes tab, the dedicated toggle button in the PRs tab — which replaces the
+ * old .git-repo-section.expanded class hook (that class is no longer toggled). */
+.git-repo-section-header[aria-expanded="true"] {
+  border-bottom-color: var(--c-border);
+}
+
+.git-repo-section-header-row:has(.git-repo-section-header-toggle[aria-expanded="true"]) {
+  border-bottom: 1px solid var(--c-border);
+}
+
+.git-repo-section-header:hover {
+  background: var(--c-bg-secondary);
+}
+
+/* Site colour and size only; the glyph, the centring and the rotation are the
+   shared `.disclosure-chevron`'s (chevron.ts). This replaced a `▸` text child
+   written from TS in two files, rotated 90deg — a third spelling of the same
+   affordance. */
+.git-repo-section-chevron {
+  --chev-size: 0.75rem;
+
+  color: var(--c-text-tertiary);
+}
+
+.git-repo-section-header[aria-expanded="true"] .git-repo-section-chevron,
+.git-repo-section-header-toggle[aria-expanded="true"] .git-repo-section-chevron {
+  --chev-turn: 0deg;
+}
+
+.git-repo-section-name {
+  font-weight: 500;
+  color: var(--c-text-primary);
+  flex-shrink: 0;
+}
+
+.git-repo-section-meta {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside "+ New PR" in a phone's column the repository's path is what yields, so
+   "N open" keeps its width: the run card's `.run-name` and `.run-count` shape. */
+.git-repo-section-header-toggle > .git-repo-section-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.git-repo-section-header-toggle > .git-repo-section-meta {
+  flex: 1 0 auto;
+}
+
+/* Ahead and behind are COUNTS, and a count needs no hue — which is also how
+   VS Code renders them (a colourless `↑N ↓M` label beside a sync icon, see
+   extensions/git/src/statusbar.ts, where the entry sets no colour at all). The
+   two tints they used to carry each claimed a second meaning for a hue that
+   means one thing elsewhere: amber is "modified" app-wide, and accent violet is
+   the brand, which says nothing about git. The badge on the git button carries
+   the state; these carry the numbers. */
+.git-repo-ahead,
+.git-repo-behind {
+  color: var(--c-text-secondary);
+}
+
+.git-repo-stashes {
+  color: var(--c-text-tertiary);
+}
+
+/* The mark on a repo the last Pull all left alone: a word beside the branch
+   chip, so a collapsed section still says which hazard is in the way. Two
+   verdicts share the shape and differ only in hue — `blocked` is a state the
+   reader resolves, `failed` is git refusing outright — and both carry the warn
+   glyph, so the distinction never rests on colour alone. */
+.git-repo-pull-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: color-mix(in srgb, var(--c-warning) 80%, var(--c-text-primary));
+}
+
+.git-repo-pull-flag[data-verdict="failed"] {
+  color: color-mix(in srgb, var(--c-danger) 85%, var(--c-text-primary));
+}
+
+.git-repo-pull-flag svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Branch chip inside the section header — click to open the
+ * branch switcher. Looks like a small pill so it reads as
+ * interactive. */
+.git-repo-branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border: 1px solid var(--c-border);
+  /* Clickable, so a rung rather than a stadium — the small one. */
+  border-radius: var(--r);
+  background: var(--c-bg-secondary);
+  color: var(--c-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition:
+    background var(--dur-micro) var(--ease-standard),
+    border-color var(--dur-micro) var(--ease-standard);
+}
+
+.git-repo-branch-chip:hover {
+  border-color: var(--c-accent);
+  color: var(--c-text-primary);
+}
+
+/* Branch switcher popover (singleton; placement + dismissal are
+ * legacy-ui createPopover's — this is skin only). The z-index
+ * intentionally overrides legacy-ui's --uip-z-popover default here, as the
+ * pane-local layering this panel needs is far lower. */
+.git-branch-popover {
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  background: var(--c-bg-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  box-shadow:
+    var(--shadow-ambient),
+    0 8px 24px oklch(0% 0 none / 30%);
+  max-height: 60dvh;
+  /* The floor, not the width: the panel is content-sized and createPopover
+   * writes the same number as an inline min-width (matchAnchorWidth), so the
+   * two must agree. 340 is what it takes to READ a suggested name — the create
+   * field then shows ~27 monospace characters against the ~21 the row's own
+   * intrinsic width gave, which clipped `feat/scratch-dir-ignore` mid-word the
+   * moment the suggestion landed. A 40-character name (the prompt's own cap)
+   * still scrolls; that costs a panel ~430px wide hanging off a small chip,
+   * which is worse than a field that scrolls. */
+  min-width: 340px;
+  font-size: var(--fs-sm);
+}
+
+/* A text field carrying a leading glyph. Both of this popover's inputs use it,
+ * so the filter and the create box read as one family. The icon is a real
+ * sibling node (git-branch-switcher.ts branchField) rather than a background
+ * image: it inherits currentColor, and this app's CSP forbids nothing here but
+ * a data URL would still need editing in two places to change one colour. */
+.git-branch-field {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.git-branch-field > svg {
+  position: absolute;
+  inset-inline-start: var(--sp-2);
+  inset-block: 0;
+  margin-block: auto;
+  width: 14px;
+  height: 14px;
+  color: var(--c-text-tertiary);
+  /* The glyph sits over the input's own box, so it would otherwise eat the
+   * click that focuses the field it labels. */
+  pointer-events: none;
+}
+
+/* The leading padding reserves the glyph's column. */
+.git-branch-field > .tool-form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline-start: calc(var(--sp-2) + 14px + var(--sp-2));
+}
+
+.git-branch-popover-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-bg-secondary);
+  max-height: 18rem;
+}
+
+/* An empty menu is now a real state (loading, and a filter that matches
+ * nothing — the text moved to the status line below it), and its border plus
+ * background would otherwise paint a bare 2px strip above that text. */
+.git-branch-popover-list:empty {
+  display: none;
+}
+
+/* A popup menu row (`--menu-row-h`); the padding is less the 1px edge 70-selection.css reserves. */
+.git-branch-popover-row {
+  min-block-size: var(--menu-row-h);
+  appearance: none;
+  background: transparent;
+  border: 0;
+  text-align: start;
+  padding: calc(var(--sp-1) - 1px) calc(var(--sp-2) - 1px);
+  font: inherit;
+  color: var(--c-text-primary);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.git-branch-popover-row:hover {
+  background: var(--c-bg-tertiary);
+}
+
+/* .git-branch-popover-row.current: 70-selection.css. It was the only selected
+ * state in the app carrying font-weight, which reflows the row it marks. */
+
+/* Loading / empty / failure text, beside the branch menu rather than inside it
+ * (git-branch-switcher.ts says why). `:empty` collapses it so a populated list
+ * pays no space for a line with nothing in it. */
+.git-branch-popover-status {
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+}
+
+.git-branch-popover-status:empty {
+  display: none;
+}
+
+.git-branch-popover-create {
+  display: flex;
+  gap: var(--sp-2);
+  /* Centred, not stretched: on touch the field is taller than the button's paint. */
+  align-items: center;
+}
+
+/* The action stays square beside the field, whatever the field wants. */
+.git-branch-popover-go {
+  flex: 0 0 auto;
+}
+
+/* The per-repo dirty mark, and the git button's badge is the AGGREGATE of these,
+   so the two must be the same amber exactly — hence the state ink --c-yellow
+   rather than the destructive-action --c-warning it used to mix, and solid
+   rather than 80% toward transparent. */
+.git-repo-dirty-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-yellow);
+  margin-inline-start: var(--sp-1);
+}
+
+/* The body is the disclosure region. createDisclosure adds .uip-disclosure-region
+ * (overflow:hidden + the height transition), drives the inline height 0<->auto,
+ * and toggles aria-hidden/inert — so the body needs no display toggle and no
+ * padding of its own (padding on the collapsing region would leave a residual
+ * sliver at height:0 under box-sizing:border-box). The visual padding + flex
+ * layout live on the inner wrapper so they collapse with the height. */
+.git-repo-section-body-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.git-repo-row-clean,
+.git-repo-row-error {
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+}
+
+.git-repo-row-error {
+  color: color-mix(in srgb, var(--c-danger) 90%, var(--c-text-primary));
+}
+
+.git-repo-action-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* Contextual "Open PR" hint shown briefly inside a repo section
+ * after a successful push to a feature branch. */
+.git-open-pr-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: color-mix(in srgb, var(--c-accent) 8%, var(--c-bg-primary));
+  border: 1px solid color-mix(in srgb, var(--c-accent) 35%, var(--c-border));
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+}
+
+.git-open-pr-hint-icon {
+  font-size: 1rem;
+}
+
+.git-open-pr-hint-msg {
+  flex: 1;
+}
+
+/* A note inside a repo section: why the last Pull all left it alone, or why its
+   last press was refused. Same shape as the Open-PR hint above, since both are a
+   transient sentence about what just happened to this one repo, tinted to its
+   verdict rather than to the accent: it reports something that did NOT happen. */
+.git-repo-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: color-mix(in srgb, var(--c-warning) 8%, var(--c-bg-primary));
+  border: 1px solid color-mix(in srgb, var(--c-warning) 35%, var(--c-border));
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+}
+
+.git-repo-note[data-verdict="failed"] {
+  background: color-mix(in srgb, var(--c-danger) 8%, var(--c-bg-primary));
+  border-color: color-mix(in srgb, var(--c-danger) 35%, var(--c-border));
+}
+
+.git-repo-note-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--c-warning) 80%, var(--c-text-primary));
+}
+
+.git-repo-note[data-verdict="failed"] .git-repo-note-icon {
+  color: color-mix(in srgb, var(--c-danger) 85%, var(--c-text-primary));
+}
+
+.git-repo-note-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.git-repo-note-msg {
+  flex: 1;
+  min-width: 0;
+}
+
+/* File rows under each repo section, in one group per side of the index.
+ *
+ * The groups stack with the section's own gap; each is a heading plus its
+ * own bordered list, so the heading reads as owning the rows beneath it. */
+.git-file-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.git-file-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* The heading carries three things: what this group is, how many files
+ * are in it, and the bulk actions that act on exactly those files. It is
+ * NOT a disclosure — the group is short and the repo section above it is
+ * already collapsible, so a second nested toggle would cost a click to
+ * reach a list that is usually four rows. */
+.git-file-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+
+  /* A PLAIN CONTAINER <div> (git-changes-tab.ts — no role, no tabindex, no
+     listener), so it is NOT A TARGET and the hit floor does not apply; the
+     buttons INSIDE it carry their own floor. Its own 1.5rem is the label row's
+     measure, and the `align-items: center` above is what centres the taller
+     buttons against it. */
+  min-height: 1.5rem;
+}
+
+.git-file-group-label {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.git-file-group-count {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Unlike the per-row actions below, these stay visible: a group action is
+ * the primary way to move a whole side of the index, and hiding it until
+ * hover is what made "unstage everything" feel like it did not exist. */
+.git-file-group-actions {
+  display: flex;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+}
+
+/* The staged group's label takes the accent so the two headings are
+ * separable at a glance without either being alarming. */
+.git-file-group-staged .git-file-group-label {
+  color: color-mix(in srgb, var(--c-teal) 70%, var(--c-text-primary));
+}
+
+.git-repo-section-body .git-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-bg-secondary);
+  overflow: hidden;
+}
+
+.git-repo-section-body .git-file-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  background: var(--c-bg-primary);
+  font-size: var(--fs-sm);
+}
+
+.git-repo-section-body .git-file-row-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+  width: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.git-repo-section-body .git-file-row-top:hover {
+  background: var(--c-bg-secondary);
+}
+
+/* No `.staged` row tint. It was `color-mix(in srgb, var(--c-teal) 6%,
+ * var(--c-bg-primary))` and it was the ONLY marker of staged-ness on the
+ * row: measured 1.09:1 against its own background in dark and 1.03:1 in
+ * light, under the >= 1.25:1 floor 01-tokens.css states for a step on its
+ * own ramp and far under WCAG 1.4.11's 3:1 for a state boundary. Its
+ * (0,4,0) specificity also beat the (0,3,0) hover rule above, so a staged
+ * row was the one row in the list that did not respond to hover while
+ * still being clickable. Staged-ness is a group heading now
+ * (.git-file-group-head), which is a count and a word rather than a wash
+ * nobody could see. Do not reintroduce a per-row tint for it. */
+
+/* The status cell is a fixed-width single LETTER, coloured from the app's
+ * shared `git-st-*` vocabulary (14-tools.css) — the same emitter the file
+ * browser uses, so one file's change reads identically in both views.
+ *
+ * It used to print the status WORD ("Untracked", "Modified") and size to
+ * that content with an 18px floor. Two costs. The column width then
+ * varied per row, so every filename in the list started at a different x
+ * where the reader scans, worst on a mixed list holding a 1-character
+ * fallback and a 9-character "Untracked". And the word carried no colour,
+ * making this the one changed-file surface in the app with no status hue.
+ * The word is now the tooltip and the accessible name, so nothing is
+ * lost. Fixed width, not min-width, and centred — the historical bug the
+ * previous comment recorded was a `text-align: center` inside an 18px box
+ * holding ~54px of TEXT, which cannot recur with one character in it. */
+.git-file-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+/* A real <button>: the filename opens the file's diff in an editor tab. The UA
+ * chrome is reset the same way .tool-disclosure resets it, and `text-align:
+ * start` is load-bearing — a button centres its text, which would un-anchor the
+ * path from the status word beside it. */
+.git-file-path {
+  flex: 1;
+  min-width: 0;
+  min-block-size: var(--row-tap-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.git-file-path:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* Where a rename or copy came from. Secondary to the current path, so it
+ * shrinks first and ellipsises rather than pushing the filename out; the
+ * full origin is in the tooltip. */
+.git-file-orig {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+/* Why one path is listed in both groups. A chip rather than a tint,
+ * because the fact needs a word: the row is correct git semantics that
+ * reads as a duplicate without one. */
+.git-file-partial {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--c-warning) 40%, var(--c-border));
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--c-warning) 12%, transparent);
+  color: color-mix(in srgb, var(--c-warning) 80%, var(--c-text-primary));
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.git-file-actions {
+  display: flex;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--dur-micro);
+}
+
+/* Hover reveals for a pointer; :focus-within reveals for a keyboard.
+ * Without the second half the actions stayed at opacity 0 while holding
+ * focus, so tabbing through a file list moved the caret onto Stage and
+ * Discard buttons that could not be seen — an invisible focus target, and
+ * on a destructive control (WCAG 2.4.7). */
+.git-repo-section-body .git-file-row:hover .git-file-actions,
+.git-repo-section-body .git-file-row:focus-within .git-file-actions {
+  opacity: 1;
+}
+
+/* A COARSE POINTER GETS THEM PERMANENTLY. Neither reveal above is reachable by a
+   finger: there is no hover, and `:focus-within` needs something inside the row
+   focused, which means tapping a button that is invisible until it is tapped.
+   Stage and Discard were therefore unreachable on touch — including Discard,
+   which is destructive, so the alternative reading (leave them hidden and let
+   touch users use another surface) would mean the git view silently offers less
+   on a tablet than the same build offers on a laptop. */
+:where([data-pointer="coarse"]) .git-repo-section-body .git-file-actions {
+  opacity: 1;
+}
+
+/* Commit composition area inside a repo section */
+.git-commit-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  border-block-start: 1px dashed var(--c-border);
+  padding-block-start: var(--sp-3);
+}
+
+.git-commit-input {
+  width: 100%;
+  background: var(--c-bg-secondary);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  font: inherit;
+  resize: vertical;
+}
+
+.git-commit-row {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+}
+
+/* Recent commits sub-section under each repo group. <details> +
+ * <summary> for native open/close + accessibility. */
+.git-recent-commits {
+  border-block-start: 1px dashed var(--c-border);
+  padding-block-start: var(--sp-2);
+}
+
+.git-recent-commits-summary {
+  min-block-size: var(--row-tap-sm);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--c-text-secondary);
+  padding-block: var(--sp-1);
+}
+
+.git-recent-commits-body {
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+  padding-block-start: var(--sp-2);
+}
+
+.git-recent-commits-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.git-recent-commits-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: 2px 0;
+}
+
+.git-recent-commits-sha {
+  font-family: var(--font-mono);
+  color: var(--c-accent);
+  flex-shrink: 0;
+}
+
+/* The hash is a link to its commit page whenever the server could derive one
+ * from the repo's origin remote; it stays plain text when it could not, so
+ * this rule may match no element in a given row. */
+.git-recent-commits-sha-link {
+  flex-shrink: 0;
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+
+.git-recent-commits-sha-link:hover .git-recent-commits-sha,
+.git-recent-commits-sha-link:focus-visible .git-recent-commits-sha {
+  text-decoration: underline;
+}
+
+.git-recent-commits-subject {
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The git view's loading placeholder, SHARED by both tabs — hence `git-repo-`
+ * rather than the `git-pr-` these rules were first named, which had become
+ * misleading the moment the Changes tab took the same shape.
+ *
+ * A mount is empty until its load lands (the PRs tab's inventory read, then a
+ * connection still loading; the Changes tab's `status-all`), so this stands in
+ * for the per-repo sections the paint will build. Geometry mirrors a real section
+ * header (forge icon, repo name, a trailing count) because the placeholder's job
+ * is to reserve the shape the content takes, not to draw attention. Painter:
+ * skeleton.ts `gitRepoSkeleton`. */
+.git-repo-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  pointer-events: none;
+}
+
+.git-repo-skel-label {
+  font-size: var(--fs-sm);
+  color: var(--c-text-tertiary);
+}
+
+.git-repo-skel-section {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.git-repo-skel-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+/* `.skeleton` (30-utilities.css) supplies the fill, the radius and the shimmer;
+ * these are heights only, matching the text they stand in for. */
+.git-repo-skel-name {
+  height: 0.85rem;
+}
+
+.git-repo-skel-meta {
+  height: 0.7rem;
+}
+
+/* PRs tab — per-repo PR list */
+.git-pr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* Two lines of text on the left, one action cluster spanning both on the
+   right. The title OWNS its line — the chips moved down to the sub line, so a
+   long title ellipsises against the action column rather than against a stack
+   of badges. `--fs-sm` is the row's base, matching `.list-row` in 18-pages.css,
+   the app's other primary row label. */
+.git-pr-row {
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  padding: var(--sp-3);
+  background: var(--c-bg-secondary);
+  font-size: var(--fs-sm);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "title actions" "sub actions";
+  gap: 2px var(--sp-3);
+}
+
+.git-pr-row-number {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--c-accent);
+  margin-inline-end: var(--sp-2);
+}
+
+/* The number rides inside this element, so this is the row's ONE link: one
+   href, one tab stop, one hover underline.
+
+   FLEX, so the ellipsis can live on the TEXT span rather than here: a clip on this
+   rule would cut away the `::after` below, the same trade `.tool-file-link` makes
+   (14-tools.css). The 11px number sits on the 12px title's baseline (centred, the
+   two would not share one), and the box hugs that line, since a baseline group
+   packs at the top of a stretched one. */
+.git-pr-row-title {
+  grid-area: title;
+  align-self: center;
+  display: flex;
+  align-items: baseline;
+  position: relative;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--c-text-primary);
+  text-decoration: none;
+}
+
+.git-pr-row-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* The title is a standalone row label, not a citation in a sentence, but the prose
+   carve-out (61-mcp-tools.css) reaches it through the enclosing `<li>` and drops its
+   expander, which this rule (0,1,2) puts back, on the BLOCK axis only: the link spans
+   the whole title column, and an inline reach would cover the actions. On a coarse
+   pointer it reaches 13px over `.git-pr-row-sub`, whose chips are spans, not targets. */
+a.git-pr-row-title::after {
+  content: "";
+  inset-block: var(--hit-inset);
+  inset-inline: 0;
+}
+
+a.git-pr-row-title:hover {
+  text-decoration: underline;
+  color: var(--c-accent);
+}
+
+.git-pr-row-tag {
+  font-size: var(--fs-xs);
+  padding: 1px 6px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-pill);
+  color: var(--c-text-tertiary);
+  white-space: nowrap;
+}
+
+/* CI check chip states. Colour is the second channel, not the only one:
+ * each chip also carries its own words ("checks passed", "2 failing",
+ * "checks running"), so the state survives a colour-blind reader and a
+ * monochrome screenshot. Tokens are the same --c-green/red/yellow trio the
+ * git status letters use, so the app has one status palette. */
+.git-pr-check-pass {
+  color: var(--c-green);
+  border-color: color-mix(in oklch, var(--c-green), transparent 60%);
+}
+
+.git-pr-check-fail {
+  color: var(--c-red);
+  border-color: color-mix(in oklch, var(--c-red), transparent 60%);
+}
+
+.git-pr-check-pending {
+  color: var(--c-yellow);
+  border-color: color-mix(in oklch, var(--c-yellow), transparent 60%);
+}
+
+/* No colour of its own: a neutral verdict passes nothing and fails nothing, and
+   an unread one is not a verdict, so both read at the secondary text weight
+   rather than as a draft-like tag. */
+.git-pr-check-neutral,
+.git-pr-check-unknown {
+  color: var(--c-text-secondary);
+}
+
+.git-pr-check-unknown {
+  border-style: dashed;
+}
+
+/* Chips first, then the authorship read-out. It wraps, because a PR can carry
+   three chips and a long branch pair and the honest answer at that width is a
+   second line rather than a clipped one. */
+.git-pr-row-sub {
+  grid-area: sub;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-tertiary);
+}
+
+.git-pr-row-sub-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.git-pr-row-actions {
+  grid-area: actions;
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+/* Why a control in the row is disabled, and the last press's outcome: each a
+   line of the text column, in implicit rows, so a row with neither keeps its
+   two-line height. */
+.git-pr-row-note,
+.git-pr-row-status {
+  grid-column: 1;
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-secondary);
+}
+
+.git-pr-row-status {
+  &:empty {
+    display: none;
+  }
+
+  &.err {
+    color: color-mix(in srgb, var(--c-danger) 90%, var(--c-text-primary));
+  }
+}
+
+/* The PRs tab's labelled buttons take the dense tier rather than --btn-h: at 36px a
+   Merge button was 90% of its action cluster's height and the + New PR pill 84% of
+   its section header. 32px on every tier; the shared expander supplies the 44px touch
+   target. The pattern of `.list-row .btn-small` (14-tools.css): `padding-block: 0`
+   holds it on 32, since the base's padding plus the label's line box is 33px. No
+   `block-size`: a declared height clips the label at a larger user font. */
+.git-repo-section-header-row > .btn-small,
+.git-pr-row-actions .btn-small {
+  min-block-size: var(--ctl-h-dense);
+  padding-block: 0;
+}
+
+@media (width <= 48rem) {
+  .git-pr-row {
+    grid-template-columns: 1fr;
+    grid-template-areas: "title" "sub" "actions";
+    gap: var(--sp-2);
+  }
+
+  .git-pr-row-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* A Contributions elsewhere row has no action cluster, and an empty actions
+   track would still take its gap at both widths. After the block above, so
+   source order wins at equal specificity. */
+.git-pr-row-readonly {
+  grid-template-columns: 1fr;
+  grid-template-areas: "title" "sub";
+}
+
+/* A row waiting out its close is one sentence and its Undo, on one line at both
+   widths; same placement rule as the block above. */
+.git-pr-row-closing {
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "title actions";
+  align-items: center;
+}

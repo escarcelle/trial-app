@@ -1,0 +1,218 @@
+{
+  "_comment": [
+    "GET /api/chats/{id}/search replies, produced by a real scan over one three-turn entry log.",
+    "",
+    "chat.SearchResult and chat.Hit are wiregen-registered, so the TypeScript types and",
+    "decoders are generated from them; this file is what keeps the ENCODER honest against",
+    "that decoder. TestSearchWireContract (Go) asserts the scan marshals to exactly these",
+    "bytes, and chat-search.node.test.ts (TypeScript) decodes every reply through the",
+    "generated decodeSearchResult and pins the field-level invariants (one hit per item,",
+    "segments only on a free-text hit, a spread reply's turn hits, the tally beside the hits).",
+    "",
+    "Regenerate with: UPDATE_GOLDEN=1 go test ./internal/chat/ -run TestSearchWireContract",
+    "then re-run the TS half: npx vitest --run chat-search.node.test.ts (from static-src/)."
+  ],
+  "queries": [
+    {
+      "name": "free text hits every segment and item kind",
+      "query": "retry",
+      "case_sensitive": false,
+      "result": {
+        "matches": [
+          {
+            "turn_id": "t-1",
+            "entry_id": "t-1",
+            "kind": "header",
+            "excerpt": "Where does the retry backoff live? The naïve loop calls retry twice.",
+            "segments": [
+              "prompt",
+              "attachment"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "th1",
+            "kind": "reasoning",
+            "excerpt": "The retry semantics differ per client.",
+            "segments": [
+              "reasoning"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "a1",
+            "kind": "message",
+            "excerpt": "The **retry** helper lives in fetch.go; wrap the call in retry(ctx).",
+            "segments": [
+              "content"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "tc1",
+            "kind": "tool",
+            "excerpt": "Read retry.go",
+            "segments": [
+              "tool_title",
+              "tool_output"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "a2",
+            "lane": "sub-1",
+            "kind": "message",
+            "excerpt": "The delegate traced the retry path end to end.",
+            "segments": [
+              "content"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "tc3",
+            "kind": "tool",
+            "excerpt": "fetch.go return retry(ctx, fetchOnce)",
+            "segments": [
+              "tool_input",
+              "tool_diff"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "tc4",
+            "kind": "tool",
+            "excerpt": "Loaded skill: retry-budget",
+            "segments": [
+              "tool_title"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "tc5",
+            "kind": "tool",
+            "excerpt": "rm -rf /config/retry",
+            "segments": [
+              "tool_denial"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "steer-1",
+            "kind": "steer",
+            "excerpt": "also cap the retry count",
+            "segments": [
+              "steer"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "cf-1",
+            "kind": "notice",
+            "excerpt": "the retry summary was too large",
+            "segments": [
+              "content"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "plan-1",
+            "kind": "plan",
+            "excerpt": "Trace the retry path",
+            "segments": [
+              "plan"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-1",
+            "entry_id": "t-1:close",
+            "kind": "turn_failure",
+            "excerpt": "the retry budget ran out",
+            "segments": [
+              "turn_failure"
+            ],
+            "turn": 1
+          },
+          {
+            "turn_id": "t-3",
+            "entry_id": "t-3",
+            "kind": "header",
+            "excerpt": "Should the retry cap be 3 or 5?",
+            "segments": [
+              "wake"
+            ],
+            "turn": 3
+          }
+        ],
+        "spread": false,
+        "scanned": 24,
+        "matched": 13,
+        "truncated": false
+      }
+    },
+    {
+      "name": "filter only lists matching items",
+      "query": "turn:2",
+      "case_sensitive": false,
+      "result": {
+        "matches": [
+          {
+            "turn_id": "t-2",
+            "entry_id": "t-2",
+            "kind": "header",
+            "excerpt": "Anything left?",
+            "segments": [],
+            "turn": 2
+          },
+          {
+            "turn_id": "t-2",
+            "entry_id": "tc2",
+            "kind": "tool",
+            "excerpt": "List files",
+            "segments": [],
+            "turn": 2
+          }
+        ],
+        "spread": false,
+        "scanned": 24,
+        "matched": 2,
+        "truncated": false
+      }
+    },
+    {
+      "name": "words only spread across one turn's items",
+      "query": "semantics budget",
+      "case_sensitive": false,
+      "result": {
+        "matches": [
+          {
+            "turn_id": "t-1",
+            "entry_id": "th1",
+            "kind": "turn",
+            "excerpt": "The retry semantics differ per client.",
+            "segments": [
+              "reasoning",
+              "tool_title",
+              "turn_failure"
+            ],
+            "turn": 1
+          }
+        ],
+        "spread": true,
+        "scanned": 24,
+        "matched": 1,
+        "truncated": false
+      }
+    }
+  ]
+}

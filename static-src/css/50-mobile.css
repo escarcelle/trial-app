@@ -1,0 +1,174 @@
+/* UNLAYERED on purpose (2026-08-31). This file used to sit in @layer mobile,
+   where every rule lost to the 21 unlayered feature slices - measured live: the
+   hamburger reveal and the full-width toolbar below never applied. Unlayered at
+   position 50 it beats the feature slices by source order and the components
+   layer by being unlayered; scripts/css-cascade-audit.py --unlayer 50-mobile.css
+   showed exactly 16 flips, all of them this file's own overrides starting to
+   work. The layer declaration in
+   00-header.css now names only reset and tokens - the two sets that are MEANT
+   to lose to everything. */
+/* No control sizes here: the touch tier flips `--hit-floor` on `[data-pointer="coarse"]`
+   (01-tokens.css), because touch and width are orthogonal, and 01-tokens.css carries a
+   narrow-viewport fallback for a browser running no JS at all. This file keeps only
+   LAYOUT. */
+/* THE PHONE LAYOUT, upright or on its side (`screen-shape.ts` `PHONE_LAYOUT_QUERY`, which this
+   prelude copies): the sidebar is an off-canvas drawer behind the header's menu button. A phone on
+   its side is wide, so the narrow-content rules below stay on width alone. */
+@media (width <= 48rem), (height <= 30rem) and (not (any-pointer: fine)) {
+  [id="chat-area"] {
+    margin-left: 0;
+  }
+
+  /* The sidebar is an off-canvas drawer here, so the desktop two-tone canvas
+     (02-reset.css body) would paint a secondary column under the chat area.
+     Flat page color; the drawer paints its own background when open. */
+  body {
+    background: var(--c-bg-primary);
+    transition: background-color var(--dur-standard) var(--ease-standard);
+  }
+
+  /* iPhone PWA: the home-indicator band sits BELOW the layout viewport and
+     only the html/body canvas paints there (WKWebView derives its
+     underPageBackgroundColor from the body — no positioned element reaches
+     the band, which is why the drawer's own bottom:0 background cannot fix
+     this). The community pattern is "body background matches whatever
+     surface sits at the bottom"; our bottom surface is state-dependent, so
+     the canvas flips to the drawer color while the drawer is open, in step
+     with the slide (the transition above). Closed, the chat/composer color
+     stands. */
+  body:has([id="sidebar"].open) {
+    background: var(--c-bg-secondary);
+  }
+
+  /* The drawer slides on TRANSFORM, not on `left`: `left` re-lays-out and repaints
+     a full-viewport-width element every frame, on exactly the devices the mobile
+     breakpoint serves; translateX is compositor-only. Safe because nothing inside
+     the sidebar is `position: fixed` or anchor-positioned (popovers and menus are
+     hosted into <body> by legacy-ui), so the containing block a
+     transform introduces repositions nothing. Re-check before moving a
+     fixed-position surface INTO the sidebar. */
+  [id="sidebar"] {
+    width: 100vw;
+    z-index: 100;
+    transform: translateX(-100%);
+    transition: transform var(--dur-standard) var(--ease-standard);
+  }
+
+  [id="sidebar"].open {
+    transform: translateX(0);
+  }
+
+  .sidebar-close-only {
+    display: flex;
+  }
+
+  .mobile-only {
+    display: flex;
+  }
+
+  /* The toolbar rules that used to live here ARE the base geometry now
+     (12-chat.css): full width, square, in flow, with its own bottom hairline.
+     They were the mobile-only half of an element that had two layouts, and
+     promoting them removed the desktop half rather than duplicating it. The
+     `.toolbar-title` / `.page-title` pair went with them — one `.titlebar-heading`
+     serves every view at every width. */
+
+  .chat-toolbar .mobile-only {
+    display: flex;
+  }
+}
+
+@media (width <= 48rem) {
+  /* Modals: full-width on small screens */
+  .uip-modal-dialog {
+    width: calc(100vw - 2 * var(--sp-4));
+    max-height: 85dvh;
+    overflow-y: auto;
+  }
+
+  .subagent-modal-card {
+    width: calc(100vw - 2 * var(--sp-4));
+  }
+
+  /* Toolbars: larger touch targets. The bottom clearance pays the LARGER of
+     the house padding or the device inset, never the sum: the 34px home-bar
+     inset is already generous clearance on its own, and adding --sp-3 on top
+     (46px total) is what read as "way too large" on iPhone (Apple's own
+     pattern is max(), keeping the padding for inset-less devices only). */
+  /* The INLINE insets are folded in here INDEPENDENTLY of the base rule, because
+     this rule replaces the whole `padding` shorthand rather than adding to it — a
+     side inset restored only in 19-files.css would be discarded on exactly the
+     viewport this block matches. Same `max()`, so the house `--sp-4` decides
+     wherever the device reports no inset. */
+  .bottom-bar {
+    padding: var(--sp-3) max(var(--sp-4), env(safe-area-inset-right, 0))
+      max(var(--sp-3), env(safe-area-inset-bottom, 0))
+      max(var(--sp-4), env(safe-area-inset-left, 0));
+  }
+
+  /* THE HOME-INDICATOR INSET SITS BELOW THE CARD, CAPPED at `--composer-inset-cap`
+     (15-input.css) and floored at the house gap: the composer's last control is not
+     its own last row, so a full inset renders as card material under the buttons,
+     and an uncapped one as a tall band of page below. The other bottom bars honour
+     the full inset in the shared rule. 19-files.css resets this `padding-bottom` at
+     (0,4,0) when the terminal is open, and wins on specificity. */
+  [id="prompt-form"].bottom-bar {
+    padding-bottom: max(
+      var(--sp-3),
+      min(env(safe-area-inset-bottom, 0), var(--composer-inset-cap))
+    );
+  }
+
+  /* No `.pill` or `#send-btn` sizing here: both live in the unlayered 15-input.css,
+     so a declaration in this layer loses to it whatever its specificity. */
+
+  /* The toolbar's `--btn-h` buttons, each its own target. */
+  .view-toolbar-inner {
+    gap: var(--sp-1);
+  }
+
+  .fb-actions {
+    gap: 0;
+  }
+
+  /* The remaining `.page-content` surfaces — History, the run and subagent pages
+     and the file browser's list wrap. The tabbed pages carry `.page-shell`, which
+     states its own phone inset in its own slice (11-page-lists.css). */
+  .page-content {
+    padding: var(--sp-3);
+  }
+
+  /* The run and subagent scroller's sticky band (18-pages.css): 8 + 4 = 12px at rest,
+     the phone's `.page-shell` gap. */
+  :is([id="run-view"], [id="subagent-view"]) .page-content::before {
+    margin-block-end: var(--sp-1);
+  }
+}
+
+/* AN INSTALLED IPHONE SPENDS THE WHOLE HOME-INDICATOR INSET below the composer card,
+ * not the capped share the rule above spends. Standalone is the mode where the card
+ * sits against the screen edge with no browser toolbar under it, and capping left its
+ * last control inside the indicator band; Apple's safe-area guidance keeps controls out
+ * of it (developer.apple.com/design/human-interface-guidelines/layout).
+ * `width <= 30rem` is a phone held upright (the widest iPhone is 440px). A narrow iPad
+ * window or an installed desktop window can match it too, and renders the same as
+ * before because its bottom inset (20px at most, 0 on a desktop) is under the cap.
+ * The same physical `padding-bottom` at the same specificity as the rule above, so
+ * 19-files.css still wins while the terminal is open. */
+@media (display-mode: standalone) and (width <= 30rem) {
+  [id="prompt-form"].bottom-bar {
+    padding-bottom: max(var(--sp-3), env(safe-area-inset-bottom, 0));
+  }
+}
+
+/* PHONE-SHAPED means narrow OR short: the short arm answers a phone in landscape,
+   wider than 48rem; 30rem measures the short edge, which a rotation cannot change.
+   Outside the width block above, which is layout. Such a viewport is touch-only
+   unless a fine pointer is attached, so only then does the toggle go, and never in
+   mouse mode, which it is the way out of. pointer-mode.ts's touch gate travels on
+   `.hidden`, whose `display: none !important` composes with this. */
+@media ((width <= 48rem) or (height <= 30rem)) and (not (any-pointer: fine)) {
+  :root:not([data-pointer="fine"]) [id="pointer-mode-btn"] {
+    display: none;
+  }
+}

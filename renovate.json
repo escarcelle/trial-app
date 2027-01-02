@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The version of web-terminal-ui that the kept copy in tabs-drag.ts was taken from",
+      "managerFilePatterns": [
+        "/^static-src/tabs-drag\\.ts$/"
+      ],
+      "matchStrings": [
+        "copy-of: (?<depName>@cplieger/web-terminal-ui)@(?<currentValue>[^/\\s]+)/"
+      ],
+      "datasourceTemplate": "npm",
+      "versioningTemplate": "npm"
+    }
+  ]
+}
