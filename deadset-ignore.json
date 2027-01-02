@@ -1,0 +1,179 @@
+{
+  "description": "Adjudications for trouvere: each entry says why what it names stays.",
+  "ignore": [
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/language#ClosenessUnrelated",
+      "path": "internal/language/grade_types.go",
+      "reason": "A member of language.Closeness, an exported closed enum: a package holding a Closeness names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/language#OtherRegion",
+      "path": "internal/language/grade_types.go",
+      "reason": "A member of language.Closeness, an exported closed enum: a package holding a Closeness names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/providercalls#Test",
+      "path": "internal/providercalls/funnel.go",
+      "reason": "A member of providercalls.Op, an exported closed enum: a package holding a Op names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/search#DifferentEpisode",
+      "path": "internal/search/whynot.go",
+      "reason": "A member of search.WhyNot, an exported closed enum: a package holding a WhyNot names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/search#EpisodeCount",
+      "path": "internal/search/whynot.go",
+      "reason": "A member of search.WhyNot, an exported closed enum: a package holding a WhyNot names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/search#FormatUnsupported",
+      "path": "internal/search/whynot.go",
+      "reason": "A member of search.WhyNot, an exported closed enum: a package holding a WhyNot names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/language#exceptionRow.evidence",
+      "path": "internal/language/filename.go",
+      "reason": "Each read exception row carries its evidence of common use as data, which TestExceptionRows requires; no production path reads it."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/subtitleenc#SampleBytes",
+      "path": "internal/subtitleenc/detect.go",
+      "reason": "Detect's caller contract: it reads only this many leading bytes, so a caller may pass that prefix alone."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/subtitleenc#SiblingMargin",
+      "path": "internal/subtitleenc/detect.go",
+      "reason": "Detect's documented tie rule: two legacy pages scoring within this margin that decode differently answer Unknown."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/timing#lineScan.work",
+      "path": "internal/timing/striphi.go",
+      "reason": "The bytes-examined counter TestCleanStackedLabelsLinear holds to 4 times a line's length: the scan's linear bound is asserted through it."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/subsync#ModelShift",
+      "path": "internal/subsync/reference.go",
+      "reason": "A value of the exported Model enum, whose ModelLinear and ModelPiecewise syncsched names: the enum is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/subsync/ffmpeg#ErrOutputCap",
+      "path": "internal/subsync/ffmpeg/runner.go",
+      "reason": "One of Runner's failure sentinels, for errors.Is at a caller beside ErrUnavailable."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/provider/internal/dialhook#With",
+      "path": "internal/provider/internal/dialhook/dialhook.go",
+      "reason": "The test dial seam: providertest, which only tests import, sets it, and TestImportConfinement (internal/testrig) keeps every other production importer out."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/statedb#StandsMissing",
+      "path": "internal/statedb/lists.go",
+      "reason": "A member of statedb.Standing, an exported closed enum: a package holding a Standing names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/statedb#StandsSubstitute",
+      "path": "internal/statedb/lists.go",
+      "reason": "A member of statedb.Standing, an exported closed enum: a package holding a Standing names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/statedb#StandsLocked",
+      "path": "internal/statedb/lists.go",
+      "reason": "A member of statedb.Standing, an exported closed enum: a package holding a Standing names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Gather",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Store",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Settings",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.SignIn",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Accounts",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Status",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Writer",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/clientaddr#NoTrustedProxies",
+      "path": "internal/clientaddr/exposure.go",
+      "reason": "A member of clientaddr.Reason, an exported closed enum: a package holding one names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/statedb#TryDelivered",
+      "path": "internal/statedb/history.go",
+      "reason": "A member of statedb.TryResult, an exported closed enum: a package holding one names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/statedb#TryRefused",
+      "path": "internal/statedb/history.go",
+      "reason": "A member of statedb.TryResult, an exported closed enum: a package holding one names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1501",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/wirespec#SyncAudio",
+      "path": "internal/wirespec/wire.go",
+      "reason": "A member of wirespec.SyncMethod, an exported closed enum: a package holding one names any of its values, so the set is exported whole."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/mediawrite#Timed.Timing",
+      "path": "internal/mediawrite/current.go",
+      "reason": "The record's timing as it was read with the rest of the file: the tests of mediawrite, syncsched and testrig hold by it what a save left."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://go.escarcelle.dev/trouvere/internal/app#Running.Health",
+      "path": "internal/app/run.go",
+      "reason": "A field of app.Running, which is what a test sees of the running process: nothing else reads it."
+    }
+  ]
+}
